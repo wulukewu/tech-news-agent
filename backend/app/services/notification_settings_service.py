@@ -7,6 +7,8 @@ user notification preferences and settings.
 Requirements: Notification management, user preferences
 """
 
+from datetime import time
+from typing import Any, Optional
 from uuid import UUID
 
 from app.core.errors import ErrorCode, ValidationError
@@ -80,10 +82,11 @@ class NotificationSettingsService(BaseService):
                     # Use settings from preferences table
                     dm_enabled = preferences.dm_enabled
                     frequency = preferences.frequency
-                    # Note: min_tinkering_index and quiet_hours are legacy features
-                    # They are not in the new preferences table
-                    min_tinkering_index = 3  # Default
-                    quiet_hours_enabled = False  # Default
+                    # Audit fix (2026-12-02): min_tinkering_index is persisted in
+                    # the preferences row's metadata JSONB instead of being a
+                    # hardcoded default, so updates round-trip honestly.
+                    min_tinkering_index = self._min_tinkering_from_metadata(preferences)
+                    quiet_hours_enabled = False  # Default unless user_quiet_hours says otherwise
                     quiet_hours_start = "22:00"  # Default
                     quiet_hours_end = "08:00"  # Default
                 else:
@@ -108,6 +111,11 @@ class NotificationSettingsService(BaseService):
                 quiet_hours_enabled = False
                 quiet_hours_start = "22:00"
                 quiet_hours_end = "08:00"
+
+            # Read real quiet-hours state (audit fix: was hardcoded disabled)
+            stored_quiet_hours = await self._read_stored_quiet_hours(user_id)
+            if stored_quiet_hours is not None:
+                quiet_hours_enabled, quiet_hours_start, quiet_hours_end = stored_quiet_hours
 
             # Create settings based on actual database data
             settings = NotificationSettings(
@@ -172,6 +180,7 @@ class NotificationSettingsService(BaseService):
                 await self._update_dm_enabled_in_preferences(user_id, updates.dm_enabled)
 
             # Update frequency in preferences table if provided
+            failed_fields: list[str] = []
             if updates.frequency is not None:
                 try:
                     from app.repositories.user_notification_preferences import (
@@ -194,25 +203,48 @@ class NotificationSettingsService(BaseService):
                         frequency=updates.frequency,
                     )
                 except Exception as freq_error:
-                    self.logger.warning(
+                    # Audit fix (2026-12-02): report the failure instead of
+                    # swallowing it while still returning 200.
+                    self.logger.error(
                         "Failed to update frequency in preferences",
                         user_id=str(user_id),
                         error=str(freq_error),
                     )
+                    failed_fields.append("frequency")
 
-            # Note: quiet_hours and min_tinkering_index are legacy features
-            # They are not stored in the new preferences table
-            # Log a warning if someone tries to update them
+            # Audit fix (2026-12-02): quiet_hours now persists through
+            # QuietHoursService (user_quiet_hours table) and min_tinkering_index
+            # persists into preferences metadata — previously both were only
+            # logged and acknowledged with HTTP 200 ("fake success").
             if updates.quiet_hours is not None:
-                self.logger.warning(
-                    "quiet_hours is a legacy feature and is no longer supported",
-                    user_id=str(user_id),
-                )
+                try:
+                    await self._persist_quiet_hours(user_id, updates.quiet_hours)
+                except Exception as qh_error:
+                    self.logger.error(
+                        "Failed to persist quiet hours",
+                        user_id=str(user_id),
+                        error=str(qh_error),
+                    )
+                    failed_fields.append("quiet_hours")
 
             if updates.min_tinkering_index is not None:
-                self.logger.warning(
-                    "min_tinkering_index is a legacy feature and is no longer supported",
-                    user_id=str(user_id),
+                try:
+                    await self._persist_min_tinkering_index(user_id, updates.min_tinkering_index)
+                except Exception as mti_error:
+                    self.logger.error(
+                        "Failed to persist min_tinkering_index",
+                        user_id=str(user_id),
+                        error=str(mti_error),
+                    )
+                    failed_fields.append("min_tinkering_index")
+
+            if failed_fields:
+                from app.core.errors import ServiceError
+
+                raise ServiceError(
+                    "Some notification settings could not be saved",
+                    error_code=ErrorCode.INTERNAL_ERROR,
+                    details={"failed_fields": failed_fields},
                 )
 
             # Return updated settings
@@ -302,6 +334,106 @@ class NotificationSettingsService(BaseService):
             )
 
     # Private helper methods
+
+    @staticmethod
+    def _min_tinkering_from_metadata(preferences: Any) -> int:
+        """Extract min_tinkering_index from preferences.metadata, default 3."""
+        try:
+            metadata = getattr(preferences, "metadata", None) or {}
+            if isinstance(metadata, str):
+                import json as _json
+
+                metadata = _json.loads(metadata)
+            value = metadata.get("min_tinkering_index")
+            if isinstance(value, int) and 1 <= value <= 5:
+                return value
+        except Exception:
+            pass
+        return 3
+
+    async def _read_stored_quiet_hours(self, user_id: UUID) -> Optional[tuple[bool, str, str]]:
+        """Read persisted quiet hours; returns (enabled, start, end) or None.
+
+        Read failures are logged but never crash settings retrieval — we fall
+        back to disabled defaults exactly like the pre-fix behavior did.
+        """
+        try:
+            from app.services.quiet_hours_service import QuietHoursService
+
+            qh_service = QuietHoursService(self.supabase_service)
+            stored = await qh_service.get_quiet_hours(user_id)
+            if stored is None:
+                return None
+            return (
+                bool(stored.enabled),
+                stored.start_time.strftime("%H:%M"),
+                stored.end_time.strftime("%H:%M"),
+            )
+        except Exception as e:
+            self.logger.warning(
+                "Failed to read stored quiet hours; using defaults",
+                user_id=str(user_id),
+                error=str(e),
+            )
+            return None
+
+    async def _persist_quiet_hours(self, user_id: UUID, quiet_hours: "QuietHours") -> None:
+        """Persist quiet hours via the dedicated service/table."""
+        from datetime import datetime
+
+        from app.services.quiet_hours_service import QuietHoursService
+
+        def _parse(value: str) -> time:
+            for fmt in ("%H:%M:%S", "%H:%M"):
+                try:
+                    return datetime.strptime(value, fmt).time()
+                except ValueError:
+                    continue
+            raise ValidationError(
+                f"Invalid quiet-hours time format: {value!r} (expected HH:mm)",
+                error_code=ErrorCode.VALIDATION_INVALID_FORMAT,
+            )
+
+        qh_service = QuietHoursService(self.supabase_service)
+        await qh_service.update_quiet_hours(
+            user_id=user_id,
+            start_time=_parse(quiet_hours.start),
+            end_time=_parse(quiet_hours.end),
+            enabled=quiet_hours.enabled,
+            timezone="Asia/Taipei",
+        )
+
+    async def _persist_min_tinkering_index(self, user_id: UUID, value: int) -> None:
+        """Merge min_tinkering_index into the preferences row's metadata JSONB."""
+        from app.repositories.user_notification_preferences import (
+            UserNotificationPreferencesRepository,
+        )
+
+        prefs_repo = UserNotificationPreferencesRepository(self.supabase_service.client)
+
+        preferences = await prefs_repo.get_by_user_id(user_id)
+        if not preferences:
+            preferences = await prefs_repo.create_default_for_user(user_id)
+
+        metadata: dict = {}
+        raw_meta = getattr(preferences, "metadata", None)
+        if isinstance(raw_meta, dict):
+            metadata = dict(raw_meta)
+        elif isinstance(raw_meta, str) and raw_meta.strip():
+            import json as _json
+
+            try:
+                metadata = _json.loads(raw_meta)
+            except Exception:
+                metadata = {}
+
+        metadata["min_tinkering_index"] = int(value)
+        await prefs_repo.update_by_user_id(user_id, {"metadata": metadata})
+        self.logger.info(
+            "Persisted min_tinkering_index into preferences metadata",
+            user_id=str(user_id),
+            min_tinkering_index=value,
+        )
 
     async def _get_user_data(self, user_id: UUID) -> dict:
         """Get user data from database."""

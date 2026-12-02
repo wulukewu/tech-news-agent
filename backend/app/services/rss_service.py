@@ -13,6 +13,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from app.core.url_guard import classify_target
 from app.schemas.article import ArticleSchema, RSSSource
 
 if TYPE_CHECKING:
@@ -117,6 +118,16 @@ class RSSService:
         - Network errors (RequestError, TimeoutException)
         - Transient HTTP errors: 429 Too Many Requests, 5xx Server Errors
         """
+        # SSRF boundary (audit fix 2026-12-02): scheduled fetches hit user-
+        # controllable feed URLs; block non-public targets before any request.
+        verdict = classify_target(url)
+        if not verdict.allowed:
+            logger.warning(f"Blocked outbound RSS fetch to {url}: {verdict.reason}")
+            raise httpx.RequestError(
+                f"URL blocked by SSRF guard: {verdict.reason}",
+                request=httpx.Request("GET", url),
+            )
+
         logger.debug(f"Fetching RSS feed XML: {url}")
         response = await client.get(url, headers=BASE_HEADERS, timeout=15.0, follow_redirects=True)
         # Raise for 4xx/5xx so tenacity can catch HTTPStatusError and retry on 429/5xx

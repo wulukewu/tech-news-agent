@@ -10,6 +10,8 @@ from urllib.parse import urljoin
 import httpx
 from bs4 import BeautifulSoup
 
+from app.core.url_guard import classify_target
+
 logger = logging.getLogger(__name__)
 
 # Complete browser-like headers to bypass Cloudflare/WAF protections
@@ -46,6 +48,12 @@ async def scrape_article(url: str, timeout: float = 10.0, max_redirects: int = 3
     """
     if max_redirects < 0:
         logger.warning(f"Max redirect limit reached for {url}")
+        return None
+
+    # SSRF boundary (audit fix 2026-12-02)
+    verdict = classify_target(url)
+    if not verdict.allowed:
+        logger.warning(f"Blocked outbound scrape to {url}: {verdict.reason}")
         return None
 
     try:

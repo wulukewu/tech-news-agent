@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.api.auth import get_current_user
+from app.core.url_guard import classify_target
 from app.schemas.feed import (
     BatchSubscribeRequest,
     BatchSubscribeResponse,
@@ -125,7 +126,9 @@ async def list_feeds(current_user: dict[str, Any] = Depends(get_current_user)):
             feed_responses.append(feed_response)
 
         # Run health checks in parallel
-        async with httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0"}, verify=False) as client:
+        # Audit fix (2026-12-02): `verify=False` disabled TLS verification on
+        # every outbound HEAD request; that bypass is removed.
+        async with httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0"}) as client:
             health_results = await asyncio.gather(
                 *[_check_feed_health(client, str(f.url)) for f in feed_responses]
             )
@@ -326,6 +329,15 @@ async def preview_feed(
 ):
     """Preview an RSS feed before adding it."""
     try:
+        # SSRF boundary (audit fix 2026-12-02): server-side fetch of a
+        # user-supplied URL.
+        verdict = classify_target(request.url)
+        if not verdict.allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Feed URL rejected by safety guard: {verdict.reason}",
+            )
+
         parsed = feedparser.parse(request.url)
         if parsed.bozo and not parsed.entries:
             raise HTTPException(status_code=400, detail="Invalid or unreachable RSS feed URL")
@@ -364,6 +376,13 @@ async def add_custom_feed(
         # Parse feed to get title if name not provided
         name = request.name
         if not name:
+            # SSRF boundary (audit fix 2026-12-02)
+            verdict = classify_target(request.url)
+            if not verdict.allowed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Feed URL rejected by safety guard: {verdict.reason}",
+                )
             parsed = feedparser.parse(request.url)
             name = parsed.feed.get("title") or request.url
 
