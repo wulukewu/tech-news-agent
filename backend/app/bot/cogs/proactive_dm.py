@@ -104,7 +104,7 @@ async def send_proactive_dm(
 
         for item in articles_with_reasons[:5]:
             article = item["article"]
-            reason = item["reason"]
+            reason = item["reason"] or ""
             user_id = item["user_id"]
             category = (article.get("category") or "未分類").strip()
 
@@ -121,7 +121,41 @@ async def send_proactive_dm(
                     + ("…" if len(article.get("ai_summary", "")) > 300 else ""),
                     inline=False,
                 )
-            embed.set_footer(text=f"分類：{category}")
+
+            # Event-level extras (2026-12): multi-source corroboration display.
+            extra_sources = [
+                s
+                for s in (article.get("sources") or [])
+                if s.get("url") != article.get("url") and s.get("url")
+            ]
+            if article.get("n_sources", 1) > 1 and extra_sources:
+                lines = []
+                for s in extra_sources[:3]:
+                    name_line = f"- [{(s.get('feed_name') or '另一來源')} — {(s.get('title') or '')[:60]}]({s['url']})"
+                    lines.append(name_line)
+                embed.add_field(
+                    name=f"🔗 同事件其他來源 ({len(extra_sources)})",
+                    value="\n".join(lines)[:1000],
+                    inline=False,
+                )
+            elif extra_sources is None or not extra_sources:
+                pass
+
+            score = article.get("event_score")
+            footer_bits = [f"分類：{category}"]
+            if isinstance(score, (int, float)):
+                footer_bits.append(f"事件評分 {score:.2f}")
+            if article.get("event_score_breakdown") or article.get("score_breakdown"):
+                bd = article.get("score_breakdown") or {}
+                w = bd.get("weights") or {}
+                footer_bits.append(
+                    "偏好 {:.2f} / 重要 {:.2f} / 新鮮 {:.2f}".format(
+                        bd.get("preference", 0), bd.get("importance", 0), bd.get("freshness", 0)
+                    )
+                    if w
+                    else ""
+                )
+            embed.set_footer(text=" | ".join(b for b in footer_bits if b))
 
             view = FeedbackView(
                 user_id=user_id, category=category, article_title=article.get("title", "")

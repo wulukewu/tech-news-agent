@@ -21,6 +21,71 @@ PREFERENCE_SLOTS = 2  # Remaining slots from preference model
 MIN_RATINGS_FOR_PERSONALIZATION = 5
 
 
+def _collect_delivered_article_ids(items: list[dict]) -> list[str]:
+    """Representative + corroborating source article ids from event payloads
+    (single-source/legacy items contribute their one id)."""
+    ids: list[str] = []
+    for item in items or []:
+        art = item.get("article") or {}
+        if rep := art.get("id"):
+            ids.append(rep)
+        for s in art.get("sources") or []:
+            sid = s.get("article_id")
+            if sid and sid not in ids:
+                ids.append(sid)
+    return [i for i in ids if i]
+
+
+async def _record_event_deliveries(
+    supabase: SupabaseService, user_id: str, delivered_item_ids: list[str]
+) -> None:
+    """Write proactive deliveries into dm_sent_articles so the digest path can
+    exclude them (audit gap: the two delivery paths never saw each other).
+    Failure is logged, never raised — the dedupe ledger must not break
+    delivery."""
+    if not delivered_item_ids:
+        return
+    rows = [
+        {
+            "user_id": user_id,
+            "article_id": aid,
+            "notification_type": "proactive_dm",
+            "sent_at": datetime.now(UTC).isoformat(),
+        }
+        for aid in delivered_item_ids
+    ]
+    try:
+        (
+            supabase.client.table("dm_sent_articles")
+            .upsert(rows, on_conflict="user_id,article_id")
+            .execute()
+        )
+        logger.info(
+            "Recorded %d proactive deliveries to dm_sent_articles for user %s",
+            len(rows),
+            user_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - ledger best-effort
+        logger.warning("Failed to record dm_sent_articles for %s: %s", user_id, exc)
+
+
+def _event_reason(event: dict) -> str:
+    """Human-readable reason citing multi-source corroboration + score."""
+    n = event.get("n_sources", 1)
+    parts = []
+    if n > 1:
+        feeds = "、".join(s.get("feed_name") or "?" for s in event.get("sources", [])[:3])
+        parts.append(f"共 {n} 個來源報導（{feeds}）")
+    bd = (event.get("score_breakdown") or {}).get("preference")
+    if isinstance(bd, (int, float)) and bd >= 0.6:
+        parts.append("高度符合你的偏好主題")
+    if not parts:
+        parts.append("技術深度與時效兼具的精選事件")
+    base = "；".join(parts)
+    suffix = "，各原始出處保留在下方連結。" if n > 1 else ""
+    return f"{base}{suffix}"
+
+
 async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
     """
     Triggered after background_fetch_job completes.
@@ -107,6 +172,16 @@ async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
 
         success = await send_proactive_dm(bot, discord_id, articles_with_reasons)
         if success:
+            # Cross-path dedupe ledger (audit fix): digest路 之後能排除這批。
+            try:
+                await _record_event_deliveries(
+                    supabase,
+                    user_id,
+                    _collect_delivered_article_ids(articles_with_reasons),
+                )
+            except Exception as exc:  # noqa: BLE001 - already best-effort inside
+                logger.debug("Delivery ledger skipped for %s: %s", discord_id, exc)
+
             # Update last_proactive_dm_at (Requirement 4.2)
             try:
                 supabase.client.table("users").update(
@@ -161,6 +236,132 @@ async def _build_recommendations(
     except Exception as exc:
         logger.warning("Could not fetch preference summary for %s: %s", discord_id, exc)
 
+    # P1 (2026-12): event-level aggregation runs FIRST and owns the payload
+    # when enabled. Legacy per-article scoring below is only reached when
+    # aggregation is disabled or fails (kept verbatim for A/B comparisons).
+    category_weights: dict[str, float] | None = None
+    try:
+        from app.services.event_aggregation import (
+            aggregate_and_rank,
+            settings_event_aggregation_enabled,
+        )
+
+        if not settings_event_aggregation_enabled():
+            raise RuntimeError("EVENT_AGGREGATION_ENABLED=0 (legacy path requested)")
+
+        weights_resp = None
+        pref_row: dict = {}
+        try:
+            weights_resp = (
+                supabase.client.table("preference_model")
+                .select("category_weights")
+                .eq("user_id", user_id)
+                .single()
+                .execute()
+            )
+            pref_row = weights_resp.data or {}
+        except Exception as wexc:  # noqa: BLE001
+            logger.debug("No preference_model row for %s: %s", user_id, wexc)
+
+        raw_weights = pref_row.get("category_weights") or {}
+
+        if not raw_weights and rating_history:
+            weights: dict[str, float] = {}
+            for r in rating_history:
+                cat = ((r.get("articles") or {}) or {}).get("category") or ""
+                if cat:
+                    weights[cat] = weights.get(cat, 0) + (r.get("rating") or 0)
+            max_w = max(weights.values()) if weights else 0
+            if max_w > 0:
+                raw_weights = {k: v / max_w for k, v in weights.items()}
+        category_weights = raw_weights or None
+
+        enriched = list(new_articles)
+        ids = [a.get("id") for a in new_articles if a.get("id")]
+        if ids:
+            emb_resp = (
+                supabase.client.table("articles")
+                .select("id, embedding, content_type, published_at")
+                .in_("id", ids)
+                .execute()
+            )
+            emb_map = {r["id"]: r for r in (emb_resp.data or [])}
+            enriched = [
+                {
+                    **a,
+                    **{k: v for k, v in emb_map.get(a.get("id"), {}).items() if v is not None},
+                }
+                for a in new_articles
+            ]
+
+        agg = aggregate_and_rank(
+            enriched,
+            category_weights=category_weights,
+            preference_summary=preference_summary or "",
+            top_n=TOP_N,
+        )
+        metrics = agg["metrics"]
+        logger.info(
+            "Event aggregation for user %s: %d→%d events (%d collapsed, "
+            "%d suppressed below %.2f)",
+            discord_id,
+            metrics["articles_in"],
+            metrics["events_out_before_threshold"],
+            metrics["duplicates_collapsed"],
+            metrics["suppressed_below_threshold"],
+            metrics["threshold"],
+        )
+
+        event_payloads = [
+            {
+                "article": {
+                    "id": ev["representative_article_id"],
+                    "title": ev["title"],
+                    "url": ev["url"],
+                    "category": ev["category"],
+                    "content_type": ev.get("content_type"),
+                    "tinkering_index": ev.get("tinkering_index"),
+                    "ai_summary": ev.get("ai_summary"),
+                    "published_at": ev.get("published_at"),
+                    "n_sources": ev["n_sources"],
+                    "sources": ev["sources"],
+                    "event_score": ev["score"],
+                    "score_breakdown": ev["score_breakdown"],
+                    "event_id": ev["event_id"],
+                },
+                "reason": _event_reason(ev),
+                "user_id": user_id,
+            }
+            for ev in agg["events"]
+        ]
+
+        # Learning-path parity (behaviour kept from legacy path): mix up to
+        # LEARNING_PATH_SLOTS matched articles into remaining slots.
+        try:
+            learning_items = await _get_learning_path_articles(supabase, user_id, new_articles)
+        except Exception as lp_exc:  # noqa: BLE001 - supplementary only
+            logger.debug("Learning path merge skipped for %s: %s", user_id, lp_exc)
+            learning_items = []
+
+        used_ids = {p["article"]["id"] for p in event_payloads}
+        for item in learning_items[:LEARNING_PATH_SLOTS]:
+            if len(event_payloads) >= TOP_N:
+                break
+            art_id = (item.get("article") or {}).get("id")
+            if art_id in used_ids:
+                continue
+            event_payloads.append(item)
+            used_ids.add(art_id)
+
+        return event_payloads
+    except Exception as agg_exc:  # noqa: BLE001 - fall back to legacy path
+        logger.warning(
+            "Event aggregation unavailable for %s; using legacy ranking: %s",
+            discord_id,
+            agg_exc,
+        )
+
+    # --- legacy per-article ranking (unchanged semantics, lazy scoring) ---- #
     has_enough_history = len(rating_history) >= MIN_RATINGS_FOR_PERSONALIZATION
     has_summary = bool(preference_summary)
 

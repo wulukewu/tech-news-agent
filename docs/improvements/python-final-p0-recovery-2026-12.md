@@ -130,17 +130,39 @@ Design notes for the report:
   "reply empty on subscribe without discord_id" quirks still exist and are
   listed under known limitations).
 
-## 5. Decision D4 — event-level personalized recommendation (P1 main result)
+## 5. Decision D4 — event-level personalized recommendation (P1 main result) [x] CORE DONE
 
-Planned build (feature-flagged until validated offline):
-normalize_url → greedy embedding/title clustering inside time window →
-event representative selection preserving source list → score(preference,
-importance, freshness, source credibility) → suppress-below-threshold →
-per-event delivery ledger unifying proactive/digest dedupe.
+Build (offline-validated, integration behind EVENT_AGGREGATION_ENABLED flag):
+`app/services/event_aggregation.py`
+    normalize_url → greedy dual-gate clustering (embedding cosine OR title
+    Jaccard, both additionally time-windowed) → representative selection →
+    transparent score(preference, importance, freshness) → explicit
+    suppress-below-threshold accounting → stable event ids.
 
-Metric plan for the report: duplicate-rate collapsed by aggregation,
-suppression rate, relevance proxy; measured on the historical corpus first
-(offline), then live demo — numbers marked "未驗證" until actually measured.
+Wired into:
+- proactive DM path (`_build_recommendations`): events own the payload;
+  learning-path mixing kept for parity; legacy ranking retained verbatim as
+  fallback + A/B arm (flag or crash degrades to it)
+- Discord embeds show 「同事件其他來源」 links + per-signal footer
+- cross-path dedupe: proactive deliveries now record into dm_sent_articles
+  so the digest path can exclude them (previously the two paths never saw
+  each other)
+
+Calibration evidence (2026-12-02 live old-project corpus, honest numbers):
+- adjacent-pair Voyage cosine distribution on a 300-item arXiv-heavy slice:
+  p95≈0.73 / p99≈0.78, background max 0.83 → embedding gate default 0.80
+- unrelated-title Jaccard p95≈0.21, top honest duplicates ≈0.5 → title gate 0.45
+- historical run: 600 articles → 598 clusters (2 collapsed), suppression
+  sampled at min_score=0.30 removed 277 stale/no-signal items (preview-only
+  override param; production keeps MIN_EVENT_SCORE=0.42 where fresh+personalized
+  scores land ≥~0.5). Production duplicate-collapse rate is 未驗證 until a real
+  multi-source fetch cycle runs — flagged honestly in metrics JSON.
+
+Known mock/test pitfalls discovered while building (recorded for future sessions):
+- postgrest-style mocks must emulate `.not_.is_(...)` chains explicitly
+- import-time threshold constants: experiments MUST set env before import
+- 8-dim sine-lattice test embeddings collide spuriously; use near-orthogonal
+  basis fixtures instead
 
 ## 6. Key swaps performed on 2026-12-02 (.env, local only — Render untouched)
 
