@@ -105,13 +105,30 @@ Each fix ships with a focused regression test (tests/api/test_qa_helpers_regress
    (DNS rebinding between check and fetch) documented as known limitation —
    acceptable for course scope, revisit if exposed beyond localhost ingress.
 
-## 4. Decision D3 — tool registry refactor (P1 agent core)
+## 4. Decision D3 — tool registry refactor (P1 agent core) [x] DONE
 
-Replaces the 200-line if/elif executor in `_qa_helpers` with a typed,
-single-source-of-truth registry so that:
+Replaced the ~230-line if/elif executor in `_qa_helpers` with a typed,
+single-source-of-truth registry (`app/qa_agent/action_registry.py`) so that:
 - dispatcher prompt text is generated from the same table that validates args
-- Python keeps authorization/validation/side-effect control (no framework)
-- per-action counters give the benchmark metrics required by the final report
+  (`render_actions_catalog()` — verified byte-equivalent to the historical
+  hand-written list by test, so model-facing behaviour did not drift)
+- Python keeps authorization/validation/side-effect control (no framework);
+  `ActionContext` carries only what handlers may legitimately touch
+- per-action counters (`TOOL_CALL_STATS`, incl. `__degraded_fallback__` and
+  `__unknown_action__`) give benchmark metrics required by the final report
+- executor isolation: any handler exception degrades to chat fallback instead
+  of surfacing as endpoint 500
+
+Design notes for the report:
+- `execute_action()` accepts both the validated DispatcherDecision and its
+  raw model_dump() form; dicts are re-validated through one shared path.
+- ActionResult decouples domain outcome from response-schema construction —
+  QAQueryResponse is now assembled exactly once on the API layer (the old
+  code repeated the same 8-field construction eight times).
+- Deliberately NOT changed: reply-content precedence rules, exact success/
+  failure strings, and intent codes (quirks preserved deliberately; the two
+  "reply empty on subscribe without discord_id" quirks still exist and are
+  listed under known limitations).
 
 ## 5. Decision D4 — event-level personalized recommendation (P1 main result)
 

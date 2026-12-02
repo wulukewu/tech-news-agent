@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.logger import get_logger
 from app.core.model_config import fast_model, smart_model
+from app.qa_agent.action_registry import render_actions_catalog
 from app.services.llm_service import LLMService
 from app.services.supabase_service import SupabaseService
 
@@ -201,21 +202,7 @@ class QAAgentDispatcher:
             f"3. 分類權重設定：\n{json.dumps(cat_weights, ensure_ascii=False)}\n\n"
             f"【多輪對話歷史】\n{history_text}\n\n"
             "【你必須採取的行動（Action）類型】\n"
-            "分析使用者目前的輸入，並從中選擇一個行動（Action）：\n"
-            "1. `chat`：使用者在進行閒聊、打招呼、詢問一般技術概念或詢問系統功能/詢問你能做什麼（如「你擁有什麼功能？」、「你能做什麼？」）。\n"
-            "   - 你需要在 `reply_content` 中以極具排版美感、條理清晰的繁體中文 Markdown 格式詳細向使用者介紹你的強大功能（分段條列上述「個人化新聞與推薦」、「訂閱與待讀清單管理」、「個人化推送與勿擾設定」三大模塊），並鼓勵他直接與你對話調整設定或使用斜線指令。\n"
-            "2. `record_preference`：使用者表達了他喜歡/不喜歡的主題（例如「我想多看一些系統設計的文章」）。你需要回覆已記錄，並將提取出的具體偏好寫在 `memory_to_record` 中。\n"
-            "3. `search`：使用者**明確要求搜尋特定主題的文章**（例如「幫我找找關於 AI 的新技術文章」）。你需要提供對應的搜尋技術關鍵字寫在 `search_query` 中，此時 `reply_content` 應設為 null。\n"
-            "4. `update_notification_frequency`：使用者明確希望修改他的通知推播頻率（例如「我想每天收到通知」、「改為每週推送」、「關閉推播推薦」）。\n"
-            "   - 你需要在 `action_args` 的 `frequency` 中填入對應的值：'daily' | 'weekly' | 'monthly' | 'disabled'。同時在 `reply_content` 中給予溫暖的回覆，確認你已幫他完成修改。\n"
-            "5. `update_timezone`：使用者明確希望修改他的時區設定（例如「幫我把時區改成台北」）。\n"
-            "   - 你需要在 `action_args` 的 `timezone` 中填入對應的值（例如 'Asia/Taipei'）。同時在 `reply_content` 中確認已幫他完成修改。\n"
-            "6. `toggle_notifications`：使用者希望開啟或關閉他的推送通知功能（例如「關閉通知」、「開啟通知」、「不要再發推送給我了」）。\n"
-            "   - 你需要在 `action_args` 的 `enabled` 中填入 true 或 false。同時在 `reply_content` 中確認已幫他完成修改。\n"
-            "7. `subscribe_rss`：使用者明確要求訂閱某個特定的 RSS 網址（例如「幫我訂閱這個來源：https://example.com/rss」）。\n"
-            "   - 你需要在 `action_args` 的 `feed_url` 中填入該網址，並在 `feed_name` 中填入該來源的名稱（若沒提供，可以從網域推測出一個合適的名稱）。同時在 `reply_content` 中確認已幫他完成訂閱。\n"
-            "8. `unsubscribe_rss`：使用者要求取消訂閱某個 RSS 來源（例如「幫我取消訂閱：Simon Willison」）。\n"
-            "   - 你需要在 `action_args` 的 `feed_name` 中填入要取消的訂閱名稱。同時在 `reply_content` 中確認已幫他完成取消訂閱。\n\n"
+            f"分析使用者目前的輸入，並從中選擇一個行動（Action）：\n{render_actions_catalog()}\n\n"
             "【輸出規範】\n"
             "你必須且只能輸出一個合法的 JSON 字串，不得包含 any Markdown 標籤（如 ```json）或多餘字元。JSON 格式必須如下：\n"
             "{\n"

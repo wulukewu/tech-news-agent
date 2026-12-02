@@ -22,7 +22,6 @@ from pydantic import BaseModel, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.core.url_guard import classify_target
 from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
@@ -510,246 +509,45 @@ async def _process_query_with_intent(
         platform=platform,
     )
 
-    action = dispatch_result.get("action", "chat")
-    reply_content = dispatch_result.get("reply_content")
-    action_args = dispatch_result.get("action_args") or {}
+    # 4. Execute the routed action via the typed registry (single source of
+    # truth for prompt catalog, validation contract and side effects).
+    from app.qa_agent.action_registry import ActionContext, execute_action
 
-    # 4. Route dispatcher action
-    if action == "record_preference":
-        # Extract and store preference
-        memory = dispatch_result.get("memory_to_record") or query
-        await _store_preference(user_id, memory)
-
-        # Trigger background summary update
-        from app.services.auto_preference_summary import schedule_preference_summary_update
-
-        try:
-            schedule_preference_summary_update(user_id)
-        except Exception:
-            pass
-
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or "✅ 已為您記錄偏好！"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="preference",
-        )
-
-    elif action == "update_notification_frequency":
-        frequency = action_args.get("frequency")
-        if frequency in ["daily", "weekly", "monthly", "disabled"]:
-            try:
-                from app.repositories.user_notification_preferences import (
-                    UserNotificationPreferencesRepository,
-                )
-                from app.schemas.user_notification_preferences import (
-                    UpdateUserNotificationPreferencesRequest,
-                )
-                from app.services.preference_service import PreferenceService
-
-                prefs_repo = UserNotificationPreferencesRepository(supabase.client)
-                pref_service = PreferenceService(prefs_repo)
-                updates = UpdateUserNotificationPreferencesRequest(frequency=frequency)
-                await pref_service.update_preferences(user_id, updates, source="agent")
-                logger.info(f"Successfully updated frequency to {frequency} for user {user_id}")
-            except Exception as e:
-                logger.error(f"Failed to update frequency in agent dispatcher: {e}")
-                reply_content = "抱歉，設定推送頻率時發生錯誤，請稍後再試。"
+    ctx = ActionContext(
+        supabase=supabase,
+        user_id=user_id,
+        discord_id=discord_id,
+        query=query,
+        conversation_id=conversation_id,
+        decision=dispatch_result,
+        started_at=start_time,
+    )
+    try:
+        result = await execute_action(ctx)
+    except Exception as e:  # noqa: BLE001 - registry must never 500 an endpoint
+        logger.exception(f"Action execution failed outright; returning chat fallback: {e}")
+        from app.qa_agent.action_registry import DEFAULT_CHAT_INSIGHTS
 
         return QAQueryResponse(
             query=query,
             articles=[],
-            insights=[reply_content or f"✅ 已為您將通知頻率更新為：{frequency}！"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="preference",
-        )
-
-    elif action == "update_timezone":
-        timezone = action_args.get("timezone") or "Asia/Taipei"
-        try:
-            from app.repositories.user_notification_preferences import (
-                UserNotificationPreferencesRepository,
-            )
-            from app.schemas.user_notification_preferences import (
-                UpdateUserNotificationPreferencesRequest,
-            )
-            from app.services.preference_service import PreferenceService
-
-            prefs_repo = UserNotificationPreferencesRepository(supabase.client)
-            pref_service = PreferenceService(prefs_repo)
-            updates = UpdateUserNotificationPreferencesRequest(timezone=timezone)
-            await pref_service.update_preferences(user_id, updates, source="agent")
-            logger.info(f"Successfully updated timezone to {timezone} for user {user_id}")
-        except Exception as e:
-            logger.error(f"Failed to update timezone in agent dispatcher: {e}")
-            reply_content = "抱歉，設定時區時發生錯誤，請稍後再試。"
-
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or f"✅ 已為您將時區更新為：{timezone}！"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="preference",
-        )
-
-    elif action == "toggle_notifications":
-        enabled = action_args.get("enabled")
-        if enabled is not None:
-            try:
-                from app.repositories.user_notification_preferences import (
-                    UserNotificationPreferencesRepository,
-                )
-                from app.schemas.user_notification_preferences import (
-                    UpdateUserNotificationPreferencesRequest,
-                )
-                from app.services.preference_service import PreferenceService
-
-                prefs_repo = UserNotificationPreferencesRepository(supabase.client)
-                pref_service = PreferenceService(prefs_repo)
-                updates = UpdateUserNotificationPreferencesRequest(dm_enabled=bool(enabled))
-                await pref_service.update_preferences(user_id, updates, source="agent")
-                logger.info(f"Successfully toggled notifications to {enabled} for user {user_id}")
-            except Exception as e:
-                logger.error(f"Failed to toggle notifications in agent dispatcher: {e}")
-                reply_content = "抱歉，切換通知設定時發生錯誤，請稍後再試。"
-
-        status_str = "開啟" if enabled else "關閉"
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or f"✅ 已為您{status_str}推送通知！"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="preference",
-        )
-
-    elif action == "subscribe_rss":
-        feed_url = action_args.get("feed_url")
-        feed_name = action_args.get("feed_name") or "技術來源"
-        # SSRF boundary (audit fix 2026-12-02): a chat instruction previously
-        # could register any private URL that the scheduler would later fetch.
-        if feed_url and not classify_target(feed_url).allowed:
-            reply_content = f"抱歉，這個網址無法訂閱（僅接受公開的 http/https RSS 來源）：{feed_url}"
-            return QAQueryResponse(
-                query=query,
-                articles=[],
-                insights=[reply_content],
-                recommendations=[],
-                conversation_id=conversation_id,
-                response_time=round(time.time() - start_time, 2),
-                intent="other",
-            )
-        if feed_url and discord_id:
-            try:
-                # 1. Look up if feed already exists
-                feed_id = await supabase.find_feed_by_url(feed_url)
-                if not feed_id:
-                    # 2. Create feed first
-                    feed_id = await supabase.create_feed(
-                        url=feed_url,
-                        name=feed_name,
-                        category="Technology",
-                        created_by=user_id,
-                    )
-                # 3. Subscribe user to feed
-                await supabase.subscribe_to_feed(discord_id, feed_id)
-                logger.info(f"Successfully subscribed user {discord_id} to feed {feed_id}")
-            except Exception as e:
-                logger.error(f"Failed to subscribe user to feed in agent dispatcher: {e}")
-                reply_content = f"抱歉，訂閱 RSS 來源時發生錯誤：{e}"
-        elif not discord_id:
-            reply_content = "請先在 Discord 中註冊以訂閱 RSS 來源！"
-
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or f"✅ 已為您成功訂閱 RSS 來源：{feed_name}！"],
+            insights=list(DEFAULT_CHAT_INSIGHTS),
             recommendations=[],
             conversation_id=conversation_id,
             response_time=round(time.time() - start_time, 2),
             intent="other",
         )
 
-    elif action == "unsubscribe_rss":
-        feed_name = action_args.get("feed_name")
-        if feed_name and discord_id:
-            try:
-                # 1. Fetch user subscriptions
-                subs = await supabase.get_user_subscriptions(discord_id)
-                matched_sub = None
-                for sub in subs:
-                    # Case insensitive name search or partial match
-                    if (
-                        feed_name.lower() in sub.name.lower()
-                        or sub.name.lower() in feed_name.lower()
-                    ):
-                        matched_sub = sub
-                        break
-                if matched_sub:
-                    # 2. Unsubscribe
-                    await supabase.unsubscribe_from_feed(discord_id, matched_sub.feed_id)
-                    logger.info(
-                        f"Successfully unsubscribed user {discord_id} from feed {matched_sub.feed_id}"
-                    )
-                else:
-                    reply_content = f"抱歉，在您的訂閱清單中找不到名為「{feed_name}」的來源。"
-            except Exception as e:
-                logger.error(f"Failed to unsubscribe user from feed in agent dispatcher: {e}")
-                reply_content = "抱歉，取消訂閱時發生錯誤，請稍後再試。"
-        elif not discord_id:
-            reply_content = "請先在 Discord 中註冊以管理訂閱！"
-
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or f"✅ 已為您成功取消訂閱 RSS 來源：{feed_name}！"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="other",
-        )
-
-    elif action == "search":
-        search_query = dispatch_result.get("search_query") or query
-        articles = await _search_articles_by_query(search_query)
-
-        insights = []
-        recommendations = []
-        if not articles:
-            insights = ["找不到相關文章。試試換個關鍵字，或先訂閱更多 RSS 來源。"]
-            recommendations = ["使用 /add_feed 訂閱更多 RSS 來源", "試試不同的關鍵字"]
-        else:
-            insights = [f"已為您搜尋關於「{search_query}」的相關文章："]
-
-        return QAQueryResponse(
-            query=query,
-            articles=articles,
-            insights=insights,
-            recommendations=recommendations,
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="question",
-        )
-
-    else:  # action == "chat"
-        # Just standard conversational chat
-        return QAQueryResponse(
-            query=query,
-            articles=[],
-            insights=[reply_content or "你好！有什麼想聊的技術話題嗎？"],
-            recommendations=[],
-            conversation_id=conversation_id,
-            response_time=round(time.time() - start_time, 2),
-            intent="other",
-        )
+    # Response assembled once from the ActionResult.
+    return QAQueryResponse(
+        query=query,
+        articles=result.articles,
+        insights=result.insights,
+        recommendations=result.recommendations,
+        conversation_id=conversation_id,
+        response_time=round(time.time() - start_time, 2),
+        intent=result.intent,
+    )
 
 
 def _qa_response_to_text(qa_response: "QAQueryResponse") -> str:
