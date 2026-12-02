@@ -12,10 +12,11 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.model_config import fast_model
 
 logger = logging.getLogger(__name__)
 
-PARSE_MODEL = "llama-3.1-8b-instant"
+PARSE_MODEL = fast_model()
 
 SYSTEM_PROMPT = """You are a preference signal extractor.
 Given a user's response to a question about their reading preferences, extract signals.

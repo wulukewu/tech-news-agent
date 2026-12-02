@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
+from app.core.model_config import fast_model
 from app.qa_agent.learning_path.skill_tree import SkillTree
 from app.services.llm_service import LLMService
 
@@ -70,7 +71,7 @@ class GoalParser:
 
         try:
             response = await self.llm.client.chat.completions.create(
-                model="llama-3.1-8b-instant",
+                model=fast_model(),
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},

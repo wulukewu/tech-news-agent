@@ -13,11 +13,12 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.model_config import fast_model
 from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
 
-CONV_MODEL = "llama-3.1-8b-instant"
+CONV_MODEL = fast_model()
 
 SYSTEM_PROMPT = """You are a personalized learning assistant for a tech news reader.
 Generate a concise, friendly question to understand the user's reading preferences.

@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from app.core.model_config import fast_model
 from app.services.llm_service import LLMService
 from app.services.supabase_service import SupabaseService
 
@@ -154,7 +155,7 @@ class IntelligentReminderGenerator:
 
                 # 調用 LLM
                 response = await self.llm.client.chat.completions.create(
-                    model="llama-3.1-8b-instant",
+                    model=fast_model(),
                     messages=[
                         {
                             "role": "system",

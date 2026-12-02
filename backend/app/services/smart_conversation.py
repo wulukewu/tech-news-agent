@@ -36,6 +36,7 @@ from openai import AsyncOpenAI
 from app.core.config import settings
 from app.core.errors import DatabaseError
 from app.core.logger import get_logger
+from app.core.model_config import fast_model, smart_model
 from app.repositories.conversation import ConversationFilters, ConversationRepository
 from app.repositories.message import MessageRepository
 
@@ -45,8 +46,6 @@ logger = get_logger(__name__)
 # LLM model constants (mirrors llm_service.py)
 # ---------------------------------------------------------------------------
 
-_FAST_MODEL = "llama-3.1-8b-instant"
-_SMART_MODEL = "llama-3.3-70b-versatile"
 _API_TIMEOUT = 30  # seconds
 _MAX_RETRIES = 2
 _RETRY_DELAYS = [2, 4]  # seconds
@@ -226,7 +225,7 @@ class SmartConversationService(AnalyseMixin, LlmMixin):
         title = await self._call_llm_text(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            model=_FAST_MODEL,
+            model=fast_model(),
             max_tokens=30,
             context=f"generate_title({conversation_id})",
         )
@@ -326,7 +325,7 @@ class SmartConversationService(AnalyseMixin, LlmMixin):
         summary = await self._call_llm_text(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            model=_SMART_MODEL,
+            model=smart_model(),
             max_tokens=400,
             context=f"generate_summary({conversation_id})",
         )

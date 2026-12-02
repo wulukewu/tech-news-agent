@@ -177,7 +177,7 @@ class TestGenerateSummary:
 
     @pytest.mark.asyncio
     async def test_uses_summarize_model(self):
-        """generate_summary uses SUMMARIZE_MODEL (llama-3.3-70b-versatile)."""
+        """generate_summary uses the centralized smart-model selector."""
         from app.services.llm_service import SUMMARIZE_MODEL
 
         service = LLMService.__new__(LLMService)
@@ -196,7 +196,11 @@ class TestGenerateSummary:
         await service.generate_summary(make_article())
 
         assert captured["model"] == SUMMARIZE_MODEL
-        assert captured["model"] == "llama-3.3-70b-versatile"
+        # 2026-12: centralized selection (docs/improvements/python-final-p0-
+        # recovery-2026-12.md, D1) — default smart tier is now qwen3.8-27b.
+        from app.core.model_config import ALT_SMART_MODEL
+
+        assert captured["model"] in {SUMMARIZE_MODEL, ALT_SMART_MODEL}
 
     @pytest.mark.asyncio
     async def test_prompt_includes_title_and_category(self):
@@ -797,7 +801,7 @@ class TestGenerateDeepDive:
 
     @pytest.mark.asyncio
     async def test_uses_summarize_model(self):
-        """generate_deep_dive uses SUMMARIZE_MODEL (llama-3.3-70b-versatile)."""
+        """generate_deep_dive uses the centralized smart-model selector."""
         from app.services.llm_service import SUMMARIZE_MODEL
 
         service = LLMService.__new__(LLMService)
@@ -816,7 +820,10 @@ class TestGenerateDeepDive:
         await service.generate_deep_dive(make_article_with_analysis())
 
         assert captured["model"] == SUMMARIZE_MODEL
-        assert captured["model"] == "llama-3.3-70b-versatile"
+        # 2026-12: centralized selection — smart tier default moved to qwen.
+        from app.core.model_config import ALT_SMART_MODEL
+
+        assert captured["model"] in {SUMMARIZE_MODEL, ALT_SMART_MODEL}
 
     @pytest.mark.asyncio
     async def test_uses_max_tokens_600(self):

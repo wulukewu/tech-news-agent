@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     # LLM (Groq) Configuration (Required)
     groq_api_key: str
 
+    # Groq model selection — centralized in app/core/model_config.py.
+    # 2026-11: llama family removed from this account's catalog; defaults were
+    # chosen via an offline A/B (see module docstring there).
+    groq_fast_model: str = "qwen/qwen3.8-27b"
+    groq_smart_model: str = "qwen/qwen3.8-27b"
+
     # Timezone Configuration
     timezone: str = "Asia/Taipei"
 

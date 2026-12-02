@@ -12,10 +12,11 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.model_config import fast_model
 
 logger = logging.getLogger(__name__)
 
-ANALYZE_MODEL = "llama-3.1-8b-instant"
+ANALYZE_MODEL = fast_model()
 
 SYSTEM_PROMPT = """You are a technical article analyzer. Extract structured information from article titles and summaries.
 Return ONLY valid JSON with this exact structure:

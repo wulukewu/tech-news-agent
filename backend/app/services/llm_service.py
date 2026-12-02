@@ -14,13 +14,18 @@ from tenacity import (
 
 from app.core.config import settings
 from app.core.exceptions import LLMServiceError
+from app.core.model_config import fast_model, smart_model
 from app.schemas.article import AIAnalysis, ArticleSchema
 
 logger = logging.getLogger(__name__)
 
-# Constants for Models (Groq)
-EVAL_MODEL = "llama-3.1-8b-instant"
-SUMMARIZE_MODEL = "llama-3.3-70b-versatile"
+# Backwards-compatible model-name aliases (import-time snapshots of the
+# centralized defaults; live calls use per-instance resolution below).
+EVAL_MODEL = fast_model()
+SUMMARIZE_MODEL = smart_model()
+
+_fast_model = fast_model  # noqa: F811 - short alias used for class defaults
+_smart_model = smart_model  # noqa: F811
 
 # Retry configuration (kept for reference; tenacity decorators use these values)
 MAX_RETRIES = 3
@@ -38,12 +43,22 @@ def _is_retryable_status(exc: BaseException) -> bool:
 
 
 class LLMService:
+    # Class-level defaults so test code constructing instances via __new__
+    # (bypassing __init__) still resolves models; __init__ overrides these
+    # per-instance from the centralized selectors.
+    eval_model = _fast_model()
+    summarize_model = _smart_model()
+
     def __init__(self):
         self.client = AsyncOpenAI(
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=API_TIMEOUT,
         )
+        # Centralized model selection (see app/core/model_config.py).
+        # Resolved per-instance so tests/env can override without touching code.
+        self.eval_model = fast_model()
+        self.summarize_model = smart_model()
 
     @retry(
         stop=stop_after_attempt(MAX_RETRIES),
@@ -131,7 +146,7 @@ class LLMService:
             # Use retry wrapper for API call
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=EVAL_MODEL,
+                    model=self.eval_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -238,7 +253,7 @@ class LLMService:
             # Use retry wrapper for API call
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -431,7 +446,7 @@ class LLMService:
             # Use retry wrapper for API call
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -510,7 +525,7 @@ class LLMService:
             # Use Groq client to generate
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -590,7 +605,7 @@ class LLMService:
             # Use retry wrapper for API call
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": draft},
@@ -640,7 +655,7 @@ class LLMService:
             # Use retry wrapper for API call
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -679,7 +694,7 @@ class LLMService:
 
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=EVAL_MODEL,
+                    model=self.eval_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": history_text},
@@ -724,7 +739,7 @@ class LLMService:
 
             async def make_api_call():
                 return await self.client.chat.completions.create(
-                    model=SUMMARIZE_MODEL,
+                    model=self.summarize_model,
                     messages=messages,
                     temperature=0.4,
                     max_tokens=800,

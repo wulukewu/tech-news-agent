@@ -5,6 +5,8 @@ from datetime import datetime
 from enum import Enum
 from typing import Dict, List
 
+from app.core.model_config import fast_model
+
 from ..schemas.article import ArticleSchema
 from ..services.llm_service import LLMService
 from ..services.supabase_service import SupabaseService
@@ -110,7 +112,7 @@ Analyze this article and return JSON with:
 }}"""
 
             response = await self.llm.generate_response(
-                system_prompt=system_prompt, user_prompt=user_prompt, model="llama-3.1-8b-instant"
+                system_prompt=system_prompt, user_prompt=user_prompt, model=fast_model()
             )
 
             # Parse response

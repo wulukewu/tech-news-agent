@@ -9,6 +9,7 @@ Requirements: dm-conversation-memory §2, §3
 import logging
 from datetime import UTC, datetime
 
+from app.core.model_config import fast_model
 from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ async def update_preference_summary(user_id: str, supabase: SupabaseService) -> 
 
         client = AsyncGroq(api_key=settings.groq_api_key)
         response = await client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=fast_model(),
             messages=[
                 {
                     "role": "user",

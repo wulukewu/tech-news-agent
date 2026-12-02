@@ -20,6 +20,7 @@ from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, RateLimitEr
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.core.config import get_settings
+from app.core.model_config import smart_model
 
 from .models import (
     ArticleMatch,
@@ -67,7 +68,7 @@ class ResponseGenerator(SummariesMixin, RecommendationsMixin, ResponseFallbacksM
         self.client = AsyncOpenAI(
             base_url="https://api.groq.com/openai/v1", api_key=api_key, timeout=30.0
         )
-        self.model = "llama-3.3-70b-versatile"
+        self.model = smart_model()
         self.max_articles = 5  # Requirement 3.2: Display max 5 articles
 
     @retry(

@@ -8,6 +8,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.model_config import smart_model
 from app.services.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ class DependencyExtractor:
         try:
             prompt = _EXTRACTION_PROMPT.format(domain=domain_name)
             completion = await self.llm.client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=smart_model(),
                 messages=[{"role": "user", "content": prompt}],
                 max_tokens=4096,
                 temperature=0.3,

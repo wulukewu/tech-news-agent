@@ -8,8 +8,9 @@ from uuid import UUID
 
 from app.core.errors import ExternalServiceError
 from app.core.logger import get_logger
+from app.core.model_config import smart_model
 from app.repositories.conversation import ConversationFilters
-from app.services._sc_llm_mixin import _SMART_MODEL, _extract_keywords, _safe_parse_json
+from app.services._sc_llm_mixin import _extract_keywords, _safe_parse_json
 
 logger = get_logger(__name__)
 
@@ -142,7 +143,7 @@ class AnalyseMixin:
             raw = await self._call_llm_text(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                model=_SMART_MODEL,
+                model=smart_model(),
                 max_tokens=600,
                 context=f"analyse_conversations({user_id})",
             )
