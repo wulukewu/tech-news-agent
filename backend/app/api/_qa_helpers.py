@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from app.core.url_guard import classify_target
 from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
@@ -464,26 +465,38 @@ async def _process_query_with_intent(
     except Exception as e:
         logger.warning(f"Failed to fetch discord_id for user {user_id}: {e}")
 
-    # 2. Fetch conversation history turns
+    # 2. Fetch conversation history turns — only if this conversation belongs
+    #    to the requesting user (audit fix 2026-12-02: previously any
+    #    conversation_id leaked every message of that thread into context).
     history_turns = []
     try:
-        msg_resp = (
-            supabase.client.table("conversation_messages")
-            .select("role, content, platform")
-            .eq("conversation_id", conversation_id)
-            .order("created_at", desc=False)
-            .limit(10)
-            .execute()
-        )
-        if msg_resp.data:
-            for msg in msg_resp.data:
-                history_turns.append(
-                    {
-                        "is_user": msg.get("role") == "user",
-                        "content": msg.get("content") or "",
-                        "platform": msg.get("platform") or "web",
-                    }
-                )
+        conv_row = await _get_conversation_from_db(conversation_id, user_id)
+        if conv_row is None:
+            logger.info(
+                f"Conversation {conversation_id} missing/not owned/expired for user "
+                f"{user_id}; continuing without prior history."
+            )
+        else:
+            # Audit fix (2026-12-02): descend + reverse picks the LATEST turns.
+            # The old asc+limit(10) silently returned the FIRST ten messages,
+            # so newer context never reached the dispatcher.
+            msg_resp = (
+                supabase.client.table("conversation_messages")
+                .select("role, content, platform")
+                .eq("conversation_id", conversation_id)
+                .order("created_at", desc=True)
+                .limit(10)
+                .execute()
+            )
+            if msg_resp.data:
+                for msg in reversed(msg_resp.data):
+                    history_turns.append(
+                        {
+                            "is_user": msg.get("role") == "user",
+                            "content": msg.get("content") or "",
+                            "platform": msg.get("platform") or "web",
+                        }
+                    )
     except Exception as e:
         logger.warning(f"Failed to fetch conversation history for {conversation_id}: {e}")
 
@@ -621,6 +634,19 @@ async def _process_query_with_intent(
     elif action == "subscribe_rss":
         feed_url = action_args.get("feed_url")
         feed_name = action_args.get("feed_name") or "技術來源"
+        # SSRF boundary (audit fix 2026-12-02): a chat instruction previously
+        # could register any private URL that the scheduler would later fetch.
+        if feed_url and not classify_target(feed_url).allowed:
+            reply_content = f"抱歉，這個網址無法訂閱（僅接受公開的 http/https RSS 來源）：{feed_url}"
+            return QAQueryResponse(
+                query=query,
+                articles=[],
+                insights=[reply_content],
+                recommendations=[],
+                conversation_id=conversation_id,
+                response_time=round(time.time() - start_time, 2),
+                intent="other",
+            )
         if feed_url and discord_id:
             try:
                 # 1. Look up if feed already exists

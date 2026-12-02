@@ -15,10 +15,10 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, List, Optional
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -48,8 +48,30 @@ class QueryRequest(BaseModel):
 
     query: str = Field(..., min_length=1, max_length=2000, description="Natural language query")
     conversation_id: Optional[str] = Field(
-        None, description="Optional conversation ID to continue an existing conversation"
+        None,
+        max_length=64,
+        description="Optional conversation ID (UUID) to continue an existing conversation",
     )
+
+    @field_validator("query")
+    @classmethod
+    def _reject_whitespace_only(cls, v: str) -> str:
+        # Audit fix (2026-12-02): "   " passed min_length and produced empty intent.
+        if not v.strip():
+            raise ValueError("query must contain non-whitespace characters")
+        return v
+
+    @field_validator("conversation_id")
+    @classmethod
+    def _require_uuid_shape(cls, v: Optional[str]) -> Optional[str]:
+        # Audit fix (2026-12-02): free-form strings were accepted and could hit
+        # arbitrary rows; every conversation id in this system is a UUID.
+        if v is None:
+            return v
+        try:
+            return str(UUID(v))
+        except (ValueError, AttributeError) as exc:
+            raise ValueError(f"conversation_id must be a UUID string: {v!r}") from exc
 
 
 class CreateConversationRequest(BaseModel):
@@ -179,9 +201,20 @@ async def query(
         user_id = str(current_user["user_id"])
 
         conv_id = body.conversation_id or str(uuid4())
+
+        # Audit fix (2026-12-02): ownership gate. Only load/persist turns when
+        # the conversation actually belongs to this user; otherwise proceed as
+        # a fresh exchange without touching another user's thread.
+        owned_conversation: Optional[Dict[str, Any]] = None
+        if body.conversation_id:
+            try:
+                owned_conversation = await _get_conversation_from_db(conv_id, user_id)
+            except Exception as e:
+                logger.warning(f"Conversation ownership check failed for {conv_id}: {e}")
+
         result = await _process_query_with_intent(user_id, body.query, conv_id)
 
-        if body.conversation_id:
+        if owned_conversation is not None:
             try:
                 await _append_turn_to_db(body.conversation_id, user_id, body.query, result)
             except Exception as e:

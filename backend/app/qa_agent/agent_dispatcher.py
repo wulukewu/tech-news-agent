@@ -1,12 +1,106 @@
 import json
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.logger import get_logger
-from app.services.llm_service import EVAL_MODEL, LLMService
+from app.core.model_config import fast_model, smart_model
+from app.services.llm_service import LLMService
 from app.services.supabase_service import SupabaseService
 
 logger = get_logger(__name__)
+
+# Backwards-compatible aliases (tests import these). Import-time snapshots of
+# the centralized defaults; live code paths use per-instance resolution.
+EVAL_MODEL = fast_model()
+SUMMARIZE_MODEL = smart_model()
+
+_MISPLACED_ARG_KEYS = ("frequency", "timezone", "enabled", "feed_url", "feed_name")
+
+
+def _normalize_decision_payload(parsed: Any) -> Any:
+    """Move known action args misplaced at the JSON top level into action_args.
+
+    Models occasionally emit {"enabled": true} next to {"action_args": {...}}
+    instead of nesting it; without this the field was silently dropped and the
+    action degraded to chat even though the intent was clear.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+    parsed = dict(parsed)
+    args = parsed.get("action_args")
+    args = dict(args) if isinstance(args, dict) else {}
+    for key in _MISPLACED_ARG_KEYS:
+        if key in parsed and key not in args:
+            args[key] = parsed.pop(key)
+    parsed["action_args"] = args
+    return parsed
+
+
+# Typed contract for the dispatcher's JSON decision (audit fix 2026-12-02:
+# previously `json.loads(strict=False)` output was trusted verbatim and passed
+# straight to the executors).
+AllowedAction = Literal[
+    "chat",
+    "record_preference",
+    "search",
+    "update_notification_frequency",
+    "update_timezone",
+    "toggle_notifications",
+    "subscribe_rss",
+    "unsubscribe_rss",
+]
+
+
+class DispatcherActionArgs(BaseModel):
+    """Typed args container for dispatcher actions."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    frequency: Optional[Literal["daily", "weekly", "monthly", "disabled"]] = None
+    timezone: Optional[str] = None
+    enabled: Optional[bool] = None
+    feed_url: Optional[str] = None
+    feed_name: Optional[str] = None
+
+
+class DispatcherDecision(BaseModel):
+    """Validated shape a dispatch must produce before execution."""
+
+    thought: str = ""
+    action: AllowedAction
+    search_query: Optional[str] = None
+    memory_to_record: Optional[str] = None
+    action_args: DispatcherActionArgs = Field(default_factory=DispatcherActionArgs)
+    reply_content: Optional[str] = None
+
+    @field_validator("search_query", "memory_to_record", "reply_content")
+    @classmethod
+    def _blank_to_none(cls, v: Optional[str]) -> Optional[str]:
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+    def problems(self) -> list[str]:
+        """Business-rule gaps that make the chosen action unexecutable."""
+        issues: list[str] = []
+        if self.action == "search" and not self.search_query:
+            issues.append("action=search requires search_query")
+        if self.action == "record_preference" and not self.memory_to_record:
+            issues.append("action=record_preference requires memory_to_record")
+        if self.action == "update_notification_frequency" and not self.action_args.frequency:
+            issues.append("update_notification_frequency requires frequency")
+        if self.action == "update_timezone" and not self.action_args.timezone:
+            issues.append("update_timezone requires timezone")
+        if self.action == "toggle_notifications" and self.action_args.enabled is None:
+            issues.append("toggle_notifications requires enabled")
+        if self.action == "subscribe_rss" and not self.action_args.feed_url:
+            issues.append("subscribe_rss requires feed_url")
+        if self.action == "unsubscribe_rss" and not self.action_args.feed_name:
+            issues.append("unsubscribe_rss requires feed_name")
+        return issues
 
 
 class QAAgentDispatcher:
@@ -147,7 +241,7 @@ class QAAgentDispatcher:
 
             async def make_api_call():
                 return await self.llm_service.client.chat.completions.create(
-                    model=EVAL_MODEL,
+                    model=self.llm_service.eval_model,
                     messages=[
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
@@ -172,18 +266,42 @@ class QAAgentDispatcher:
             cleaned_content = cleaned_content.strip()
 
             parsed = json.loads(cleaned_content, strict=False)
-            logger.info(f"Dispatcher successfully routed query with action={parsed.get('action')}")
-            return parsed
+
+            # Audit fix (2026-12-02): validate the decision contract before any
+            # executor runs. Bad/missing payloads degrade to plain chat instead
+            # of executing half-defined side effects.
+            try:
+                decision = DispatcherDecision.model_validate(_normalize_decision_payload(parsed))
+            except Exception as ve:  # pydantic ValidationError
+                logger.warning(f"Dispatcher decision failed schema validation: {ve}")
+                return self._fallback()
+
+            issues = decision.problems()
+            if issues:
+                logger.warning(
+                    f"Dispatcher chose '{decision.action}' but payload is incomplete "
+                    f"({issues}); degrading to chat."
+                )
+                return self._fallback(thought=f"Incomplete action payload: {'; '.join(issues)}")
+
+            logger.info(f"Dispatcher successfully routed query with action={decision.action}")
+            return decision.model_dump()
 
         except Exception as e:
             logger.error(
                 f"Dispatcher failed to process or parse response: {e}. Raw content was: {locals().get('raw_content')}"
             )
-            # Safe fallback
-            return {
-                "thought": "Fallback to basic chat due to parsing or API error.",
-                "action": "chat",
-                "search_query": None,
-                "memory_to_record": None,
-                "reply_content": "你好！我是你的個人技術新聞助理。很高興與你交流！今天想看什麼方面的技術文章，或者有什麼技術偏好想跟我說嗎？",
-            }
+            return self._fallback()
+
+    @staticmethod
+    def _fallback(
+        thought: str = "Fallback to basic chat due to parsing or API error.",
+    ) -> Dict[str, Any]:
+        """Safe fallback decision (plain chat reply)."""
+        return {
+            "thought": thought,
+            "action": "chat",
+            "search_query": None,
+            "memory_to_record": None,
+            "reply_content": "你好！我是你的個人技術新聞助理。很高興與你交流！今天想看什麼方面的技術文章，或者有什麼技術偏好想跟我說嗎？",
+        }
