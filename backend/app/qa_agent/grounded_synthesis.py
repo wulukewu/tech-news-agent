@@ -98,7 +98,13 @@ def build_grounded_prompt(query: str, articles: List[Any]) -> Optional[Tuple[str
     if not used_any:
         return None
 
-    user_prompt = f"使用者問題：{query}\n\n【參考文章】\n" + "\n\n".join(blocks) + "\n\n請依系統規則回答。"
+    # Rule 4 of the system prompt ("answer in the query's language") proved
+    # unreliable with qwen on English queries (benchmark G2: 3/3 rounds
+    # answered zh). Detect the language here and state it explicitly —
+    # concrete instructions beat self-discipline for language adherence.
+    has_cjk = any("\u3400" <= ch <= "\u9fff" for ch in query)
+    lang_hint = "本題請使用繁體中文（台灣用語）回答。" if has_cjk else "Answer this question in English."
+    user_prompt = f"使用者問題：{query}\n\n【參考文章】\n" + "\n\n".join(blocks) + f"\n\n{lang_hint}其餘規則照系統說明。"
     return user_prompt
 
 

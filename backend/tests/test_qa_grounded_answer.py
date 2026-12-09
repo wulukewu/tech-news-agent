@@ -392,3 +392,21 @@ async def test_index_stats_helper_reads_supabase():
         stats = await _get_article_index_stats()
 
     assert stats == {"total": 87, "earliest": "2025-06-15", "latest": "2025-06-15"}
+
+
+class TestLanguageHintInPrompt:
+    def test_cjk_query_gets_zh_hint(self):
+        from app.qa_agent.grounded_synthesis import build_grounded_prompt
+
+        built = build_grounded_prompt("在 Kubernetes 上跑 agent 安全嗎？", [make_article(1)])
+        assert built is not None
+        assert "繁體中文" in built
+
+    def test_ascii_query_gets_en_hint(self):
+        from app.qa_agent.grounded_synthesis import build_grounded_prompt
+
+        built = build_grounded_prompt(
+            "What did the GPT-5.5 evaluation conclude?", [make_article(1)]
+        )
+        assert built is not None
+        assert "Answer this question in English" in built
