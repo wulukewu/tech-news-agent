@@ -76,7 +76,7 @@ class TestRegistryCompleteness:
         registered = {spec.name for spec in all_specs()}
         assert (
             allowed == registered
-        ), f"drift: only-in-Literal={allowed-registered}, only-in-registry={registered-allowed}"
+        ), f"drift: only-in-Literal={allowed - registered}, only-in-registry={registered - allowed}"
 
     def test_every_spec_is_callable_and_typed(self):
         for spec in all_specs():
@@ -201,6 +201,8 @@ class TestExecuteAction:
         assert stats["record_preference"] == 1
         assert stats.get("__degraded_fallback__") == 1
         assert result.intent == "other"
+        # Honest degraded reply (feat: no more greeting-as-success)
+        assert "暫時無法完成" in result.insights[0]
 
     @pytest.mark.asyncio
     async def test_record_preference_calls_store_once(self):
@@ -225,15 +227,25 @@ class TestExecuteAction:
 
     @pytest.mark.asyncio
     async def test_search_returns_articles_passthrough(self):
+        from app.api._qa_helpers import ArticleSearchOutcome
+
         decision = make_decision(action="search", search_query="rust")
         fake_articles = [MagicMock(name="article")]
-        searcher = AsyncMock(return_value=fake_articles)
+        searcher = AsyncMock(return_value=ArticleSearchOutcome(fake_articles, mode="vector"))
+        synthesizer = AsyncMock(return_value="grounded answer [1]")
 
-        with patch("app.api._qa_helpers._search_articles_by_query", new=searcher):
+        with (
+            patch("app.api._qa_helpers._search_articles_by_query", new=searcher),
+            patch("app.qa_agent.grounded_synthesis.synthesize_grounded_answer", new=synthesizer),
+        ):
             result = await execute_action(make_ctx(decision))
 
         searcher.assert_awaited_once_with("rust")
-        assert result.articles is fake_articles
+        synthesizer.assert_awaited_once()
+        assert result.articles == fake_articles
+        assert result.answer == "grounded answer [1]"
+        assert result.search_mode == "vector"
+        assert result.insights == ["grounded answer [1]"]
         assert result.intent == "question"
 
     @pytest.mark.asyncio
@@ -305,7 +317,14 @@ class TestRoutingParity:
             patch("app.qa_agent.agent_dispatcher.QAAgentDispatcher", FakeDispatcher),
             patch(
                 "app.api._qa_helpers._search_articles_by_query",
-                new=AsyncMock(return_value=[]),  # empty result keeps fixture schemas simple
+                new=AsyncMock(
+                    return_value=helpers.ArticleSearchOutcome([], mode="keyword")
+                ),  # empty result keeps fixture schemas simple
+            ),
+            patch.object(
+                helpers,
+                "_get_article_index_stats",
+                new=AsyncMock(return_value=None),
             ),
         ):
             resp = await helpers._process_query_with_intent("user-1", "找文章", "conv-9")

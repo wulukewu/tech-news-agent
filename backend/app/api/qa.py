@@ -14,7 +14,7 @@ Requirements: 1.1, 4.1, 4.4, 6.4, 10.3
 import json
 import logging
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, Optional
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -93,57 +93,14 @@ class ContinueConversationRequest(BaseModel):
     )
 
 
-class ArticleSummaryResponse(BaseModel):
-    """Serializable article summary for API responses."""
-
-    article_id: str
-    title: str
-    summary: str
-    url: str
-    relevance_score: float
-    reading_time: int
-    key_insights: List[str]
-    published_at: Optional[datetime]
-    category: str
-
-
-class QAQueryResponse(BaseModel):
-    """
-    Response for Q&A query endpoints.
-    Requirements: 3.1, 3.2, 3.3, 3.4, 3.5
-    """
-
-    query: str = Field(..., description="Original user query")
-    articles: List[ArticleSummaryResponse] = Field(default_factory=list)
-    insights: List[str] = Field(default_factory=list)
-    recommendations: List[str] = Field(default_factory=list)
-    conversation_id: str = Field(..., description="Associated conversation ID")
-    response_time: float = Field(..., description="Response generation time in seconds")
-    intent: str = Field(
-        default="question", description="Detected intent: question | preference | other"
-    )
-
-
-class ConversationTurnResponse(BaseModel):
-    """Serializable conversation turn for API responses."""
-
-    turn_number: int
-    query: str
-    timestamp: datetime
-
-
-class ConversationHistoryResponse(BaseModel):
-    """
-    Response for conversation history endpoint.
-    Requirements: 4.1, 4.4
-    """
-
-    conversation_id: str
-    user_id: str
-    turns: List[ConversationTurnResponse] = Field(default_factory=list)
-    current_topic: Optional[str] = None
-    created_at: datetime
-    last_updated: datetime
+# Model definitions live in _qa_helpers (single source of truth); re-exported
+# here so existing `from app.api.qa import QAQueryResponse` imports keep working.
+from app.api._qa_helpers import (  # noqa: F401 - re-exported response schemas
+    ArticleSummaryResponse,
+    ConversationHistoryResponse,
+    ConversationTurnResponse,
+    QAQueryResponse,
+)
 
 
 class CreateConversationResponse(BaseModel):

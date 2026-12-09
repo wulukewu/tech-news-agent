@@ -50,9 +50,15 @@ class ActionResult:
     articles: List[Any] = field(default_factory=list)
     recommendations: List[str] = field(default_factory=list)
     intent: str = "other"
+    # Grounded-answer extension (search action only):
+    answer: Optional[str] = None  # synthesized answer with [n] citations
+    search_mode: Optional[str] = None  # 'vector' | 'keyword'
 
 
 DEFAULT_CHAT_INSIGHTS = ["你好！有什麼想聊的技術話題嗎？"]
+# Honest degraded reply for executor failures — the previous generic greeting
+# masqueraded as a successful answer to whatever the user asked.
+DEGRADED_QUERY_INSIGHTS = ["抱歉，系統暫時無法完成這項查詢，請稍後再試。"]
 
 # ---------------------------------------------------------------------------
 # Per-action call counters (report metric: tool usage & fallback share)
@@ -151,25 +157,50 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
 
 
 async def run_search(ctx: ActionContext) -> ActionResult:
-    from app.api._qa_helpers import _search_articles_by_query
+    from app.api._qa_helpers import (
+        _get_article_index_stats,
+        _search_articles_by_query,
+    )
+    from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
 
     decision_search = getattr(ctx.decision, "search_query", None)
     search_query = decision_search or ctx.query
-    articles = await _search_articles_by_query(search_query)
+    outcome = await _search_articles_by_query(search_query)
+    articles = list(outcome.articles)
 
     insights: List[str] = []
     recommendations: List[str] = []
+    answer: Optional[str] = None
+
     if not articles:
-        insights = ["找不到相關文章。試試換個關鍵字，或先訂閱更多 RSS 來源。"]
+        # Tell users what the index actually covers instead of a bare retry hint.
+        stats = await _get_article_index_stats()
+        if stats:
+            scope = f"目前索引涵蓋 {stats['total']} 篇文章"
+            earliest, latest = stats.get("earliest"), stats.get("latest")
+            if earliest and latest:
+                scope += f"（最早 {earliest} 至最新 {latest}）"
+            elif earliest:
+                scope += f"（最早 {earliest}）"
+            insights = [f"找不到與「{search_query}」直接相關的文章。{scope}。試試換個關鍵字，或擴大主題範圍。"]
+        else:
+            insights = ["找不到相關文章。試試換個關鍵字，或先訂閱更多 RSS 來源。"]
         recommendations = ["使用 /add_feed 訂閱更多 RSS 來源", "試試不同的關鍵字"]
     else:
-        insights = [f"已為您搜尋關於「{search_query}」的相關文章："]
+        # RAG synthesis: let the LLM answer from the retrieved content only.
+        answer = await synthesize_grounded_answer(search_query, articles)
+        if answer:
+            insights = [answer]
+        else:
+            insights = [f"已為您搜尋關於「{search_query}」的相關文章："]
 
     return ActionResult(
         insights=insights,
         articles=articles,
         recommendations=recommendations,
         intent="question",
+        answer=answer,
+        search_mode=outcome.mode,
     )
 
 
@@ -453,5 +484,7 @@ async def execute_action(ctx: ActionContext) -> ActionResult:
         return await spec.handler(ctx)
     except Exception as exc:  # noqa: BLE001 - executor isolation
         _bump(_DEGRADED_FALLBACK_KEY)
-        logger.exception(f"Action '{spec.name}' raised; degrading to chat fallback. Error: {exc}")
-        return fallback_result()
+        logger.exception(
+            f"Action '{spec.name}' raised; degrading to honest error reply. Error: {exc}"
+        )
+        return fallback_result(reply=DEGRADED_QUERY_INSIGHTS[0])
