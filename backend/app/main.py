@@ -236,8 +236,46 @@ async def lifespan(app: FastAPI):
         logger.info("Discord Bot disabled via ENABLE_DISCORD_BOT=false (prod bot manages gateway)")
     elif settings.discord_token:
         logger.info("Starting Discord Bot in background...")
+
+        # Runaway-restart guard (2026-12-09 prod incident): a transient
+        # Cloudflare 1015 rate-limit ban on Render's shared egress IP killed
+        # the one-shot bot.start() task, leaving /health/detailed "degraded"
+        # until the next redeploy. Retry login with exponential backoff —
+        # long sleeps also let IP bans expire; rapid reconnect attempts make
+        # 1015 bans worse.
+        BOT_RETRY_MIN_S = 60
+        BOT_RETRY_MAX_S = 900
+
+        # Set right before bot.close() in the lifespan shutdown path so a
+        # ConnectionClosed raised by that close is not mistaken for a
+        # restartable failure (which would stall graceful shutdown).
+        shut_down = asyncio.Event()
+
+        async def run_bot_with_retries():
+            delay = BOT_RETRY_MIN_S
+            attempt = 0
+            while True:
+                attempt += 1
+                try:
+                    await bot.start(settings.discord_token)
+                    return  # clean stop (e.g. shutdown)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    if shut_down.is_set():
+                        logger.info("Discord Bot stopped during shutdown: %s", e)
+                        return
+                    logger.error(
+                        "Discord Bot start failed (attempt %d): %s — retrying in %ds",
+                        attempt,
+                        e,
+                        delay,
+                    )
+                    await asyncio.sleep(delay)
+                    delay = min(BOT_RETRY_MAX_S, delay * 2)
+
         # create_task ensures it doesn't block FastAPI startup
-        bot_task = asyncio.create_task(bot.start(settings.discord_token))
+        bot_task = asyncio.create_task(run_bot_with_retries())
 
         def handle_bot_error(task: asyncio.Task):
             try:
@@ -245,7 +283,7 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
             except Exception as e:
-                logger.error(f"Discord Bot background task failed: {e}", exc_info=True)
+                logger.error(f"Discord Bot background task failed permanently: {e}", exc_info=True)
 
         bot_task.add_done_callback(handle_bot_error)
     else:
@@ -295,6 +333,7 @@ async def lifespan(app: FastAPI):
     # Shutdown Discord Bot
     if bot_task and not bot_task.done():
         logger.info("Closing Discord Bot connection...")
+        shut_down.set()
         await bot.close()
         await bot_task
 
