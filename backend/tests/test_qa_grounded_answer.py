@@ -9,6 +9,7 @@ Covers:
 4. Citation numbering in the synthesis prompt matches article order [1..n].
 """
 
+import asyncio
 from datetime import datetime
 from typing import Any, Dict, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -465,3 +466,58 @@ class TestInsufficiencyRefusalPassthrough:
                 return await fn()
 
         assert await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc()) is None
+
+
+class TestKeywordSubstringRanking:
+    def test_rust_exact_match_beats_trust_substring_hits(self):
+        """Benchmark G4 root cause: '%rust%' ilike matches every 'tRUSt'
+        article; recency ordering buried the only real Rust article. The
+        local re-ranker must promote word-boundary matches."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        rows = [
+            {
+                "id": f"t{i}",
+                "title": "Trustworthy AI thing",
+                "ai_summary": "A trusted framework for trust and tRUSt analysis",
+                "url": f"https://e.io/t{i}",
+                "published_at": f"2026-05-0{i}T00:00:00+00:00",
+                "category": "AI & Machine Learning",
+                "actionable_takeaway": None,
+                "tinkering_index": 3,
+                "feeds": {"category": None},
+            }
+            for i in range(1, 7)
+        ]
+        rows.append(
+            {
+                "id": "rust1",
+                "title": "Making Rust Workers reliable: panic recovery",
+                "ai_summary": "Rust workers in WASM recover from panic/abort.",
+                "url": "https://e.io/rust",
+                "published_at": "2026-04-22T00:00:00+00:00",
+                "category": "Systems",
+                "actionable_takeaway": None,
+                "tinkering_index": 4,
+                "feeds": {"category": None},
+            }
+        )
+
+        mock_resp = MagicMock()
+        mock_resp.data = rows
+        with patch("app.services.supabase_service.SupabaseService") as MockSS:
+            svc = MockSS.return_value
+            (
+                svc.client.table.return_value.select.return_value.or_.return_value.order.return_value.limit.return_value.execute
+            ).return_value = mock_resp
+
+            with patch(
+                "app.services.voyage_embedding.embed_text", new=AsyncMock(return_value=None)
+            ):
+                outcome = asyncio.run(
+                    _search_articles_by_query("Rust Workers 在 WASM 環境的 panic 復原？")
+                )
+
+        assert outcome.mode == "keyword"
+        top_ids = [a.article_id for a in outcome.articles[:2]]
+        assert "rust1" in top_ids, f"rust article must rank first-ish; got {top_ids}"

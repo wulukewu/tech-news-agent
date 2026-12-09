@@ -267,6 +267,10 @@ async def _search_articles_by_query(query: str) -> ArticleSearchOutcome:
 
     filters = ",".join(f"title.ilike.%{kw}%,ai_summary.ilike.%{kw}%" for kw in keywords)
     try:
+        # Fetch extra candidates and rank locally: a naive recency-ordered
+        # top-5 lets substring collisions crowd out exact matches
+        # (benchmark G4: "%rust%" ilike-matches every "tRUSt" article,
+        # burying the only real Rust article deeper than position 5).
         resp = (
             supabase.client.table("articles")
             .select(
@@ -274,11 +278,24 @@ async def _search_articles_by_query(query: str) -> ArticleSearchOutcome:
             )
             .or_(filters)
             .order("published_at", desc=True)
-            .limit(5)
+            .limit(30)
             .execute()
         )
+        patterns = [re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in keywords]
+
+        def _rank(row: Dict[str, Any]) -> tuple[int, int]:
+            title = row.get("title") or ""
+            summary = row.get("ai_summary") or ""
+            title_hits = sum(1 for p in patterns if p.search(title))
+            body_hits = sum(1 for p in patterns if p.search(summary))
+            return (title_hits * 2 + body_hits, len(keywords))
+
+        scored_rows = sorted(
+            resp.data or [],
+            key=lambda row: (-_rank(row)[0], row.get("published_at") or ""),
+        )[:5]
         results = []
-        for row in resp.data or []:
+        for row in scored_rows:
             category = row.get("category") or (row.get("feeds") or {}).get("category") or ""
             results.append(
                 ArticleSummaryResponse(
