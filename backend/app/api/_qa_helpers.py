@@ -98,6 +98,20 @@ class QAQueryResponse(BaseModel):
     intent: str = Field(
         default="question", description="Detected intent: question | preference | other"
     )
+    # Grounded-answer extension (feat: citation answer). Both optional so the
+    # wire contract stays backward compatible for older frontends.
+    answer: Optional[str] = Field(
+        default=None,
+        description=(
+            "Synthesized grounded answer with [n] citations; [n] maps to "
+            "articles[n-1]. None for non-search actions or when synthesis "
+            "was unavailable."
+        ),
+    )
+    search_mode: Optional[str] = Field(
+        default=None,
+        description="Search backend that produced articles: 'vector' | 'keyword'; None when no search ran",
+    )
 
 
 class ConversationTurnResponse(BaseModel):
@@ -162,11 +176,28 @@ async def _store_preference(user_id: str, content: str) -> None:
         logger.warning("Failed to store preference: %s", e)
 
 
-async def _search_articles_by_query(query: str) -> List[ArticleSummaryResponse]:
+class ArticleSearchOutcome:
+    """Articles returned by one search plus which backend produced them.
+
+    `mode` distinguishes real vector search from the keyword fallback so the
+    degraded path stays visible in API responses instead of masquerading as
+    semantic results.
+    """
+
+    __slots__ = ("articles", "mode")
+
+    def __init__(self, articles: List[ArticleSummaryResponse], mode: str):
+        self.articles = articles
+        self.mode = mode  # 'vector' | 'keyword'
+
+
+async def _search_articles_by_query(query: str) -> ArticleSearchOutcome:
     """Shared article search used by both web chat and DM handler.
 
     Uses semantic (vector) search when Voyage API key is configured,
-    falls back to keyword ilike search otherwise.
+    falls back to keyword ilike search otherwise. The fallback is honest:
+    keyword hits carry relevance_score 0.0 (the UI hides the badge at 0) and
+    the outcome records mode='keyword' so degraded search is visible.
     """
     from app.services.supabase_service import SupabaseService as _SS
     from app.services.voyage_embedding import embed_text
@@ -192,20 +223,23 @@ async def _search_articles_by_query(query: str) -> List[ArticleSummaryResponse]:
                     resp.data[0].get("similarity", 0),
                 )
             if resp.data:
-                return [
-                    ArticleSummaryResponse(
-                        article_id=str(row["id"]),
-                        title=row.get("title") or "",
-                        summary=(row.get("ai_summary") or "")[:300],
-                        url=row.get("url") or "",
-                        relevance_score=round(float(row.get("similarity", 0.9)), 3),
-                        reading_time=max(2, len(row.get("ai_summary") or "") // 200),
-                        key_insights=[],
-                        published_at=row.get("published_at"),
-                        category=row.get("category") or "",
-                    )
-                    for row in resp.data
-                ]
+                return ArticleSearchOutcome(
+                    [
+                        ArticleSummaryResponse(
+                            article_id=str(row["id"]),
+                            title=row.get("title") or "",
+                            summary=(row.get("ai_summary") or "")[:300],
+                            url=row.get("url") or "",
+                            relevance_score=round(float(row.get("similarity", 0.9)), 3),
+                            reading_time=max(2, len(row.get("ai_summary") or "") // 200),
+                            key_insights=[],
+                            published_at=row.get("published_at"),
+                            category=row.get("category") or "",
+                        )
+                        for row in resp.data
+                    ],
+                    mode="vector",
+                )
         except Exception as e:
             logger.warning("Vector search failed, falling back to keyword: %s", e)
 
@@ -229,7 +263,7 @@ async def _search_articles_by_query(query: str) -> List[ArticleSummaryResponse]:
     keywords = [k for k in keywords if k.lower() not in stop and len(k) > 1][:3]
 
     if not keywords:
-        return []
+        return ArticleSearchOutcome([], mode="keyword")
 
     filters = ",".join(f"title.ilike.%{kw}%,ai_summary.ilike.%{kw}%" for kw in keywords)
     try:
@@ -252,17 +286,59 @@ async def _search_articles_by_query(query: str) -> List[ArticleSummaryResponse]:
                     title=row.get("title") or "",
                     summary=(row.get("ai_summary") or "")[:300],
                     url=row.get("url") or "",
-                    relevance_score=0.9,
+                    # Keyword hits have no real similarity score; 0.0 keeps the
+                    # UI from showing an invented "90% relevant" badge.
+                    relevance_score=0.0,
                     reading_time=max(2, len(row.get("ai_summary") or "") // 200),
                     key_insights=[],
                     published_at=row.get("published_at"),
                     category=category,
                 )
             )
-        return results
+        return ArticleSearchOutcome(results, mode="keyword")
     except Exception as e:
         logger.warning("Article search failed: %s", e)
-        return []
+        return ArticleSearchOutcome([], mode="keyword")
+
+
+async def _get_article_index_stats() -> Optional[Dict[str, Any]]:
+    """Summarize article-index coverage: total count + earliest/latest dates.
+
+    Used by empty-result copy so users learn what the index actually covers
+    instead of just being told to retry. Returns None when Supabase errors.
+    """
+    import re
+
+    try:
+        supabase = _get_supabase()
+        table = supabase.client.table("articles")
+
+        earliest_resp = (
+            table.select("published_at", count="exact")
+            .order("published_at", desc=False)
+            .limit(1)
+            .execute()
+        )
+        latest_resp = (
+            table.select("published_at", count="exact")
+            .order("published_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+
+        def _day(value: Any) -> Optional[str]:
+            match = re.match(r"(\d{4}-\d{2}-\d{2})", str(value)) if value else None
+            return match.group(1) if match else None
+
+        total = getattr(earliest_resp, "count", None)
+        earliest = _day(earliest_resp.data[0].get("published_at")) if earliest_resp.data else None
+        latest = _day(latest_resp.data[0].get("published_at")) if latest_resp.data else None
+        if not total:
+            return None
+        return {"total": int(total), "earliest": earliest, "latest": latest}
+    except Exception as e:
+        logger.warning("Failed to fetch article index stats: %s", e)
+        return None
 
 
 def _get_supabase() -> SupabaseService:
@@ -401,6 +477,9 @@ async def _save_messages_to_db(
                 "recommendations": qa_response.recommendations,
                 "response_time": qa_response.response_time,
                 "intent": qa_response.intent,
+                # Grounded-answer extension (may be None on older records).
+                "answer": getattr(qa_response, "answer", None),
+                "search_mode": getattr(qa_response, "search_mode", None),
             }
 
             messages_to_insert.append(
@@ -547,6 +626,8 @@ async def _process_query_with_intent(
         conversation_id=conversation_id,
         response_time=round(time.time() - start_time, 2),
         intent=result.intent,
+        answer=getattr(result, "answer", None),
+        search_mode=getattr(result, "search_mode", None),
     )
 
 

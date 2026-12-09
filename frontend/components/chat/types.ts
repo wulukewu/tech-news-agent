@@ -21,6 +21,10 @@ export interface QAResponse {
   conversation_id: string;
   response_time: number;
   intent?: 'question' | 'preference' | 'other';
+  /** Grounded synthesis output; [n] cites articles[n-1]. Optional on older records. */
+  answer?: string | null;
+  /** Which search backend produced articles: 'vector' | 'keyword'. */
+  search_mode?: 'vector' | 'keyword' | null;
 }
 
 export interface QAMessage {

@@ -243,7 +243,8 @@ class ThreadMemoryService:
             user_id=user_id, thread_id=thread_id, title=title, article_id=article_id
         )
         await self.save_user_message(conversation.id, thread_id, query)
-        articles = await _search_articles_by_query(query)
+        outcome = await _search_articles_by_query(query)
+        articles = outcome.articles
         payload = await self.build_prompt_payload(conversation.id, thread_id, articles)
         answer = await self.llm_service.generate_thread_answer(
             system_prompt=system_prompt,
