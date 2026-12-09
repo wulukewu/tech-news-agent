@@ -195,19 +195,34 @@ def extract_terms(text: str) -> set[str]:
 
 
 def keyword_match_bonus(terms: set[str], summary: str) -> float:
-    """0..0.3 bonus scaled by distinct term hits inside the summary text."""
+    """0..0.3 bonus scaled by distinct term hits inside the summary text.
+
+    Matching is token-set intersection only: CJK terms meet the summary as
+    bigrams, ASCII terms as whole words (extract_terms on both sides). The
+    previous raw-substring scan (`t in direct_lower`) let a 2-char term like
+    "ai" hit inside unrelated words ("chair") — removed deliberately.
+    """
     if not terms:
         return 0.0
     hay = extract_terms(summary)
-    direct_lower = (summary or "").lower()
-    hits = sum(1 for t in terms if t in hay or t in direct_lower)
+    hits = sum(1 for t in terms if t in hay)
     if hits == 0:
         return 0.0
     return min(0.30, 0.10 + 0.05 * (hits - 1))
 
 
 def title_tokens(title: str) -> set[str]:
-    return {t for t in ((title or "").lower().split()) if len(t) > 1}
+    """Clustering tokens for the embedding-less fallback similarity.
+
+    Reuses extract_terms instead of naive whitespace split so Chinese titles
+    become CJK bigrams rather than one giant unmatchable token (whitespace
+    tokenization made non-English titles almost never cluster). English/ASCII
+    text keeps word tokens; mixed-script titles get both.
+    NOTE: TITLE_JACCARD_THRESHOLD (0.45) was calibrated against whitespace
+    tokens — the bigram shift changes the Jaccard distribution, so recalibrate
+    against a real multilingual corpus before touching that gate.
+    """
+    return extract_terms(title)
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
