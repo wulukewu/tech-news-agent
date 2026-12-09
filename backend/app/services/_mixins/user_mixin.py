@@ -299,3 +299,30 @@ class UserMixin:
                 },
             )
             self._handle_database_error(e, {"user_id": str(user_id), "operation": "get_user_by_id"})
+
+    def get_or_create_user_sync(self, discord_id: str) -> "UUID":
+        """Blocking twin of :meth:`get_or_create_user`.
+
+        The async wrapper exists because the mixins were extracted from an
+        async service, but the underlying supabase-py client is synchronous;
+        each ``await`` in the async version actually runs blocking network
+        I/O on the event loop. Callers that offload to a worker thread
+        (e.g. bot interaction handlers via asyncio.to_thread) use this twin
+        so the event loop stays responsive.
+        """
+        return _run_coro_sync(self.get_or_create_user(discord_id))
+
+
+def _run_coro_sync(coro):
+    """Run a coroutine to completion from sync context (no running loop)."""
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    # A loop is already running in this thread; create a dedicated one.
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()

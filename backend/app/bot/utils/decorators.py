@@ -1,5 +1,6 @@
 """Discord bot decorators for user registration and authentication."""
 
+import asyncio
 import logging
 from functools import wraps
 from uuid import UUID
@@ -35,11 +36,14 @@ async def ensure_user_registered(interaction: discord.Interaction) -> UUID:
     logger.info(f"Ensuring user registration for discord_id: {discord_id}")
 
     try:
-        supabase = SupabaseService()
-        user_uuid = await supabase.get_or_create_user(discord_id)
+        # Constructing SupabaseService runs a *blocking* connection probe
+        # (signal.alarm + sync HTTP) and its methods use the sync supabase
+        # client — run both off the event loop so interactions never stall
+        # the gateway (2026-12-09 prod: /ask ACKed then went silent).
+        supabase = await asyncio.to_thread(SupabaseService)
+        user_uuid = await asyncio.to_thread(supabase.get_or_create_user_sync, discord_id)
         logger.info(f"User registered successfully with UUID: {user_uuid}")
         return user_uuid
-
     except SupabaseServiceError as e:
         # Log the detailed error for debugging
         logger.error(

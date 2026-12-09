@@ -29,14 +29,14 @@ async def test_ensure_user_registered_new_user():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Act
         result = await ensure_user_registered(mock_interaction)
 
         # Assert
         assert result == expected_uuid
-        mock_service.get_or_create_user.assert_called_once_with("123456789")
+        mock_service.get_or_create_user_sync.assert_called_once_with("123456789")
 
 
 @pytest.mark.asyncio
@@ -54,7 +54,7 @@ async def test_ensure_user_registered_existing_user():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Act
         result = await ensure_user_registered(mock_interaction)
@@ -62,7 +62,7 @@ async def test_ensure_user_registered_existing_user():
         # Assert
         assert result == expected_uuid
         assert isinstance(result, UUID)
-        mock_service.get_or_create_user.assert_called_once_with("987654321")
+        mock_service.get_or_create_user_sync.assert_called_once_with("987654321")
 
 
 @pytest.mark.asyncio
@@ -81,14 +81,14 @@ async def test_ensure_user_registered_supabase_error():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(side_effect=SupabaseServiceError(error_message))
+        mock_service.get_or_create_user_sync = Mock(side_effect=SupabaseServiceError(error_message))
 
         # Act & Assert
         with pytest.raises(SupabaseServiceError) as exc_info:
             await ensure_user_registered(mock_interaction)
 
         assert error_message in str(exc_info.value)
-        mock_service.get_or_create_user.assert_called_once_with("111222333")
+        mock_service.get_or_create_user_sync.assert_called_once_with("111222333")
 
 
 @pytest.mark.asyncio
@@ -105,14 +105,14 @@ async def test_ensure_user_registered_unexpected_error():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(side_effect=RuntimeError("Unexpected error"))
+        mock_service.get_or_create_user_sync = Mock(side_effect=RuntimeError("Unexpected error"))
 
         # Act & Assert
         with pytest.raises(SupabaseServiceError) as exc_info:
             await ensure_user_registered(mock_interaction)
 
         assert "無法註冊使用者" in str(exc_info.value)
-        mock_service.get_or_create_user.assert_called_once_with("444555666")
+        mock_service.get_or_create_user_sync.assert_called_once_with("444555666")
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_ensure_user_registered_converts_discord_id_to_string():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Act
         result = await ensure_user_registered(mock_interaction)
@@ -138,7 +138,7 @@ async def test_ensure_user_registered_converts_discord_id_to_string():
         # Assert
         assert result == expected_uuid
         # Verify that the discord_id was converted to string
-        mock_service.get_or_create_user.assert_called_once_with("999888777")
+        mock_service.get_or_create_user_sync.assert_called_once_with("999888777")
 
 
 @pytest.mark.asyncio
@@ -156,7 +156,7 @@ async def test_ensure_user_registered_returns_uuid_type():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Act
         result = await ensure_user_registered(mock_interaction)
@@ -191,7 +191,7 @@ async def test_require_user_registration_success():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Decorate the mock handler
         decorated_handler = require_user_registration(mock_handler)
@@ -200,7 +200,7 @@ async def test_require_user_registration_success():
         await decorated_handler(mock_cog, mock_interaction)
 
         # Assert
-        mock_service.get_or_create_user.assert_called_once_with("123456789")
+        mock_service.get_or_create_user_sync.assert_called_once_with("123456789")
         mock_handler.assert_called_once_with(mock_cog, mock_interaction, expected_uuid)
 
 
@@ -223,7 +223,7 @@ async def test_require_user_registration_with_args():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         decorated_handler = require_user_registration(mock_handler)
 
@@ -255,7 +255,7 @@ async def test_require_user_registration_handles_error():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(
+        mock_service.get_or_create_user_sync = Mock(
             side_effect=SupabaseServiceError("Database error")
         )
 
@@ -318,7 +318,7 @@ async def test_require_user_registration_returns_handler_result():
 
     with patch("app.bot.utils.decorators.SupabaseService") as MockSupabaseService:
         mock_service = MockSupabaseService.return_value
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         decorated_handler = require_user_registration(mock_handler)
 
@@ -350,7 +350,7 @@ async def test_ensure_user_registered_concurrent_requests():
         mock_service = MockSupabaseService.return_value
 
         # Simulate concurrent registration: first call succeeds, returns UUID
-        mock_service.get_or_create_user = AsyncMock(return_value=expected_uuid)
+        mock_service.get_or_create_user_sync = Mock(return_value=expected_uuid)
 
         # Act - simulate concurrent calls
         import asyncio
@@ -367,4 +367,4 @@ async def test_ensure_user_registered_concurrent_requests():
         assert results[0] == results[1] == results[2]
 
         # Verify get_or_create_user was called 3 times (once per concurrent request)
-        assert mock_service.get_or_create_user.call_count == 3
+        assert mock_service.get_or_create_user_sync.call_count == 3

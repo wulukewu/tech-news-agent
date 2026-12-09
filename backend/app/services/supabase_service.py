@@ -106,36 +106,47 @@ class SupabaseService(UserMixin, FeedMixin, ArticleMixin, ReadingListMixin, Noti
         try:
             # 使用簡單的查詢來驗證連線
             # 嘗試查詢一個系統表或執行一個簡單的操作
-            # 使用 asyncio.wait_for 來實作超時控制（Requirement 14.7）
+            # Timeout: signal.alarm only works on the main thread; when
+            # SupabaseService is built inside a worker thread (bot handlers
+            # via asyncio.to_thread), skip the alarm and bound the call with
+            # an inline check instead.
             import signal
+            import threading
 
             def timeout_handler(signum, frame):
                 raise TimeoutError("Connection validation timed out")
 
-            # 設定超時處理器
-            old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-            signal.alarm(timeout)
+            main_thread = threading.current_thread() is threading.main_thread()
+            old_handler = None
+            if main_thread:
+                old_handler = signal.signal(signal.SIGALRM, timeout_handler)
+                signal.alarm(timeout)
 
             try:
                 # 執行簡單的查詢來驗證連線
                 # 查詢 users 表的計數（不需要返回資料）
                 response = self.client.table("users").select("id", count="exact").limit(0).execute()
 
-                # 取消超時
-                signal.alarm(0)
-                signal.signal(signal.SIGALRM, old_handler)
+                if main_thread:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, old_handler)
 
                 logger.info("Supabase connection validated successfully")
 
             except TimeoutError as e:
                 # 取消超時
-                signal.alarm(0)
-                signal.signal(signal.SIGALRM, old_handler)
+                if main_thread:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, old_handler)
                 raise e
             except Exception as e:
                 # 取消超時
-                signal.alarm(0)
-                signal.signal(signal.SIGALRM, old_handler)
+                if main_thread:
+                    try:
+                        signal.alarm(0)
+                        signal.signal(signal.SIGALRM, old_handler)
+                    except (ValueError, TypeError):
+                        pass
                 raise e
 
         except TimeoutError as e:

@@ -231,6 +231,32 @@ def get_logger(name: str, level: int | None = None) -> StructuredLogger:
     return StructuredLogger(name, level)
 
 
+def configure_root_logging(level: int = logging.INFO) -> None:
+    """Attach a StructuredFormatter handler to the ROOT logger.
+
+    Much of the codebase still uses plain ``logging.getLogger(__name__)``
+    (bot utils/decorators, supabase mixins, LLM service). Without a root
+    handler those records never reach Render's stdout, which made
+    production debugging blind — e.g. the 2026-12-09 "interaction
+    triggered then silence" incident where every step after the command's
+    first log line was invisible. Idempotent; safe to call at startup.
+    """
+    root = logging.getLogger()
+    if any(
+        isinstance(h, logging.StreamHandler) and getattr(h, "_tn_root_handler", False)
+        for h in root.handlers
+    ):
+        return
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(StructuredFormatter())
+    handler._tn_root_handler = True  # type: ignore[attr-defined]
+    root.addHandler(handler)
+    root.setLevel(level)
+    # Keep noisy third-party loggers at WARNING so INFO doesn't flood Render.
+    for noisy in ("httpx", "httpcore", "urllib3", "discord", "asyncio"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
 # Convenience function to set global log level
 def set_global_log_level(level: int):
     """

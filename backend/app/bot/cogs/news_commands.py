@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict
 
 import discord
@@ -5,6 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from app.bot.utils.decorators import ensure_user_registered
+from app.bot.utils.interaction_guard import with_watchdog
 from app.core.config import settings as settings  # noqa: F401
 from app.core.exceptions import SupabaseServiceError
 from app.core.logger import get_logger
@@ -341,6 +343,7 @@ class NewsCommands(commands.Cog):
             await interaction.followup.send("❌ 無法發送 DM，請確認你的 DM 設定是否開啟。", ephemeral=True)
 
     @app_commands.command(name="news_now", description="查看你訂閱的最新技術文章")
+    @with_watchdog(timeout_s=90.0)
     async def news_now(self, interaction: discord.Interaction):
         logger.info(
             "Command /news_now triggered", user_id=str(interaction.user.id), command="news_now"
@@ -370,8 +373,8 @@ class NewsCommands(commands.Cog):
                 return
 
             # 2. Get user's subscriptions via service layer
-            subscriptions = await self.supabase_service.get_user_subscriptions(
-                str(interaction.user.id)
+            subscriptions = await asyncio.to_thread(
+                self.supabase_service.get_user_subscriptions, str(interaction.user.id)
             )
 
             if not subscriptions:
@@ -380,8 +383,11 @@ class NewsCommands(commands.Cog):
                 return
 
             # 3. Query articles from subscribed feeds via service layer
-            articles = await self.supabase_service.get_user_articles(
-                discord_id=str(interaction.user.id), days=7, limit=50
+            articles = await asyncio.to_thread(
+                self.supabase_service.get_user_articles,
+                discord_id=str(interaction.user.id),
+                days=7,
+                limit=50,
             )
 
             if not articles:

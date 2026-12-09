@@ -76,7 +76,12 @@ from app.core.errors import (
     http_exception_handler,
     validation_exception_handler,
 )
-from app.core.logger import RequestContextMiddleware, get_logger
+from app.core.logger import RequestContextMiddleware, configure_root_logging, get_logger
+
+# Route plain logging.getLogger(__name__) records (bot utils, supabase
+# mixins, LLM service) into the same structured stdout pipeline before any
+# module-level loggers cache decisions. Idempotent.
+configure_root_logging()
 from app.tasks.scheduler import get_scheduler, get_scheduler_health, setup_scheduler
 
 # Use centralized structured logger

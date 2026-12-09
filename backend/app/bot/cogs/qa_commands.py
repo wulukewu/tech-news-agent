@@ -7,11 +7,14 @@ Provides slash command for querying the intelligent Q&A agent:
 
 from __future__ import annotations
 
+import asyncio
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from app.bot.utils.decorators import ensure_user_registered
+from app.bot.utils.interaction_guard import with_watchdog
 from app.bot.utils.thread_utils import ensure_discussion_thread
 from app.core.exceptions import SupabaseServiceError
 from app.core.logger import get_logger
@@ -41,6 +44,7 @@ class QACommands(commands.Cog):
 
     @app_commands.command(name="ask", description="用自然語言詢問你訂閱文章庫中的問題")
     @app_commands.describe(question="你想問的問題（支援中文和英文）")
+    @with_watchdog(timeout_s=90.0)
     async def ask(self, interaction: discord.Interaction, question: str):
         logger.info("Command /ask triggered", user_id=str(interaction.user.id), query=question[:50])
         await interaction.response.defer(thinking=True, ephemeral=True)
@@ -69,7 +73,7 @@ class QACommands(commands.Cog):
                 await interaction.followup.send(msg, ephemeral=True)
 
             await thread.send(f"❓ **問題**：{question}")
-            memory_service = ThreadMemoryService()
+            memory_service = await asyncio.to_thread(ThreadMemoryService)
             result = await memory_service.process_thread_query(
                 user_id=str(user_uuid),
                 thread_id=str(thread.id),
