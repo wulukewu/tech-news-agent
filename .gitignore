@@ -78,3 +78,6 @@ frontend/playwright-report/
 
 # PyInstaller
 .coverage
+
+# benchmark evidence runs (generated artifacts)
+backend/scripts/results/
