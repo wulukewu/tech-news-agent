@@ -232,7 +232,9 @@ async def lifespan(app: FastAPI):
 
     # 3. Start the Discord Bot in the background
     bot_task = None
-    if settings.discord_token:
+    if not settings.enable_discord_bot:
+        logger.info("Discord Bot disabled via ENABLE_DISCORD_BOT=false (prod bot manages gateway)")
+    elif settings.discord_token:
         logger.info("Starting Discord Bot in background...")
         # create_task ensures it doesn't block FastAPI startup
         bot_task = asyncio.create_task(bot.start(settings.discord_token))

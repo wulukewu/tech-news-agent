@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # DM conversation listener (set to false in local dev to avoid duplicates)
     enable_dm_listener: bool = True
 
+    # Discord bot gateway (set to false when prod bot already runs the same token,
+    # e.g. local dev should not hold a second gateway session)
+    enable_discord_bot: bool = True
+
     # Scheduler (set to false in local dev to avoid duplicate RSS fetches and DMs)
     enable_scheduler: bool = True
 
