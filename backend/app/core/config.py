@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     batch_size: int = 50  # Maximum articles per batch
     batch_split_threshold: int = 100  # Split into multiple batches above this
 
+    # Proactive recommendation (event aggregation layer)
+    # Send-time dedupe: how far back the proactive DM path looks into the
+    # dm_sent_articles ledger before pushing an event again.
+    event_dedup_lookback_days: int = 7
+
     # JWT Configuration (Required)
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"

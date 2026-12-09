@@ -6,6 +6,13 @@ Covers:
 2. Flag off → legacy per-article payload shape returned instead.
 3. Aggregate failure degrades gracefully to legacy scoring, never raises.
 4. _event_reason wording includes corroboration for n_sources > 1.
+5. Send-time dedupe against dm_sent_articles (event granularity, lookback
+   window, fail-open on ledger read errors, skip volume bookkeeping).
+6. Legacy fallback quality gate (MIN_EVENT_SCORE applied on the legacy
+   scoring scale; blocked-score distribution logged when everything is vetoed).
+7. Delivery-lane tagging: learning-path fills are accounted separately from
+   scored events and never claim to have passed the score gate.
+8. min_score producing an empty payload → no DM is sent at job level.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -47,6 +54,7 @@ def make_db(article_rows, pref_weights=None, rating_history=None):
         t.select.return_value = t
         t.eq.return_value = t
         t.in_.return_value = t
+        t.gte.return_value = t
         t.order.return_value = t
         t.limit.return_value = t
         t.not_.return_value = t
@@ -54,6 +62,7 @@ def make_db(article_rows, pref_weights=None, rating_history=None):
         t.single.return_value = t
         t.update.return_value = t
         t.insert.return_value = t
+        t.upsert.return_value = t
         # postgrest negation: code uses .not_.is_("col","null")
         not_builder = MagicMock(name="not-builder")
         not_builder.is_.return_value = t
@@ -268,3 +277,346 @@ class TestEventReason:
             {"n_sources": 1, "sources": [{"feed_name": "X"}], "score_breakdown": {}}
         )
         assert "來源報導" not in text
+
+
+# --------------------------------------------------------------------------- #
+# Send-time dedupe against dm_sent_articles
+
+
+class TestSendTimeDedupe:
+    """Event-granularity dedupe before pushing: an event whose representative
+    OR any source id was delivered within the lookback window is skipped."""
+
+    def _ledger_rows(self, entries):
+        return [{"article_id": aid, "sent_at": ts.isoformat()} for aid, ts in entries]
+
+    @pytest.mark.asyncio
+    async def test_second_cycle_source_does_not_rep_push_whole_event(self):
+        # Cycle 1 pushed article dup-a; cycle 2 brings dup-b which clusters
+        # into the SAME event -> the whole event must be skipped, not re-sent.
+        from app.tasks.proactive_recommendation import _build_recommendations
+
+        rows = list(DUP_ROWS)
+        sb = make_db(
+            rows,
+            pref_weights={"AI": 0.9},
+            rating_history=HISTORY,
+        )
+        # seed the ledger as if cycle 1 recorded its deliveries
+        mocks = {}
+        orig_side_effect = sb.client.table.side_effect
+
+        def table_with_ledger(name):
+            if name == "dm_sent_articles" and name not in mocks:
+                t = MagicMock()
+                t.select.return_value = t
+                t.eq.return_value = t
+                t.gte.return_value = t
+
+                def _exec(*a, **kw):
+                    return MagicMock(
+                        data=self._ledger_rows(
+                            [
+                                ("dup-a", NOW - timedelta(hours=2)),
+                            ]
+                        )
+                    )
+
+                t.execute.side_effect = _exec
+                mocks[name] = t
+                return t
+            return orig_side_effect(name)
+
+        sb.client.table.side_effect = table_with_ledger
+
+        result = await _build_recommendations(sb, None, "u", "d", rows)
+
+        assert not result, (
+            f"expected the already-delivered event to be suppressed, got "
+            f"{[p['article']['id'] for p in result]}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_sends_outside_lookback_window_do_not_suppress(self):
+        from app.tasks.proactive_recommendation import _build_recommendations
+
+        rows = DUP_ROWS + [UNIQUE_ROW]
+        sb = make_db(rows, pref_weights={"AI": 0.9}, rating_history=HISTORY)
+        orig_side_effect = sb.client.table.side_effect
+        mocks = {}
+
+        def table_with_ledger(name):
+            if name == "dm_sent_articles" and name not in mocks:
+                t = MagicMock()
+                t.select.return_value = t
+                t.eq.return_value = t
+                t.gte.return_value = t
+
+                def _exec(*a, **kw):
+                    return MagicMock(
+                        data=self._ledger_rows(
+                            [
+                                ("dup-a", NOW - timedelta(days=30)),  # outside 7d window
+                            ]
+                        )
+                    )
+
+                t.execute.side_effect = _exec
+                mocks[name] = t
+                return t
+            return orig_side_effect(name)
+
+        sb.client.table.side_effect = table_with_ledger
+
+        result = await _build_recommendations(sb, None, "u", "d", rows)
+        ids = [p["article"]["id"] for p in result]
+        assert "uni-1" in ids
+
+    @pytest.mark.asyncio
+    async def test_ledger_read_failure_fails_open(self, caplog):
+        """Ledger down must not block delivery (same posture as digest side)."""
+        import logging
+
+        from app.tasks.proactive_recommendation import _build_recommendations
+
+        rows = DUP_ROWS + [UNIQUE_ROW]
+        sb = make_db(rows, pref_weights={"AI": 0.9}, rating_history=HISTORY)
+        orig_side_effect = sb.client.table.side_effect
+        mocks = {}
+
+        def table_broken_ledger(name):
+            if name == "dm_sent_articles" and name not in mocks:
+                t = MagicMock()
+                t.select.return_value = t
+                t.eq.return_value = t
+                t.gte.return_value = t
+                t.execute.side_effect = RuntimeError("ledger unavailable")
+                mocks[name] = t
+                return t
+            return orig_side_effect(name)
+
+        sb.client.table.side_effect = table_broken_ledger
+
+        with caplog.at_level(logging.WARNING):
+            result = await _build_recommendations(sb, None, "u", "d", rows)
+
+        ids = [p["article"]["id"] for p in result]
+        assert "uni-1" in ids  # delivery went through despite ledger failure
+        assert any("dm_sent_articles lookup failed" in r.message for r in caplog.records)
+
+    def test_split_bookkeeps_skip_volume(self):
+        from app.tasks.proactive_recommendation import _split_already_sent_events
+
+        payloads = [
+            {"article": {"id": "rep-1", "sources": [{"article_id": "src-b"}]}},
+            {"article": {"id": "rep-2", "sources": []}},
+        ]
+        kept, skipped = _split_already_sent_events(payloads, ["src-b"])
+        assert [p["article"]["id"] for p in kept] == ["rep-2"]
+        assert skipped == 1
+
+    @pytest.mark.asyncio
+    async def test_skip_volume_booked_into_metrics(self, caplog):
+        """dedup skips appear in the same suppress metrics family in logs."""
+        import logging
+
+        from app.tasks.proactive_recommendation import _build_recommendations
+
+        rows = DUP_ROWS + [UNIQUE_ROW]
+        sb = make_db(rows, pref_weights={"AI": 0.9}, rating_history=HISTORY)
+        orig_side_effect = sb.client.table.side_effect
+        mocks = {}
+
+        def table_with_ledger(name):
+            if name == "dm_sent_articles" and name not in mocks:
+                t = MagicMock()
+                t.select.return_value = t
+                t.eq.return_value = t
+                t.gte.return_value = t
+
+                def _exec(*a, **kw):
+                    return MagicMock(
+                        data=self._ledger_rows(
+                            [
+                                ("dup-a", NOW - timedelta(hours=2)),
+                                ("uni-1", NOW - timedelta(hours=1)),
+                            ]
+                        )
+                    )
+
+                t.execute.side_effect = _exec
+                mocks[name] = t
+                return t
+            return orig_side_effect(name)
+
+        sb.client.table.side_effect = table_with_ledger
+
+        with caplog.at_level(logging.INFO):
+            await _build_recommendations(sb, None, "u", "d", rows)
+
+        joined = "\n".join(r.getMessage() for r in caplog.records)
+        assert "suppressed already-sent" in joined
+
+    @pytest.mark.asyncio
+    async def test_learning_path_tagged_as_separate_lane(self):
+        from app.tasks.proactive_recommendation import _build_recommendations
+
+        rows = list(DUP_ROWS)
+        sb = make_db(rows, pref_weights={"AI": 0.9}, rating_history=HISTORY)
+        lp_item = {
+            "article": {**DUP_ROWS[1], "id": "lp-1"},
+            "reason": "符合你的「Python」學習路徑 - 基礎 階段",
+            "user_id": "u",
+        }
+
+        with patch.object(
+            __import__("app.tasks.proactive_recommendation", fromlist=["x"]),
+            "_get_learning_path_articles",
+            new=AsyncMock(return_value=[lp_item]),
+        ):
+            result = await _build_recommendations(sb, None, "u", "d", rows)
+
+        kinds = {p["delivery_kind"] for p in result}
+        assert "learning_path" in kinds and "scored_event" in kinds
+        lp_payload = next(p for p in result if p["delivery_kind"] == "learning_path")
+        # reason must NOT claim score-gate passage: no scoring language
+        assert "評分" not in lp_payload["reason"]
+        assert "學習路徑" in lp_payload["reason"]
+
+
+# --------------------------------------------------------------------------- #
+# Legacy fallback quality gate
+
+
+def _legacy_adjuster(scores_by_id):
+    adj = MagicMock()
+
+    async def score_articles(user_id, articles):
+        return [
+            {**a, "preference_score": scores_by_id[a["id"]]}
+            for a in sorted(articles, key=lambda x: -scores_by_id[x["id"]])
+        ]
+
+    adj.score_articles = AsyncMock(side_effect=score_articles)
+    return adj
+
+
+class TestLegacyFallbackGate:
+    @pytest.mark.asyncio
+    async def test_below_min_score_candidates_are_blocked(self):
+        from app.tasks import proactive_recommendation as pr
+
+        rows = [
+            {**DUP_ROWS[0], "id": "low-1"},
+            {**DUP_ROWS[1], "id": "low-2"},
+            {**UNIQUE_ROW, "id": "high-1"},
+        ]
+        sb = make_db(rows, pref_weights={}, rating_history=HISTORY)
+        adjuster = _legacy_adjuster({"low-1": 0.10, "low-2": 0.20, "high-1": 0.55})
+
+        with (
+            patch.object(pr, "_get_learning_path_articles", new=AsyncMock(return_value=[])),
+            patch.dict("os.environ", {"EVENT_AGGREGATION_ENABLED": "0"}),
+        ):
+            result = await pr._build_recommendations(sb, adjuster, "u", "d", rows)
+
+        ids = [p["article"]["id"] for p in result]
+        assert "high-1" in ids
+        assert "low-1" not in ids and "low-2" not in ids
+
+    @pytest.mark.asyncio
+    async def test_all_blocked_returns_empty_and_logs_distribution(self, caplog):
+        import logging
+
+        from app.tasks import proactive_recommendation as pr
+
+        rows = [{**DUP_ROWS[0], "id": "low-1"}, {**DUP_ROWS[1], "id": "low-2"}]
+        sb = make_db(rows, pref_weights={}, rating_history=HISTORY)
+        adjuster = _legacy_adjuster({"low-1": 0.11, "low-2": 0.22})
+
+        with (
+            patch.object(pr, "_get_learning_path_articles", new=AsyncMock(return_value=[])),
+            patch.dict("os.environ", {"EVENT_AGGREGATION_ENABLED": "0"}),
+            caplog.at_level(logging.WARNING),
+        ):
+            result = await pr._build_recommendations(sb, adjuster, "u", "d", rows)
+
+        assert result == []
+        joined = "\n".join(r.getMessage() for r in caplog.records)
+        assert "vetoed ALL 2 candidates" in joined
+        assert "0.22" in joined and "0.11" in joined  # blocked score distribution
+
+    @pytest.mark.asyncio
+    async def test_tinkering_only_arm_gated_by_ti_proxy(self):
+        """No history + no summary: bare tinkering_index arm gated by ti/5."""
+        from app.tasks import proactive_recommendation as pr
+
+        low_ti = {**UNIQUE_ROW, "id": "ti-low", "tinkering_index": 1}
+        high_ti = {**UNIQUE_ROW, "id": "ti-high", "tinkering_index": 4}
+        rows = [dict(low_ti), dict(high_ti)]
+        sb = make_db(rows, pref_weights=None, rating_history=[])
+        adjuster = MagicMock()
+
+        with (
+            patch.object(pr, "_get_learning_path_articles", new=AsyncMock(return_value=[])),
+            patch.dict("os.environ", {"EVENT_AGGREGATION_ENABLED": "0"}),
+        ):
+            result = await pr._build_recommendations(sb, adjuster, "u", "d", rows)
+
+        ids = [p["article"]["id"] for p in result]
+        assert "ti-high" in ids and "ti-low" not in ids
+        adjuster.score_articles.assert_not_called()
+
+
+# --------------------------------------------------------------------------- #
+# Empty payload (min_score) → DM must not be sent at job level
+
+
+class TestEmptyPayloadNoDm:
+    @pytest.mark.asyncio
+    async def test_below_threshold_events_never_send_dm(self):
+        from app.tasks import proactive_recommendation as pr
+
+        low_row = {
+            "id": "low-9",
+            "title": "old low-value chatter",
+            "url": "https://l.example/9",
+            "published_at": (NOW - timedelta(days=30)).isoformat(),
+            "tinkering_index": 1,
+            "content_type": "opinion",
+            "embedding": _vec(777),
+            "ai_summary": "",
+            "feed_name": "LowSignal",
+            "category": "Misc",
+        }
+        sb = make_db([low_row], pref_weights={}, rating_history=[])
+        users_tbl = sb.client.table("users")
+        users_state_data = [{"id": "u-1", "discord_id": "12345"}]
+        # rewire the persistent builder so 'users' serves this snapshot
+        orig_side_effect = sb.client.table.side_effect
+
+        def table_with_users(name):
+            if name == "users":
+                users_tbl.execute.side_effect = lambda *a, **kw: MagicMock(
+                    data=list(users_state_data)
+                )
+                return users_tbl
+            return orig_side_effect(name)
+
+        sb.client.table.side_effect = table_with_users
+
+        svc = MagicMock(return_value=sb)
+        dm_send = AsyncMock(return_value=True)
+        fake_bot = MagicMock()
+        fake_bot.is_ready.return_value = True
+
+        with (
+            patch.object(pr, "SupabaseService", svc),
+            patch("app.bot.client.bot", fake_bot),
+            patch("app.bot.cogs.proactive_dm.send_proactive_dm", dm_send),
+            patch.dict("os.environ", {"EVENT_AGGREGATION_ENABLED": "1"}),
+        ):
+            await pr.proactive_recommendation_job(["low-9"])
+
+        dm_send.assert_not_awaited()  # nothing worth recommending → silence
+        users_tbl.update.assert_not_called()  # cooldown bookkeeping untouched

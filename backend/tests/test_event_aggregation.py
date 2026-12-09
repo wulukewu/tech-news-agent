@@ -361,3 +361,77 @@ class TestAggregateAndRank:
             )
         out = aggregate_and_rank(rows, top_n=5, min_score=0.0, now=now)
         assert len(out["events"]) == 5
+
+
+# --------------------------------------------------------------------------- #
+# 5. CJK title fallback clustering + keyword-match regressions
+
+
+class TestCjkTitleClustering:
+    def test_chinese_headlines_cluster_without_embeddings(self):
+        """Same story covered by two Chinese outlets, no embeddings: whitespace
+        tokenization made these nearly unmatchable (one giant token per
+        sentence); CJK bigrams restore a workable Jaccard signal."""
+        t0 = datetime.now(UTC)
+        arts = [
+            art(
+                1,
+                "OpenAI 發表新一代推理模型 gpt-5 效能震撼業界",
+                "https://tw.example/openai-gpt",
+                t0,
+                emb=None,
+                feed="科技報導",
+            ),
+            art(
+                2,
+                "OpenAI 發表新一代推理模型 gpt-5 引發熱議",
+                "https://cn.example/gpt-launch",
+                t0 + timedelta(hours=3),
+                emb=None,
+                feed="對岸科技",
+            ),
+            art(
+                3,
+                "週末登山安全注意事項彙整",
+                "https://tw.example/hiking",
+                t0,
+                emb=None,
+                feed="生活版",
+            ),
+        ]
+        tokens_a = extract_terms(arts[0].title)
+        tokens_b = extract_terms(arts[1].title)
+        from app.services.event_aggregation import jaccard, title_tokens
+
+        assert title_tokens(arts[0].title) == tokens_a  # single tokenizer
+        sim = jaccard(tokens_a, tokens_b)
+        assert sim >= 0.45, f"expected bigram Jaccard >= threshold, got {sim:.2f}"
+
+        events = cluster_events(arts)
+        assert len(events) == 2
+        merged = next(e for e in events if len(e.members) == 2)
+        assert {m.article_id for m in merged.members} == {"a1", "a2"}
+        hiking = next(e for e in events if len(e.members) == 1)
+        assert hiking.members[0].article_id == "a3"
+
+    def test_english_titles_still_word_tokenized(self):
+        # ASCII behavior unchanged by the bigram upgrade: distinct words only.
+        toks = extract_terms("Rust async runtime deep dive")
+        assert "rust" in toks and "async" in toks
+
+
+class TestKeywordMatchBonusSubstringRegression:
+    def test_two_letter_term_no_longer_hits_inside_other_words(self):
+        """'ai' inside 'chairs' must NOT count as a preference hit."""
+        assert keyword_match_bonus({"ai"}, "Comfortable chairs for reading") == 0.0
+
+    def test_ascii_word_hit_still_scores(self):
+        bonus = keyword_match_bonus({"ai"}, "The AI chip market heats up")
+        assert bonus > 0
+
+    def test_cjk_bigram_hit_still_scores(self):
+        bonus = keyword_match_bonus({"機器", "學習"}, "介紹機器學習的基礎概念")
+        assert bonus > 0
+
+    def test_empty_terms_still_zero(self):
+        assert keyword_match_bonus(set(), "anything") == 0.0

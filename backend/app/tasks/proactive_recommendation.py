@@ -9,7 +9,9 @@ Requirements: 1.1-1.5, 4.1-4.3
 import logging
 from datetime import UTC, datetime, timedelta
 
+from app.core.config import settings
 from app.qa_agent.proactive_learning.weight_adjuster import WeightAdjuster
+from app.services.event_aggregation import MIN_EVENT_SCORE
 from app.services.recommendation_reason import generate_reason
 from app.services.supabase_service import SupabaseService
 
@@ -84,6 +86,97 @@ def _event_reason(event: dict) -> str:
     base = "；".join(parts)
     suffix = "，各原始出處保留在下方連結。" if n > 1 else ""
     return f"{base}{suffix}"
+
+
+# ---------------------------------------------------------------------------
+# Send-time dedupe against the dm_sent_articles ledger.
+#
+# Audit context: _record_event_deliveries writes this ledger after each push,
+# but until now nothing on the proactive side READ it back — an event whose
+# second source only lands in a later fetch cycle was re-pushed as a whole
+# new event. The digest path already consults the ledger
+# (_mixins/article_mixin.py); this closes the proactive side.
+
+
+def _dedup_lookback_days() -> int:
+    """Lookback window for the send-time dedupe (EVENT_DEDUP_LOOKBACK_DAYS)."""
+    try:
+        days = int(settings.event_dedup_lookback_days)
+    except (TypeError, ValueError):
+        days = 7
+    return max(0, days)
+
+
+async def _fetch_recently_sent_article_ids(
+    supabase: SupabaseService, user_id: str, discord_id: str | None = None
+) -> list[str]:
+    """article_ids delivered to this user within EVENT_DEDUP_LOOKBACK_DAYS.
+
+    Fail-open like the digest path in article_mixin: when the ledger query
+    fails we log a warning and return [] so delivery availability never
+    depends on the dedupe index. (The write side is best-effort too.)
+    """
+    cutoff = (datetime.now(UTC) - timedelta(days=_dedup_lookback_days())).isoformat()
+    try:
+        resp = (
+            supabase.client.table("dm_sent_articles")
+            .select("article_id")
+            .eq("user_id", user_id)
+            .gte("sent_at", cutoff)
+            .execute()
+        )
+        return [
+            str(row["article_id"])
+            for row in (resp.data or [])
+            if isinstance(row, dict) and row.get("article_id")
+        ]
+    except Exception as exc:  # noqa: BLE001 - ledger best-effort
+        logger.warning(
+            "dm_sent_articles lookup failed for %s (send-time dedupe disabled for this cycle): %s",
+            discord_id or user_id,
+            exc,
+        )
+        return []
+
+
+def _split_already_sent_events(payloads: list[dict], sent_ids: list[str]) -> tuple[list[dict], int]:
+    """Event-granularity dedupe: drop events whose representative OR any
+    source id was already delivered inside the lookback window.
+
+    Returns (kept_payloads, skipped_count) so the skip volume can be booked
+    into the suppress metrics alongside suppressed_below_threshold.
+    """
+    if not sent_ids:
+        return list(payloads), 0
+    sent = set(sent_ids)
+    kept: list[dict] = []
+    skipped = 0
+    for payload in payloads:
+        art = payload.get("article") or {}
+        member_ids = [art.get("id")] + [
+            s.get("article_id") for s in art.get("sources") or [] if isinstance(s, dict)
+        ]
+        if any(mid and mid in sent for mid in member_ids):
+            skipped += 1
+        else:
+            kept.append(payload)
+    return kept, skipped
+
+
+def _legacy_normalized_score(article: dict) -> float:
+    """Normalize the legacy arm's own scoring scale to [0, 1].
+
+    WeightAdjuster emits `preference_score` (0.6*ti/10 + 0.4*pref_weight),
+    _score_by_summary bounds its boost to 1.0; the bare tinkering_index arm
+    has no normalized score, so ti/5 is used as its proxy.
+    """
+    ps = article.get("preference_score")
+    if isinstance(ps, (int, float)):
+        return min(1.0, max(0.0, float(ps)))
+    ti = article.get("tinkering_index")
+    if isinstance(ti, (int, float)):
+        return min(1.0, max(0.0, float(ti) / 5.0))
+    return 0.0
 
 
 async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
@@ -300,17 +393,6 @@ async def _build_recommendations(
             preference_summary=preference_summary or "",
             top_n=TOP_N,
         )
-        metrics = agg["metrics"]
-        logger.info(
-            "Event aggregation for user %s: %d→%d events (%d collapsed, "
-            "%d suppressed below %.2f)",
-            discord_id,
-            metrics["articles_in"],
-            metrics["events_out_before_threshold"],
-            metrics["duplicates_collapsed"],
-            metrics["suppressed_below_threshold"],
-            metrics["threshold"],
-        )
 
         event_payloads = [
             {
@@ -329,14 +411,27 @@ async def _build_recommendations(
                     "score_breakdown": ev["score_breakdown"],
                     "event_id": ev["event_id"],
                 },
+                # Delivery lane bookkeeping: scored events passed the quality
+                # gate and own the score-based reason; learning-path fills are
+                # a separate lane accounted separately below.
+                "delivery_kind": "scored_event",
                 "reason": _event_reason(ev),
                 "user_id": user_id,
             }
             for ev in agg["events"]
         ]
 
+        # Send-time dedupe (audit fix): consult the user's dm_sent_articles
+        # ledger so an event whose sources straddle two fetch cycles is not
+        # re-pushed whole. Skips are booked into the same suppress metrics.
+        sent_ids = await _fetch_recently_sent_article_ids(supabase, user_id, discord_id)
+        event_payloads, dedup_skipped = _split_already_sent_events(event_payloads, sent_ids)
+
         # Learning-path parity (behaviour kept from legacy path): mix up to
-        # LEARNING_PATH_SLOTS matched articles into remaining slots.
+        # LEARNING_PATH_SLOTS matched articles into remaining slots. These
+        # entries did NOT pass the event score gate — they are tagged as a
+        # separate delivery lane ("learning_path") and never justified with
+        # scoring language in their reason.
         try:
             learning_items = await _get_learning_path_articles(supabase, user_id, new_articles)
         except Exception as lp_exc:  # noqa: BLE001 - supplementary only
@@ -344,14 +439,36 @@ async def _build_recommendations(
             learning_items = []
 
         used_ids = {p["article"]["id"] for p in event_payloads}
+        learning_fills = 0
         for item in learning_items[:LEARNING_PATH_SLOTS]:
             if len(event_payloads) >= TOP_N:
                 break
             art_id = (item.get("article") or {}).get("id")
             if art_id in used_ids:
                 continue
-            event_payloads.append(item)
+            event_payloads.append({**item, "delivery_kind": "learning_path"})
             used_ids.add(art_id)
+            learning_fills += 1
+
+        metrics = {
+            **agg["metrics"],
+            "suppressed_already_sent": dedup_skipped,
+            "learning_path_fills": learning_fills,
+        }
+        logger.info(
+            "Event aggregation for user %s: %d→%d events (%d collapsed, "
+            "%d suppressed below %.2f, %d suppressed already-sent) — "
+            "delivering %d scored events + %d learning-path fills",
+            discord_id,
+            metrics["articles_in"],
+            metrics["events_out_before_threshold"],
+            metrics["duplicates_collapsed"],
+            metrics["suppressed_below_threshold"],
+            metrics["threshold"],
+            metrics["suppressed_already_sent"],
+            len(event_payloads) - learning_fills,
+            learning_fills,
+        )
 
         return event_payloads
     except Exception as agg_exc:  # noqa: BLE001 - fall back to legacy path
@@ -382,19 +499,46 @@ async def _build_recommendations(
     if not top_articles:
         return []
 
+    # Quality gate for the fallback arm. NOTE: this gate reuses MIN_EVENT_SCORE
+    # even though the legacy arm scores on a DIFFERENT scale than the event
+    # layer (WeightAdjuster: 0.6*(ti/10) + 0.4*pref_weight vs the event blend
+    # of preference/importance/freshness). Same constant, approximately the
+    # same "quality bar" intent — recalibrate both against real corpus data
+    # before tightening. Regression guard: when gating empties a non-empty
+    # candidate set, the blocked score distribution is logged so the next
+    # calibration round has evidence instead of guesswork.
+    gated: list[dict] = []
+    blocked: list[tuple[float, dict]] = []
+    for article in top_articles:
+        norm = _legacy_normalized_score(article)
+        if norm >= MIN_EVENT_SCORE:
+            gated.append(article)
+        else:
+            blocked.append((norm, article))
+    if not gated and blocked:
+        dist = ", ".join(f"{s:.2f}" for s, _ in sorted(blocked, reverse=True))
+        logger.warning(
+            "Legacy fallback gate (min_score=%.2f) vetoed ALL %d candidates; "
+            "blocked preference/normalized scores: [%s]",
+            MIN_EVENT_SCORE,
+            len(blocked),
+            dist,
+        )
+
     # Try to mix in learning path articles
     learning_items = await _get_learning_path_articles(supabase, user_id, new_articles)
 
     result = []
     used_ids: set[str] = set()
 
-    # Add learning path articles first
+    # Add learning path articles first (separate lane from scored picks; see
+    # delivery_kind tagging on the aggregation branch)
     for item in learning_items[:LEARNING_PATH_SLOTS]:
         result.append(item)
         used_ids.add(item["article"]["id"])
 
-    # Fill remaining slots with preference-based articles
-    for article in top_articles:
+    # Fill remaining slots with preference-based articles that passed the gate
+    for article in gated:
         if len(result) >= TOP_N:
             break
         if article.get("id") in used_ids:
