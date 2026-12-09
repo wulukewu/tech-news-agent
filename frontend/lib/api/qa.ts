@@ -21,6 +21,10 @@ export interface QAQueryResponse {
   recommendations: string[];
   conversation_id: string;
   response_time: number;
+  /** Grounded synthesis output; [n] cites articles[n-1]. Optional on older records. */
+  answer?: string | null;
+  /** Which search backend produced articles: 'vector' | 'keyword'. */
+  search_mode?: 'vector' | 'keyword' | null;
 }
 
 export interface ConversationTurn {

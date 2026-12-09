@@ -26,8 +26,8 @@ import { PlatformBadge } from './PlatformBadge';
 
 // ─── Minimal Safe Markdown Parser ──────────────────────────────────────────
 
-function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g;
+function renderInlineMarkdown(text: string, citationMax?: number): React.ReactNode[] {
+  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|\[\d{1,2}\])/g;
   const parts = text.split(regex);
 
   return parts.map((part, index) => {
@@ -62,11 +62,38 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
         </a>
       );
     }
+    // Citation marker ([n]) → in-message anchor to the n-th article card.
+    // Only active when citationMax is provided so chat/history text that
+    // happens to contain "[1]" stays plain.
+    const citationMatch = part.match(/^\[(\d{1,2})\]$/);
+    if (citationMatch && citationMax) {
+      const n = Number(citationMatch[1]);
+      if (n >= 1 && n <= citationMax) {
+        return (
+          <a
+            key={index}
+            href={`#qa-article-${n}`}
+            className="text-primary font-medium hover:text-primary/80 transition-colors align-baseline"
+          >
+            [{n}]
+          </a>
+        );
+      }
+    }
     return <Fragment key={index}>{part}</Fragment>;
   });
 }
 
-export function Markdown({ content, className }: { content: string; className?: string }) {
+export function Markdown({
+  content,
+  className,
+  citationMax,
+}: {
+  content: string;
+  className?: string;
+  /** When set, [n] citation markers render as links to the n-th article card. */
+  citationMax?: number;
+}) {
   const normalized = content.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
   const elements: React.ReactNode[] = [];
@@ -93,7 +120,7 @@ export function Markdown({ content, className }: { content: string; className?: 
       >
         {listItems.map((item, idx) => (
           <li key={idx} className="leading-relaxed">
-            {renderInlineMarkdown(item)}
+            {renderInlineMarkdown(item, citationMax)}
           </li>
         ))}
       </ListTag>
@@ -184,7 +211,7 @@ export function Markdown({ content, className }: { content: string; className?: 
 
       elements.push(
         <HeadingTag key={`h-${i}`} className={cn(sizeClasses, 'text-foreground')}>
-          {renderInlineMarkdown(text)}
+          {renderInlineMarkdown(text, citationMax)}
         </HeadingTag>
       );
       continue;
@@ -192,7 +219,7 @@ export function Markdown({ content, className }: { content: string; className?: 
 
     elements.push(
       <p key={`p-${i}`} className="my-1.5 leading-relaxed text-sm">
-        {renderInlineMarkdown(line)}
+        {renderInlineMarkdown(line, citationMax)}
       </p>
     );
   }
@@ -202,10 +229,20 @@ export function Markdown({ content, className }: { content: string; className?: 
   return <div className={cn('space-y-1', className)}>{elements}</div>;
 }
 
-export function ArticleCard({ article }: { article: ArticleSummary }) {
+export function ArticleCard({
+  article,
+  id,
+}: {
+  article: ArticleSummary;
+  /** Anchor target for in-message citation links (#qa-article-n). */
+  id?: string;
+}) {
   const { t } = useI18n();
   return (
-    <div className="rounded-lg border bg-background p-4 space-y-2 hover:shadow-md transition-shadow duration-200">
+    <div
+      id={id}
+      className="rounded-lg border bg-background p-4 space-y-2 hover:shadow-md transition-shadow duration-200"
+    >
       <div className="flex items-start justify-between gap-2">
         <a
           href={article.url}
@@ -392,7 +429,11 @@ export function QAAssistantMessage({
                 <li key={i} className="flex items-start gap-2 text-sm">
                   <span className="text-primary font-bold flex-shrink-0 mt-0.5">•</span>
                   <div className="flex-1 min-w-0">
-                    <Markdown content={insight} />
+                    {/* Grounded answers cite [n]; map to the article cards below */}
+                    <Markdown
+                      content={insight}
+                      citationMax={response.articles?.length || undefined}
+                    />
                   </div>
                 </li>
               ))}
@@ -406,8 +447,8 @@ export function QAAssistantMessage({
               {t('chat.related-articles', { count: response.articles.length })}
             </h3>
             <div className="space-y-2">
-              {response.articles.map((a) => (
-                <ArticleCard key={a.article_id} article={a} />
+              {response.articles.map((a, idx) => (
+                <ArticleCard key={a.article_id} article={a} id={`qa-article-${idx + 1}`} />
               ))}
             </div>
           </section>
