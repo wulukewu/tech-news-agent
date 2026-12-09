@@ -1,0 +1,26 @@
+{
+  "generated_at": "2026-12-09T05:27:54.971304+00:00",
+  "supabase_project": "ieqskggdhlvepuslouxy",
+  "rows": 846,
+  "sha256_16": "a70ada637f685e52",
+  "published_range": [
+    "2026-04-18T15:30:39+00:00",
+    "2026-05-07T04:00:00+00:00"
+  ],
+  "categories": {
+    "(none)": 440,
+    "AI & Machine Learning": 364,
+    "Architecture & System Design": 22,
+    "Cloud Native, DevOps & SRE": 20
+  },
+  "fields": [
+    "id",
+    "title",
+    "url",
+    "category",
+    "ai_summary",
+    "published_at",
+    "feed_id"
+  ],
+  "notes": "Frozen read-only snapshot of the dev database for final-project benchmarks."
+}
