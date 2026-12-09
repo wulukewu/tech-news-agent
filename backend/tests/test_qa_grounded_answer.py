@@ -410,3 +410,58 @@ class TestLanguageHintInPrompt:
         )
         assert built is not None
         assert "Answer this question in English" in built
+
+
+class TestInsufficiencyRefusalPassthrough:
+    async def test_explicit_refusal_without_citations_is_kept(self):
+        """G4 finding: qwen answers '索引中的文章不足以回答...' with no [n] tags.
+        That IS a correct grounded outcome; discarding it degraded to the
+        generic template and lost the honest reply."""
+        from types import SimpleNamespace
+
+        from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+
+        resp = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="索引中的文章不足以回答此問題。"))]
+        )
+
+        class _Svc:
+            summarize_model = "test-model"
+
+            class client:  # noqa: N801
+                class chat:  # noqa: N801
+                    class completions:  # noqa: N801
+                        @staticmethod
+                        async def create(**kw):
+                            return resp
+
+            async def _call_groq(self, fn, context=""):
+                return await fn()
+
+        answer = await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc())
+        assert answer is not None
+        assert "不足以回答" in answer
+
+    async def test_citationless_blather_is_still_discarded(self):
+        from types import SimpleNamespace
+
+        from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+
+        resp = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="這是一段沒有引用也沒有拒答意圖的自由發揮。"))]
+        )
+
+        class _Svc:
+            summarize_model = "test-model"
+
+            class client:  # noqa: N801
+                class chat:  # noqa: N801
+                    class completions:  # noqa: N801
+                        @staticmethod
+                        async def create(**kw):
+                            return resp
+
+            async def _call_groq(self, fn, context=""):
+                return await fn()
+
+        assert await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc()) is None

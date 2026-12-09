@@ -167,10 +167,11 @@ G_CASES: list[dict] = [
     {
         "id": "G4",
         "lang": "zh",
-        "query": "Rust async runtime 在高併發下的效能瓶頸與下一代執行器設計方向是什麼？",
+        "query": "Rust Workers 在 WASM 環境中的 panic 和 abort 復原機制是怎麼運作的？",
         "checks": {"min_citations": 1},
         "human_review": True,
-        "note": "partial coverage expected: indexes few rust-runtime internals",
+        "note": "partial coverage expected: corpus holds exactly one rust-runtime article "
+        "(wasm-bindgen panic recovery); answer must cite [n] and admit missing depth",
     },
     {
         "id": "G5",

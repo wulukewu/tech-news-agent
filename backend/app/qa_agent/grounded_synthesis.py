@@ -119,9 +119,20 @@ def _clean_answer(text: Optional[str]) -> Optional[str]:
     if not cleaned:
         return None
     if not _CITATION_RE.search(cleaned):
-        # No citation at all means the model likely ignored grounding rules;
-        # treat as unusable rather than shipping an unattributed answer.
-        logger.warning("Synthesized answer lacks [n] citations; discarding.")
+        # No citation usually means the model ignored grounding rules; treat
+        # as unusable rather than shipping an unattributed answer. Exception:
+        # an explicit "articles don't cover this" refusal is a *correct*
+        # grounded outcome — passing it through lets the chat show the
+        # honest "insufficient material" reply instead of dropping to a
+        # generic template (benchmark G4: model refused without citing).
+        lowered = cleaned[:80].lower()
+        if any(
+            key in cleaned[:120]
+            for key in ("不足以回答", "無法回答", "insufficient", "not enough", "do not contain")
+        ):
+            logger.info("Synthesis returned an explicit insufficiency refusal; keeping it.")
+            return cleaned
+        logger.warning("Synthesized answer lacks [n] citations; discarding (head=%r)", lowered)
         return None
     return cleaned
 
