@@ -263,13 +263,11 @@ async def lifespan(app: FastAPI):
                     raise
                 except Exception as e:
                     if shut_down.is_set():
-                        logger.info("Discord Bot stopped during shutdown: %s", e)
+                        logger.info("Discord Bot stopped during shutdown: %s" % e)
                         return
                     logger.error(
-                        "Discord Bot start failed (attempt %d): %s — retrying in %ds",
-                        attempt,
-                        e,
-                        delay,
+                        "Discord Bot start failed (attempt %d): %s — retrying in %ds"
+                        % (attempt, e, delay)
                     )
                     await asyncio.sleep(delay)
                     delay = min(BOT_RETRY_MAX_S, delay * 2)
