@@ -46,6 +46,9 @@ _scheduler_health = {
     "last_articles_processed": 0,
     "last_failed_operations": 0,
     "last_total_operations": 0,
+    # Articles analyzed but dropped because DB insertion exhausted retries;
+    # recovery path is RSS re-feed (they look new next cycle) or Stage 2.5.
+    "last_unpersisted_articles": 0,
 }
 
 # Track feed changes between executions (Requirement 16.5)
@@ -67,7 +70,8 @@ async def background_fetch_job():
     - Wraps entire task in try-except to prevent scheduler crash
     - Logs all exceptions with full stack traces
     - Implements retry logic with exponential backoff for database operations
-    - Caches articles in memory during connection failures
+    - On unrecoverable insertion failure, logs the affected article count
+      (tracked in _scheduler_health) and skips the current execution
     - Logs critical errors and skips current execution when all retries fail
     - Continues normal operation on next scheduled execution
 
@@ -75,9 +79,6 @@ async def background_fetch_job():
     """
     job_start_time = datetime.now(UTC)
     logger.info(f"Starting background_fetch_job at {job_start_time.isoformat()}")
-
-    # In-memory cache for articles when database connection fails
-    cached_articles = []
 
     try:
         # Stage 1: Load active feeds from database with retry logic
@@ -351,14 +352,19 @@ async def background_fetch_job():
                             logger.info(f"Retrying in {retry_delay} seconds...")
                             await asyncio.sleep(retry_delay)
                         else:
-                            # All retries failed - cache articles in memory (Requirement 9.2, 9.4)
-                            logger.critical(
-                                f"All database retry attempts failed during article insertion. "
-                                f"Caching {len(articles_to_insert)} articles in memory. "
-                                f"Will retry on next scheduled execution.",
+                            # All retries failed (Requirement 9.2, 9.4): there is NO
+                            # in-memory cache — these articles are lost for this run.
+                            # They are recovered on a later cycle when the RSS feed
+                            # re-feeds them (they look new again after dedup window)
+                            # or by the Stage 2.5 unanalyzed-articles re-processing.
+                            logger.error(
+                                f"All database retry attempts failed during article "
+                                f"insertion. {len(articles_to_insert)} analyzed articles "
+                                f"could NOT be persisted this cycle (affected URLs will "
+                                f"re-enter via RSS re-feed or Stage 2.5 re-processing).",
                                 exc_info=True,
                             )
-                            cached_articles.extend(articles_to_insert)
+                            _scheduler_health["last_unpersisted_articles"] = len(articles_to_insert)
                             return  # Skip current execution (Requirement 9.4)
 
                 # Aggregate batch results
