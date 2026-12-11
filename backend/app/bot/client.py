@@ -472,7 +472,11 @@ class TechNewsBot(commands.Bot):
                             pass
                         return
 
-        await super().on_interaction(interaction)
+        # NOTE: In discord.py >=2.7, Client has no on_interaction to chain;
+        # ConnectionState.parse_interaction_create already routes app commands
+        # to CommandTree and components/modals to the view store BEFORE this
+        # event fires. This override is a pure interception observer — nothing
+        # to forward, and re-dispatching here would double-handle components.
 
     async def on_ready(self):
         logger.info(f"Logged in as {self.user} (ID: {self.user.id})")

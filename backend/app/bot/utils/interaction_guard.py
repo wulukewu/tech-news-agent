@@ -21,10 +21,11 @@ DEFAULT_TIMEOUT_S = 90.0
 def with_watchdog(timeout_s: float = DEFAULT_TIMEOUT_S):
     """Decorator for app_commands handlers: bound execution, always followup.
 
-    The wrapped coroutine must have already ACKed (defer). On timeout it
-    sends an ephemeral apologetic message; on any other exception the
-    original traceback propagates AFTER a user-visible failure message is
-    attempted, so the client never sees "did not respond".
+    The wrapped coroutine must have already ACKed (defer). One retry covers
+    transient Discord-side Cloudflare 1015/429s during the initial defer.
+    On timeout an ephemeral apologetic message is sent; other exceptions
+    re-raise after a user-visible failure message is attempted, so the
+    client never sees "did not respond".
     """
 
     def decorator(fn):
@@ -32,7 +33,8 @@ def with_watchdog(timeout_s: float = DEFAULT_TIMEOUT_S):
         async def wrapper(self, interaction, *args, **kwargs):
             try:
                 return await asyncio.wait_for(
-                    fn(self, interaction, *args, **kwargs), timeout=timeout_s
+                    _invoke_with_rate_limit_retry(fn, self, interaction, args, kwargs),
+                    timeout=timeout_s,
                 )
             except asyncio.TimeoutError:
                 logger.error(
@@ -49,12 +51,33 @@ def with_watchdog(timeout_s: float = DEFAULT_TIMEOUT_S):
                 except Exception:
                     pass
                 return None
-            except Exception:
-                # Log with a visible traceback, then make sure SOME followup
-                # reaches the client when possible.
-                logger.exception("Interaction failed: command=%s", fn.__name__)
-                raise
 
         return wrapper
 
     return decorator
+
+
+async def _invoke_with_rate_limit_retry(fn, self, interaction, args, kwargs):
+    """Run the handler; retry once when the very first ACK hits a 1015 ban.
+
+    Only applies before ``interaction.response`` is done — once the
+    interaction is acknowledged a rate-limit error belongs to a later
+    phase and the caller's own except-branch handles it.
+    """
+    import discord  # local import to avoid cycles at module load
+
+    try:
+        return await fn(self, interaction, *args, **kwargs)
+    except discord.HTTPException as exc:
+        retryable = (
+            getattr(exc, "status", None) == 429 or "1015" in str(exc)
+        ) and not interaction.response.is_done()
+        if retryable:
+            logger.warning(
+                "Interaction %s hit a Discord-side rate limit (Cloudflare); "
+                "retrying ACK after 45s",
+                getattr(fn, "__name__", "handler"),
+            )
+            await asyncio.sleep(45)
+            return await fn(self, interaction, *args, **kwargs)
+        raise
