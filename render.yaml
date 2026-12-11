@@ -2,7 +2,12 @@ services:
   - type: web
     name: tech-news-agent-backend
     env: python
-    region: singapore
+    # Region: moved from singapore to oregon (2026-12-11). The shared
+    # egress pool in singapore (74.220.48.29) has been Cloudflare-1015
+    # banned by discord.com since Dec 9; a different region gets a fresh
+    # IP pool. Costs ~150-250ms extra latency to the Singapore-hosted
+    # Supabase, acceptable for interactive use.
+    region: oregon
     plan: starter
     buildCommand: pip install -r requirements.txt
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
