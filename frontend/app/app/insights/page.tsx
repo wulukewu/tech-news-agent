@@ -53,9 +53,11 @@ function useFormatDate() {
 function TrendIcon({ direction }: { direction: TrendItem['direction'] }) {
   const { t } = useI18n();
   if (direction === 'rising')
-    return <TrendingUp className="h-4 w-4 text-green-500" aria-label={t('insights.rising')} />;
+    return <TrendingUp className="h-4 w-4 text-success" aria-label={t('insights.rising')} />;
   if (direction === 'declining')
-    return <TrendingDown className="h-4 w-4 text-red-500" aria-label={t('insights.declining')} />;
+    return (
+      <TrendingDown className="h-4 w-4 text-destructive" aria-label={t('insights.declining')} />
+    );
   return <Minus className="h-4 w-4 text-muted-foreground" aria-label={t('insights.stable')} />;
 }
 

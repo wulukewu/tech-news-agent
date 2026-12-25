@@ -17,7 +17,7 @@ export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
   const { t, locale, setLocale } = useI18n();
 
   return (
-    <header className="border-b bg-background/80 backdrop-blur-sm sticky top-0 z-50">
+    <header className="border-b border-border/60 bg-background/70 backdrop-blur-xl sticky top-0 z-50">
       <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-2">
         {showBackButton ? (
           <Button asChild variant="ghost" className="h-11 px-2">

@@ -146,10 +146,10 @@ export function Markdown({
         elements.push(
           <pre
             key={`code-${i}`}
-            className="p-3 my-2 rounded-lg bg-zinc-950 text-zinc-100 font-mono text-xs overflow-x-auto border border-zinc-800"
+            className="p-3 my-2 rounded-lg bg-foreground text-muted-foreground font-mono text-xs overflow-x-auto border border-border"
           >
             {codeBlockLang && (
-              <div className="text-[10px] text-zinc-500 uppercase font-semibold mb-1 border-b border-zinc-800/50 pb-1">
+              <div className="text-[10px] text-muted-foreground uppercase font-semibold mb-1 border-b border-border pb-1">
                 {codeBlockLang}
               </div>
             )}
@@ -238,7 +238,7 @@ export function Markdown({
     elements.push(
       <pre
         key="code-open"
-        className="p-3 my-2 rounded-lg bg-zinc-950 text-zinc-100 text-xs overflow-x-auto"
+        className="p-3 my-2 rounded-lg bg-foreground text-muted-foreground text-xs overflow-x-auto"
       >
         <code>{codeBlockLines.join('\n')}</code>
       </pre>
@@ -326,12 +326,12 @@ export function PreferenceAckCard({
 }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="flex-shrink-0 h-8 w-8 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-        <Bot className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
+      <div className="flex-shrink-0 h-8 w-8 rounded-full bg-success/10 flex items-center justify-center">
+        <Bot className="h-4 w-4 text-success" aria-hidden="true" />
       </div>
-      <div className="flex-1 rounded-2xl rounded-tl-sm border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 px-4 py-3 space-y-2">
+      <div className="flex-1 rounded-2xl rounded-tl-sm border border-success/30 bg-success/10 px-4 py-3 space-y-2">
         {insights.map((line, i) => (
-          <p key={i} className="text-sm text-green-800 dark:text-green-200">
+          <p key={i} className="text-sm text-success">
             {renderInlineMarkdown(line)}
           </p>
         ))}

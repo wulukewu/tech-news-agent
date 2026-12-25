@@ -105,7 +105,7 @@ describe('FormInput with Character Count', () => {
         <FormInput id="test-input" maxLength={100} showCharacterCount defaultValue={longText} />
       );
 
-      const characterCount = container.querySelector('.text-yellow-600');
+      const characterCount = container.querySelector('.text-warning');
       expect(characterCount).toBeInTheDocument();
       expect(characterCount).toHaveTextContent('85 / 100');
     });

@@ -6,7 +6,7 @@ import type { SchedulerStatus } from '@/features/system-monitor/types';
 
 describe('SchedulerStatusWidget', () => {
   const mockHealthyStatus: SchedulerStatus = {
-    isRunning: false,
+    isEnabled: true,
     lastExecutionTime: new Date('2024-01-01T12:00:00Z'),
     nextExecutionTime: new Date('2024-01-01T13:00:00Z'),
     articlesProcessed: 15,
@@ -17,7 +17,7 @@ describe('SchedulerStatusWidget', () => {
   };
 
   const mockUnhealthyStatus: SchedulerStatus = {
-    isRunning: false,
+    isEnabled: true,
     lastExecutionTime: null,
     nextExecutionTime: null,
     articlesProcessed: 0,
@@ -27,7 +27,7 @@ describe('SchedulerStatusWidget', () => {
     issues: ['Scheduler has never executed', 'High failure rate'],
   };
 
-  const mockRunningStatus: SchedulerStatus = { ...mockHealthyStatus, isRunning: true };
+  const mockDisabledStatus: SchedulerStatus = { ...mockHealthyStatus, isEnabled: false };
 
   it('should render scheduler status widget', () => {
     render(<SchedulerStatusWidget status={mockHealthyStatus} />);
@@ -44,9 +44,9 @@ describe('SchedulerStatusWidget', () => {
     expect(screen.getByText('Abnormal')).toBeInTheDocument();
   });
 
-  it('should display running status badge', () => {
-    render(<SchedulerStatusWidget status={mockRunningStatus} />);
-    expect(screen.getByText('Running')).toBeInTheDocument();
+  it('should display disabled status badge', () => {
+    render(<SchedulerStatusWidget status={mockDisabledStatus} />);
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
   });
 
   it('should display last execution label', () => {
@@ -104,11 +104,9 @@ describe('SchedulerStatusWidget', () => {
     expect(onTrigger).toHaveBeenCalledTimes(1);
   });
 
-  it('should disable manual trigger button when scheduler is running', () => {
-    const onTrigger = vi.fn();
-    render(<SchedulerStatusWidget status={mockRunningStatus} onTrigger={onTrigger} />);
-    const button = screen.getByRole('button', { name: /Manual Trigger Fetch/i });
-    expect(button).toBeDisabled();
+  it('should hide manual trigger button when scheduler is disabled', () => {
+    render(<SchedulerStatusWidget status={mockDisabledStatus} onTrigger={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Manual Trigger Fetch/i })).not.toBeInTheDocument();
   });
 
   it('should show triggering state when isTriggering is true', () => {
@@ -125,9 +123,9 @@ describe('SchedulerStatusWidget', () => {
     expect(screen.getByText('Not executed yet')).toBeInTheDocument();
   });
 
-  it('should display "Calculating..." when nextExecutionTime is null', () => {
+  it('should omit next scheduled time when there is none', () => {
     const status = { ...mockHealthyStatus, nextExecutionTime: null };
     render(<SchedulerStatusWidget status={status} />);
-    expect(screen.getByText('Calculating...')).toBeInTheDocument();
+    expect(screen.queryByText('Next Scheduled')).not.toBeInTheDocument();
   });
 });

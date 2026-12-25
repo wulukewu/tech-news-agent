@@ -9,6 +9,7 @@ import { AuthGuard } from '@/components/AuthGuard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Logo } from '@/components/Logo';
+import { SignalWave } from '@/components/SignalWave';
 import { PublicNavbar } from '@/components/PublicNavbar';
 import { useI18n } from '@/contexts/I18nContext';
 
@@ -77,46 +78,30 @@ function LoginPageInner() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/30">
-      {/* Background decoration */}
-      <div className="pointer-events-none absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] dark:bg-grid-slate-700/25 dark:[mask-image:linear-gradient(0deg,rgba(255,255,255,0.1),rgba(255,255,255,0.5))] animate-in fade-in duration-2000" />
+    <div className="flex min-h-screen flex-col">
+      <PublicNavbar showBackButton />
 
-      {/* Header */}
-      <div className="animate-in slide-in-from-top-4 duration-500">
-        <PublicNavbar showBackButton />
-      </div>
-
-      {/* Main content */}
-      <main className="relative z-10 flex-1 flex items-center justify-center p-4 min-h-[calc(100vh-80px)]">
-        <div className="w-full max-w-md animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-300">
-          <Card className="shadow-2xl border-border/50 bg-background/80 backdrop-blur-sm hover:shadow-3xl transition-all duration-500 group">
-            <CardContent className="p-8">
-              {/* Logo */}
-              <div className="text-center mb-8">
-                <div className="flex justify-center mb-6 animate-in zoom-in-50 duration-1000 delay-500">
-                  <div className="relative group">
-                    <div className="absolute inset-0 blur-2xl bg-primary/20 rounded-full animate-pulse group-hover:bg-primary/30 transition-colors duration-500" />
-                    <div className="relative transform transition-transform duration-300 hover:scale-[1.05]">
-                      <Logo size={80} />
-                    </div>
-                  </div>
+      <main className="flex flex-1 items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <Card className="overflow-hidden rounded-3xl">
+            <SignalWave className="h-24 w-full" />
+            <CardContent className="px-8 pb-8">
+              <div className="mb-8 text-center">
+                <div className="mb-5 flex justify-center">
+                  <Logo size={64} />
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight mb-2 animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-700">
-                  {t('pages.login.title')}
-                </h1>
-                <p className="text-muted-foreground animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-800">
-                  {t('pages.login.description')}
-                </p>
+                <h1 className="text-2xl font-bold tracking-tight mb-2">{t('pages.login.title')}</h1>
+                <p className="text-muted-foreground">{t('pages.login.description')}</p>
               </div>
 
               {/* Login Button */}
-              <div className="animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-1000">
+              <div>
                 <Button
                   onClick={handleLogin}
-                  className="w-full h-12 text-base font-semibold bg-[#5865F2] hover:bg-[#4752C4] text-white transition-all duration-300 shadow-lg hover:shadow-xl hover:scale-[1.02] group"
+                  className="w-full h-12 text-base font-semibold bg-[#5865F2] hover:bg-[#4752C4] text-white group"
                   size="lg"
                 >
-                  <DiscordIcon className="mr-3 h-5 w-5 transition-transform duration-300 group-hover:scale-[1.05]" />
+                  <DiscordIcon className="mr-3 h-5 w-5" />
                   {t('buttons.login-with-discord')}
                 </Button>
               </div>

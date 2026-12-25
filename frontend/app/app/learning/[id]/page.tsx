@@ -21,9 +21,9 @@ import {
 import { GoalMeta } from '../GoalMeta';
 
 const stageColorMap: Record<string, string> = {
-  foundation: 'bg-blue-500',
-  intermediate: 'bg-amber-500',
-  advanced: 'bg-red-500',
+  foundation: 'bg-info',
+  intermediate: 'bg-warning',
+  advanced: 'bg-destructive',
 };
 
 export default function LearningGoalDetailPage() {
@@ -196,7 +196,7 @@ export default function LearningGoalDetailPage() {
         <TabsContent value="path" className="space-y-4">
           {stages.length > 0 ? (
             stages.map((stage: any) => {
-              const colorClass = stageColorMap[stage.name] ?? 'bg-gray-500';
+              const colorClass = stageColorMap[stage.name] ?? 'bg-muted';
               return (
                 <Card key={stage.order}>
                   <CardContent className="p-5">

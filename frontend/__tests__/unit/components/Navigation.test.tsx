@@ -1,5 +1,6 @@
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Navigation } from '@/components/Navigation';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
@@ -10,12 +11,14 @@ vi.mock('next/navigation', () => ({
   useSearchParams: vi.fn(() => new URLSearchParams()),
 }));
 
-vi.mock('next/link', () => {
-  const MockLink = ({ children, href, ...props }: any) => (
-    <a href={href} {...props}>
+vi.mock('next/link', async () => {
+  const { forwardRef } = await import('react');
+  // Radix menu items need the ref to manage focus.
+  const MockLink = forwardRef<HTMLAnchorElement, any>(({ children, href, ...props }, ref) => (
+    <a ref={ref} href={href} {...props}>
       {children}
     </a>
-  );
+  ));
   MockLink.displayName = 'MockLink';
   return { default: MockLink };
 });
@@ -35,14 +38,25 @@ describe('Navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUsePathname.mockReturnValue('/app/articles');
-    document.body.style.overflow = '';
   });
 
-  it('should display navigation links', () => {
+  const openDrawer = () => fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+
+  it('should show the main destinations in order, without reminders', () => {
     render(<Navigation />);
-    expect(screen.getByText('Articles')).toBeInTheDocument();
-    expect(screen.getByText('Reading')).toBeInTheDocument();
-    expect(screen.getByText('Feeds')).toBeInTheDocument();
+    openDrawer();
+    const hrefs = Array.from(screen.getByRole('dialog').querySelectorAll('a'))
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => href !== '/app/settings');
+    expect(hrefs).toEqual([
+      '/app/articles',
+      '/app/reading-list',
+      '/app/subscriptions',
+      '/app/chat',
+      '/app/learning',
+      '/app/knowledge-graph',
+      '/app/insights',
+    ]);
   });
 
   it('should display application name', () => {
@@ -50,41 +64,38 @@ describe('Navigation', () => {
     expect(screen.getByText('Tech News Agent')).toBeInTheDocument();
   });
 
-  it('should have mobile menu toggle', () => {
+  it('should group learning pages under a keyboard-operable menu', async () => {
+    const user = userEvent.setup();
     render(<Navigation />);
-    const menuButton = screen.getByRole('button', { name: /toggle navigation menu/i });
-    expect(menuButton).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Learning' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => item.getAttribute('href'))).toEqual([
+      '/app/learning',
+      '/app/knowledge-graph',
+    ]);
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it('should toggle mobile drawer when hamburger button is clicked', () => {
+  it('should close the drawer on Escape and return focus to the menu button', async () => {
+    const user = userEvent.setup();
     render(<Navigation />);
-    const menuButton = screen.getByRole('button', { name: /toggle navigation menu/i });
-    expect(screen.queryByLabelText('Mobile navigation')).not.toBeInTheDocument();
-    fireEvent.click(menuButton);
-    expect(screen.getByLabelText('Mobile navigation')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Open menu' });
+    await user.click(button);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
   it('should close drawer when close button is clicked', () => {
     render(<Navigation />);
-    fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
-    expect(screen.getByLabelText('Mobile navigation')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /close navigation menu/i }));
-    expect(screen.queryByLabelText('Mobile navigation')).not.toBeInTheDocument();
-  });
-
-  it('should prevent body scrolling when drawer is open', () => {
-    render(<Navigation />);
-    expect(document.body.style.overflow).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
-    expect(document.body.style.overflow).toBe('hidden');
-    fireEvent.click(screen.getByRole('button', { name: /close navigation menu/i }));
-    expect(document.body.style.overflow).toBe('');
-  });
-
-  it('should display logout button', async () => {
-    render(<Navigation />);
-    // Logout is in the mobile drawer
-    fireEvent.click(screen.getByRole('button', { name: /toggle navigation menu/i }));
-    expect(screen.getByText('Logout')).toBeInTheDocument();
+    openDrawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Close menu' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

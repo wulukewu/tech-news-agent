@@ -464,16 +464,6 @@ export function initializePerformanceMonitoring() {
   // Optimize for slow connections
   monitor.optimizeForSlowConnection();
 
-  // Generate report on page unload
-  window.addEventListener('beforeunload', () => {
-    const report = monitor.generateReport();
-
-    // Send report using sendBeacon for reliability
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon('/api/performance', JSON.stringify(report));
-    }
-  });
-
   // Generate periodic reports in development
   if (process.env.NODE_ENV === 'development') {
     setInterval(() => {

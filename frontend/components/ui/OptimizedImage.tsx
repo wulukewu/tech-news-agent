@@ -183,7 +183,7 @@ export function OptimizedImage({
       ref={containerRef}
       className={cn(
         'relative overflow-hidden',
-        !imageLoaded && 'animate-pulse bg-gray-200',
+        !imageLoaded && 'animate-pulse bg-muted',
         className
       )}
       style={containerStyles}
@@ -213,8 +213,8 @@ export function OptimizedImage({
         // Placeholder while waiting for intersection
         <div
           className={cn(
-            'w-full h-full bg-gradient-to-br from-gray-100 to-gray-200',
-            'flex items-center justify-center text-gray-400'
+            'w-full h-full bg-gradient-to-br from-muted to-muted',
+            'flex items-center justify-center text-muted-foreground'
           )}
           style={{
             width: width || '100%',
@@ -235,14 +235,14 @@ export function OptimizedImage({
 
       {/* Loading indicator */}
       {shouldLoad && !imageLoaded && !imageError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600" />
+        <div className="absolute inset-0 flex items-center justify-center bg-muted">
+          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-info" />
         </div>
       )}
 
       {/* Error state */}
       {imageError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-100 text-gray-500">
+        <div className="absolute inset-0 flex items-center justify-center bg-muted text-muted-foreground">
           <div className="text-center">
             <svg
               className="w-8 h-8 mx-auto mb-2"

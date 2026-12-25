@@ -17,8 +17,8 @@ interface GraphVisualizationProps {
 }
 
 const STATUS_CLASS: Record<KnowledgeNode['status'], string> = {
-  completed: 'border-green-600 bg-green-50 dark:bg-green-950',
-  in_progress: 'border-amber-500 bg-amber-50 dark:bg-amber-950',
+  completed: 'border-success bg-success/10',
+  in_progress: 'border-warning bg-warning/10',
   not_started: 'border-border bg-card',
 };
 
@@ -145,10 +145,10 @@ export function GraphVisualization({
               >
                 {locked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
                 {node.status === 'completed' && (
-                  <CheckCircle2 className="h-3 w-3 shrink-0 text-green-600" aria-hidden="true" />
+                  <CheckCircle2 className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
                 )}
                 {node.status === 'in_progress' && (
-                  <CircleDot className="h-3 w-3 shrink-0 text-amber-600" aria-hidden="true" />
+                  <CircleDot className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
                 )}
                 <span className="line-clamp-3 text-xs font-medium leading-tight break-words">
                   {node.display_name}

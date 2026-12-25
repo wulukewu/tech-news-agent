@@ -5,7 +5,7 @@
  * - 6.1: Vertical layout with stacked elements
  * - 6.2: Full-width layout with proper spacing
  * - 6.4: Action buttons with 44px touch targets
- * - 6.7: Title truncation with line-clamp-2
+ * - 6.7: Title truncation
  * - 6.8: Category badge with semantic colors
  * - 20.1-20.8: Responsive image implementation
  * - 25.1-25.8: Tinkering index visualization
@@ -111,13 +111,13 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
   });
 
   describe('Title Truncation', () => {
-    it('should apply line-clamp-2 to title', () => {
+    it('should clamp long titles', () => {
       const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
       const title = screen.getByText(mockArticle.title);
-      expect(title).toHaveClass('line-clamp-2');
+      expect(title).toHaveClass('line-clamp-3');
     });
 
     it('should render title as a link', () => {

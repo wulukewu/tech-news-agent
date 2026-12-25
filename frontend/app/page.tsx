@@ -17,11 +17,11 @@ import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ArticleCard } from '@/components/ArticleCard';
 import { PublicNavbar } from '@/components/PublicNavbar';
+import { SignalWave } from '@/components/SignalWave';
 import { Footer } from '@/components/landing/Footer';
 import { useAuth } from '@/contexts/AuthContext';
 import { useI18n } from '@/contexts/I18nContext';
 import { fetchPublicRecommendedArticles } from '@/lib/api/articles';
-import { cn } from '@/lib/utils';
 import type { Article } from '@/types/article';
 
 const FEATURES = [
@@ -63,24 +63,18 @@ export default function LandingPage() {
     </Button>
   );
 
-  // t() returns the key until the locale file arrives; do not flash raw keys
-  const textReady = t('pages.landing.hero.title') !== 'pages.landing.hero.title';
-
   return (
-    <div
-      className={cn(
-        'min-h-screen bg-gradient-to-br from-background via-background to-muted/30',
-        !textReady && 'invisible'
-      )}
-    >
+    <div className="min-h-screen">
       <PublicNavbar />
 
-      <section className="container mx-auto px-4 py-10 lg:py-20">
+      <section className="container relative mx-auto px-4 py-10 lg:py-20">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-start">
           <div className="space-y-6 lg:pt-6">
-            <h1 className="text-4xl lg:text-6xl font-bold tracking-tight">
+            <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl lg:text-6xl lg:leading-[1.12]">
               {t('pages.landing.hero.title')}
-              <span className="text-primary block">{t('pages.landing.hero.title-highlight')}</span>
+              <span className="block w-fit bg-signal-gradient bg-clip-text pb-1 text-transparent">
+                {t('pages.landing.hero.title-highlight')}
+              </span>
             </h1>
             <p className="text-lg lg:text-xl text-muted-foreground leading-relaxed">
               {t('pages.landing.hero.description')}
@@ -98,10 +92,11 @@ export default function LandingPage() {
                 {t('pages.landing.hero.cta-secondary')}
               </Button>
             </div>
+            <SignalWave className="hidden h-52 w-full lg:block" />
           </div>
 
           <div className="min-w-0 space-y-4">
-            <h2 className="border-b pb-2 text-lg font-semibold">{t('pages.landing.feed.title')}</h2>
+            <h2 className="text-lg font-bold">{t('pages.landing.feed.title')}</h2>
 
             {status === 'loading' && (
               <div className="space-y-4" role="status">
@@ -142,7 +137,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section id="features" className="scroll-mt-16 bg-muted/30 py-14">
+      <section id="features" className="scroll-mt-16 border-y border-border/60 bg-card/30 py-16">
         <div className="container mx-auto px-4">
           <h2 className="mb-8 text-center text-3xl font-bold">
             {t('pages.landing.section.title')}
@@ -150,7 +145,9 @@ export default function LandingPage() {
           <div className="mx-auto grid max-w-5xl gap-4 md:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(({ id, icon: Icon }) => (
               <Card key={id} className="p-6">
-                <Icon className="mb-3 h-6 w-6 text-primary" aria-hidden="true" />
+                <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-signal/15 text-signal">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
                 <h3 className="mb-2 text-lg font-semibold">
                   {t(`pages.landing.section.${id}-title`)}
                 </h3>

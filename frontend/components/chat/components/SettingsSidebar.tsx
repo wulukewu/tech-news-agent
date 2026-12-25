@@ -238,7 +238,7 @@ export function SettingsSidebar({
             disabled={savingFavorite}
             className={cn(
               'h-11 justify-start gap-2 cursor-pointer',
-              conversation.is_favorite && 'text-yellow-600 border-yellow-300'
+              conversation.is_favorite && 'text-warning border-warning/30'
             )}
             aria-pressed={conversation.is_favorite}
             aria-label={

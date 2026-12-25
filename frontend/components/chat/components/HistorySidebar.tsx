@@ -154,7 +154,7 @@ export function HistorySidebar({
                           )}
                           {conv.is_favorite && (
                             <Star
-                              className="h-2.5 w-2.5 text-yellow-500 fill-yellow-500"
+                              className="h-2.5 w-2.5 text-warning fill-warning"
                               aria-label={t('chat.favorited-aria')}
                             />
                           )}

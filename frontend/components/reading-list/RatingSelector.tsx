@@ -113,9 +113,9 @@ export function RatingSelector({
                 sizeClasses[size],
                 'transition-all duration-200',
                 'hover:drop-shadow-lg',
-                isFilled && !isHovering && 'fill-yellow-400 text-yellow-400 animate-in zoom-in-50',
-                isHovering && 'fill-yellow-300 text-yellow-300 scale-110',
-                !isFilled && !isHovering && 'text-gray-300 dark:text-gray-600',
+                isFilled && !isHovering && 'fill-warning text-warning animate-in zoom-in-50',
+                isHovering && 'fill-warning text-warning scale-110',
+                !isFilled && !isHovering && 'text-muted-foreground',
                 'motion-reduce:transition-none'
               )}
             />

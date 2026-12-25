@@ -12,8 +12,8 @@ export function PlatformBadge({ platform }: { platform: 'web' | 'discord' }) {
       variant="secondary"
       className={
         platform === 'discord'
-          ? 'flex items-center gap-1 text-xs bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 border-0'
-          : 'flex items-center gap-1 text-xs bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 border-0'
+          ? 'flex items-center gap-1 text-xs bg-signal/10 text-signal border-0'
+          : 'flex items-center gap-1 text-xs bg-info/10 text-info border-0'
       }
     >
       <Icon className="h-3 w-3" aria-hidden="true" />

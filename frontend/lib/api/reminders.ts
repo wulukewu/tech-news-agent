@@ -1,12 +1,10 @@
 import { apiClient } from './client';
 
-// Legacy reminder settings (keep for compatibility)
 export interface ReminderSettings {
   reminder_enabled: boolean;
   reminder_on_add: boolean;
   reminder_on_rate: boolean;
   reminder_cooldown_hours: number;
-  reminder_min_similarity: number;
 }
 
 // Intelligent reminders
@@ -42,14 +40,6 @@ export interface IntelligentReminder {
   effectiveness_score?: number;
 }
 
-export interface ReminderStats {
-  week_sent_count: number;
-  week_click_count: number;
-  click_rate: number;
-  last_reminder_at: string | null;
-  last_reminder_type: string | null;
-}
-
 // Intelligent Reminder API functions
 export async function getPendingReminders(status?: string): Promise<IntelligentReminder[]> {
   const params = status ? `?status=${status}` : '';
@@ -69,46 +59,6 @@ export async function markReminderAsUnread(reminderId: string): Promise<void> {
 
 export async function dismissReminder(reminderId: string): Promise<void> {
   await apiClient.post(`/api/intelligent-reminders/${reminderId}/dismiss`);
-}
-
-export interface IntelligentReminderStats {
-  total_sent: number;
-  total_clicked: number;
-  total_read: number;
-  total_dismissed: number;
-  total_pending: number;
-  click_rate: number;
-  read_rate: number;
-  avg_priority: number;
-  this_week_count: number;
-  top_categories: Array<{ name: string; count: number }>;
-  most_effective_channel: string;
-  most_effective_time: number;
-  recommendations: string[];
-}
-
-export async function getIntelligentReminderStats(): Promise<IntelligentReminderStats> {
-  try {
-    const r = await apiClient.get<IntelligentReminderStats>('/api/intelligent-reminders/stats');
-    return r.data;
-  } catch (error: unknown) {
-    console.error('Failed to fetch reminder stats:', error);
-    return {
-      total_sent: 0,
-      total_clicked: 0,
-      total_read: 0,
-      total_dismissed: 0,
-      total_pending: 0,
-      click_rate: 0,
-      read_rate: 0,
-      avg_priority: 0,
-      this_week_count: 0,
-      top_categories: [],
-      most_effective_channel: 'discord',
-      most_effective_time: 10,
-      recommendations: [],
-    };
-  }
 }
 
 export async function batchOperation(
@@ -137,7 +87,6 @@ export async function getPendingRemindersCount(): Promise<number> {
   }
 }
 
-// Legacy functions (keep for compatibility)
 export async function getReminderSettings(): Promise<ReminderSettings> {
   const r = await apiClient.get<ReminderSettings>('/api/reminders/settings');
   return r.data;
@@ -147,70 +96,5 @@ export async function updateReminderSettings(
   settings: ReminderSettings
 ): Promise<ReminderSettings> {
   const r = await apiClient.put<ReminderSettings>('/api/reminders/settings', settings);
-  return r.data;
-}
-
-export interface ReminderHistoryItem {
-  sent_at: string;
-  trigger_type: string;
-  similarity_score: number;
-  clicked_at: string | null;
-  user_feedback: string | null;
-  trigger_article: { title: string };
-  recommended_article: { title: string; url: string };
-}
-
-export async function testReminder(): Promise<{ message: string }> {
-  const r = await apiClient.post<{ message: string }>('/api/reminders/test');
-  return r.data;
-}
-
-export async function submitFeedback(
-  articleId: string,
-  feedback: 'accurate' | 'inaccurate' | 'not_interested'
-): Promise<{ message: string }> {
-  const r = await apiClient.post<{ message: string }>('/api/reminders/feedback', {
-    article_id: articleId,
-    feedback,
-  });
-  return r.data;
-}
-
-// Legacy ReminderStats interface for compatibility
-export interface LegacyReminderStats {
-  week_sent_count: number;
-  week_click_count: number;
-  click_rate: number;
-  last_reminder_at: string | null;
-  last_reminder_type: string | null;
-}
-
-export async function getReminderStats(): Promise<ReminderStats> {
-  try {
-    const intelligentStats = await getIntelligentReminderStats();
-    // Convert new format to legacy format
-    return {
-      week_sent_count: intelligentStats.this_week_count,
-      week_click_count: Math.round(intelligentStats.this_week_count * intelligentStats.click_rate),
-      click_rate: intelligentStats.click_rate,
-      last_reminder_at: null, // Not available in new format
-      last_reminder_type: null, // Not available in new format
-    } as ReminderStats;
-  } catch (error: unknown) {
-    console.error('Failed to get reminder stats:', error);
-    return {
-      week_sent_count: 0,
-      week_click_count: 0,
-      click_rate: 0,
-      last_reminder_at: null,
-      last_reminder_type: null,
-    } as ReminderStats;
-  }
-}
-
-export async function getReminderHistory(limit = 20): Promise<{ history: ReminderHistoryItem[] }> {
-  const r = await apiClient.get<{ history: ReminderHistoryItem[] }>(
-    `/api/reminders/history?limit=${limit}`
-  );
   return r.data;
 }

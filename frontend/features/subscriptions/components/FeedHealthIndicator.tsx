@@ -19,12 +19,12 @@ const STATUS = {
   healthy: {
     icon: CheckCircle2,
     key: 'subscriptions.health-ok',
-    color: 'text-green-600 dark:text-green-400',
+    color: 'text-success',
   },
   warning: {
     icon: AlertCircle,
     key: 'ui.warning',
-    color: 'text-yellow-600 dark:text-yellow-400',
+    color: 'text-warning',
   },
   error: { icon: XCircle, key: 'subscriptions.health-failed', color: 'text-destructive' },
   unknown: {

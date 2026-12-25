@@ -206,7 +206,7 @@ export default function LearningPathPage() {
               className="resize-none"
             />
             {duplicate && (
-              <div role="alert" className="rounded-lg border border-amber-500/50 p-3 space-y-2">
+              <div role="alert" className="rounded-lg border border-warning/50 p-3 space-y-2">
                 <p className="text-sm">
                   {t('learning.duplicate-warning', { title: duplicate.title })}
                 </p>

@@ -136,8 +136,8 @@ export function ConversationCard({ conversation, onUpdate }: ConversationCardPro
             className={cn(
               'h-11 w-11 p-0 cursor-pointer',
               conversation.is_favorite
-                ? 'text-yellow-500 hover:text-yellow-600'
-                : 'text-muted-foreground hover:text-yellow-500'
+                ? 'text-warning hover:text-warning'
+                : 'text-muted-foreground hover:text-warning'
             )}
           >
             {loadingAction === 'favorite' ? (

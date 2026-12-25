@@ -10,7 +10,7 @@ export function Footer() {
   const linkClass = 'inline-flex min-h-11 items-center gap-1.5 hover:text-foreground';
 
   return (
-    <footer className="border-t bg-background py-6">
+    <footer className="border-t border-border/60 py-6">
       <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-2">
         <div className="flex items-center gap-2">
           <Logo size={24} />

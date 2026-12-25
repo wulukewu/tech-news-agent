@@ -1,7 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Brain, ToggleLeft, ToggleRight, Send, ChevronDown, ChevronUp, Save } from 'lucide-react';
+import { Brain, Send, ChevronDown, ChevronUp, Save, Sparkles, RefreshCw } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { ErrorMessage } from '@/components/ui/error-message';
+import { SettingsHeader } from '@/components/layout';
 import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { toast } from '@/lib/toast';
@@ -14,6 +17,8 @@ import {
   triggerLearning,
   getPreferenceSummary,
   updatePreferenceSummary,
+  completeOnboarding,
+  ONBOARDING_CATEGORIES,
   type LearningConversation,
   type PreferenceModel,
   type LearningSettings,
@@ -24,10 +29,10 @@ import { useI18n } from '@/contexts/I18nContext';
 
 function WeightBar({ label, value }: { label: string; value: number }) {
   const pct = Math.round(value * 100);
-  const color = value >= 0.7 ? 'bg-green-500' : value >= 0.4 ? 'bg-primary' : 'bg-muted-foreground';
+  const color = value >= 0.7 ? 'bg-success' : value >= 0.4 ? 'bg-primary' : 'bg-muted-foreground';
   return (
     <div className="flex items-center gap-3">
-      <span className="text-sm w-32 truncate capitalize">{label}</span>
+      <span className="w-24 truncate text-sm capitalize sm:w-32">{label}</span>
       <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
         <div
           className={`h-full rounded-full transition-all duration-500 ${color}`}
@@ -38,6 +43,91 @@ function WeightBar({ label, value }: { label: string; value: number }) {
         />
       </div>
       <span className="text-xs text-muted-foreground w-8 text-right">{pct}%</span>
+    </div>
+  );
+}
+
+// ── Onboarding ────────────────────────────────────────────────────────────────
+
+function OnboardingCard({
+  onComplete,
+}: {
+  onComplete: (conv: LearningConversation | null) => void;
+}) {
+  const { t } = useI18n();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [submitting, setSubmitting] = useState(false);
+
+  const toggle = (cat: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(cat) ? next.delete(cat) : next.add(cat);
+      return next;
+    });
+
+  const handleSubmit = async () => {
+    if (selected.size === 0) return;
+    setSubmitting(true);
+    try {
+      const result = await completeOnboarding([...selected]);
+      toast.success(t('preferences.saved'));
+      onComplete(result.initial_conversation);
+    } catch {
+      toast.error(t('preferences.save-failed'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border bg-card p-6 shadow-sm space-y-5">
+      <div className="flex items-start gap-3">
+        <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+          <Sparkles className="h-5 w-5 text-primary" aria-hidden="true" />
+        </div>
+        <div>
+          <h2 className="text-base font-semibold">{t('preferences.onboarding-title')}</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {t('preferences.onboarding-description')}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {ONBOARDING_CATEGORIES.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            aria-pressed={selected.has(cat)}
+            onClick={() => toggle(cat)}
+            className={`min-h-[44px] rounded-full px-4 border transition-colors cursor-pointer ${
+              selected.has(cat)
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background hover:bg-muted border-border'
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      <Button
+        onClick={handleSubmit}
+        disabled={submitting || selected.size === 0}
+        className="min-h-[44px] w-full sm:w-auto"
+      >
+        {submitting ? (
+          <RefreshCw
+            className="h-4 w-4 mr-2 animate-[spin_1.5s_linear_infinite]"
+            aria-hidden="true"
+          />
+        ) : (
+          <Sparkles className="h-4 w-4 mr-2" aria-hidden="true" />
+        )}
+        {submitting
+          ? t('preferences.saving')
+          : t('preferences.get-started', { count: selected.size })}
+      </Button>
     </div>
   );
 }
@@ -138,8 +228,11 @@ export default function PreferencesPage() {
   const [summaryUpdatedAt, setSummaryUpdatedAt] = useState<string | null>(null);
   const [savingSummary, setSavingSummary] = useState(false);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [convData, prefsData, settingsData, summaryData] = await Promise.all([
         getPendingConversations(),
@@ -153,11 +246,11 @@ export default function PreferencesPage() {
       setSummary(summaryData.preference_summary ?? '');
       setSummaryUpdatedAt(summaryData.summary_updated_at);
     } catch {
-      toast.error(t('preferences.save-failed'));
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -167,13 +260,21 @@ export default function PreferencesPage() {
     setConversations((prev) => prev.filter((c) => c.id !== id));
   };
 
+  const handleOnboardingComplete = (newConv: LearningConversation | null) => {
+    load().then(() => {
+      if (newConv) {
+        setConversations((prev) => [newConv, ...prev.filter((c) => c.id !== newConv.id)]);
+      }
+    });
+  };
+
   const handleToggleLearning = async () => {
     if (!settings) return;
     const newVal = !settings.learning_enabled;
     try {
       await updateLearningSettings({ learning_enabled: newVal });
       setSettings((s) => (s ? { ...s, learning_enabled: newVal } : s));
-      toast.success(newVal ? t('preferences.settings-updated') : t('preferences.settings-updated'));
+      toast.success(t('preferences.settings-updated'));
     } catch {
       toast.error(t('preferences.settings-failed'));
     }
@@ -201,22 +302,23 @@ export default function PreferencesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between animate-in fade-in slide-in-from-top-4 duration-500">
-        <div>
-          <h1 className="text-2xl font-bold">{t('preferences.title')}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t('preferences.description')}</p>
-        </div>
-        <div className="flex gap-2">
-          <RefreshButton
-            isLoading={triggering}
-            onClick={handleTrigger}
-            disabled={settings?.learning_enabled === false}
-            size="sm"
-          >
-            {t('preferences.analyse-now')}
-          </RefreshButton>
-        </div>
-      </div>
+      <SettingsHeader
+        title={t('preferences.title')}
+        description={t('preferences.description')}
+        action={
+          hasWeights && (
+            <RefreshButton
+              isLoading={triggering}
+              onClick={handleTrigger}
+              disabled={settings?.learning_enabled === false}
+              size="sm"
+              className="min-h-[44px]"
+            >
+              {t('preferences.analyse-now')}
+            </RefreshButton>
+          )
+        }
+      />
 
       {loading ? (
         <div className="space-y-4">
@@ -228,8 +330,12 @@ export default function PreferencesPage() {
             />
           ))}
         </div>
+      ) : loadFailed ? (
+        <ErrorMessage message={t('preferences.load-failed')} onRetry={load} />
       ) : (
         <div className="space-y-6">
+          {!hasWeights && <OnboardingCard onComplete={handleOnboardingComplete} />}
+
           {/* Settings card */}
           {settings && (
             <div className="rounded-xl border bg-card p-5 shadow-sm animate-in fade-in slide-in-from-left-4 duration-500 delay-300 hover:shadow-md transition-all">
@@ -244,21 +350,11 @@ export default function PreferencesPage() {
                     })}
                   </p>
                 </div>
-                <button
-                  onClick={handleToggleLearning}
-                  className="cursor-pointer transition-all duration-300 hover:scale-[1.05] animate-in zoom-in-50 duration-500 delay-500"
-                  aria-label={
-                    settings.learning_enabled
-                      ? t('preferences.proactive-learning')
-                      : t('preferences.proactive-learning')
-                  }
-                >
-                  {settings.learning_enabled ? (
-                    <ToggleRight className="h-8 w-8 text-primary animate-pulse" />
-                  ) : (
-                    <ToggleLeft className="h-8 w-8 text-muted-foreground" />
-                  )}
-                </button>
+                <Switch
+                  checked={settings.learning_enabled}
+                  onCheckedChange={handleToggleLearning}
+                  aria-label={t('preferences.proactive-learning')}
+                />
               </div>
             </div>
           )}
@@ -310,6 +406,7 @@ export default function PreferencesPage() {
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder={t('preferences.preference-summary-placeholder')}
                 rows={4}
+                aria-labelledby="summary-heading"
                 className="w-full rounded-lg border bg-background px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring transition-all duration-300 hover:shadow-sm focus:shadow-md animate-in slide-in-from-bottom-2 duration-500 delay-700"
               />
               <Button
@@ -326,57 +423,47 @@ export default function PreferencesPage() {
                   }
                 }}
                 disabled={savingSummary}
-                className="cursor-pointer transition-all duration-300 hover:scale-[1.02] hover:shadow-md animate-in slide-in-from-left-2 duration-500 delay-800"
+                className="min-h-[44px] cursor-pointer"
               >
                 <Save className="h-3.5 w-3.5 mr-1.5 transition-transform duration-300 hover:rotate-12" />
-                {savingSummary ? '儲存中...' : '儲存'}
+                {savingSummary ? t('preferences.saving') : t('buttons.save')}
               </Button>
             </div>
           </section>
 
           {/* Category weights */}
-          <section
-            aria-labelledby="weights-heading"
-            className="animate-in fade-in slide-in-from-left-4 duration-500 delay-600"
-          >
-            <button
-              className="flex items-center gap-2 text-base font-semibold mb-3 cursor-pointer hover:text-primary transition-all duration-300 hover:scale-[1.02]"
-              onClick={() => setShowWeights((v) => !v)}
-              aria-expanded={showWeights}
-              id="weights-heading"
+          {hasWeights && (
+            <section
+              aria-labelledby="weights-heading"
+              className="animate-in fade-in slide-in-from-left-4 duration-500 delay-600"
             >
-              {t('preferences.interest-weights')}
-              <div className="transition-transform duration-200">
-                {showWeights ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </div>
-            </button>
+              <button
+                className="flex items-center gap-2 text-base font-semibold mb-3 cursor-pointer hover:text-primary transition-all duration-300 hover:scale-[1.02]"
+                onClick={() => setShowWeights((v) => !v)}
+                aria-expanded={showWeights}
+                id="weights-heading"
+              >
+                {t('preferences.interest-weights')}
+                <div className="transition-transform duration-200">
+                  {showWeights ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </div>
+              </button>
 
-            {showWeights && (
-              <div className="rounded-xl border bg-card p-5 shadow-sm space-y-3 hover:shadow-md transition-all animate-in slide-in-from-bottom-4 duration-500">
-                {hasWeights ? (
-                  Object.entries(weights)
+              {showWeights && (
+                <div className="rounded-xl border bg-card p-5 shadow-sm space-y-3 hover:shadow-md transition-all animate-in slide-in-from-bottom-4 duration-500">
+                  {Object.entries(weights)
                     .sort(([, a], [, b]) => b - a)
-                    .map(([cat, w], index) => (
-                      <div
-                        key={cat}
-                        className="animate-in slide-in-from-left-2 duration-300"
-                        style={{ animationDelay: `${index * 100}ms` }}
-                      >
-                        <WeightBar label={cat} value={w} />
-                      </div>
-                    ))
-                ) : (
-                  <p className="text-sm text-muted-foreground animate-in fade-in duration-500">
-                    {t('preferences.no-weights')}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
+                    .map(([cat, w]) => (
+                      <WeightBar key={cat} label={cat} value={w} />
+                    ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
     </div>

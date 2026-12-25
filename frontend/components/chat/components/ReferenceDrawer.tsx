@@ -62,16 +62,15 @@ export function ReferenceDrawer({
   };
 
   const getTinkeringColor = (index: number) => {
-    if (index >= 4) return 'bg-red-500/10 text-red-500 border-red-500/20';
-    if (index >= 3)
-      return 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-500 border-yellow-500/20';
-    return 'bg-green-500/10 text-green-500 border-green-500/20';
+    if (index >= 4) return 'bg-destructive/10 text-destructive border-destructive/20';
+    if (index >= 3) return 'bg-warning/10 text-warning border-warning/20';
+    return 'bg-success/10 text-success border-success/20';
   };
 
   const getRelevanceColor = (score?: number) => {
     if (!score) return 'bg-primary/10 text-primary';
-    if (score >= 80) return 'bg-emerald-500/10 text-emerald-500';
-    if (score >= 50) return 'bg-blue-500/10 text-blue-500';
+    if (score >= 80) return 'bg-success/10 text-success';
+    if (score >= 50) return 'bg-info/10 text-info';
     return 'bg-muted text-muted-foreground';
   };
 
@@ -221,7 +220,7 @@ export function ReferenceDrawer({
                         aria-label={t('chat.copy-to-clipboard')}
                       >
                         {copiedStates['summary'] ? (
-                          <Check className="h-3 w-3 text-emerald-500 mr-1" />
+                          <Check className="h-3 w-3 text-success mr-1" />
                         ) : (
                           <Copy className="h-3 w-3 mr-1" />
                         )}
@@ -246,7 +245,7 @@ export function ReferenceDrawer({
                         className="h-6 px-1.5 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
                       >
                         {copiedStates['takeaway'] ? (
-                          <Check className="h-3 w-3 text-emerald-500 mr-1" />
+                          <Check className="h-3 w-3 text-success mr-1" />
                         ) : (
                           <Copy className="h-3 w-3 mr-1" />
                         )}
@@ -280,7 +279,7 @@ export function ReferenceDrawer({
                               className="h-6 px-2 text-[10px] text-muted-foreground hover:text-foreground cursor-pointer"
                             >
                               {copiedStates[`insight-${idx}`] ? (
-                                <Check className="h-3 w-3 text-emerald-500 mr-1" />
+                                <Check className="h-3 w-3 text-success mr-1" />
                               ) : (
                                 <Copy className="h-3 w-3 mr-1" />
                               )}
