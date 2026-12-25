@@ -371,6 +371,7 @@ async def test_search_answers_the_original_question_not_the_translated_query():
 async def test_own_stack_question_is_answered_with_facts_and_no_model():
     from datetime import date
 
+    from app.qa_agent.action_registry import run_search
     from app.services.stack_service import StackAlert, StackArticle, StackItem
 
     alert = StackAlert(kind="eol", label="8", date=date(2026, 8, 31), url="https://e")

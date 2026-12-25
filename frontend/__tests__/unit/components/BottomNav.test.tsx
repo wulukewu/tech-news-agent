@@ -21,7 +21,7 @@ describe('BottomNav', () => {
   });
 
   it.each([
-    ['/app/chat', false],
+    ['/app/chat', true],
     ['/app/chat/123', false],
     ['/app/chat/conversations', true],
   ])('on %s is shown: %s', (path, shown) => {

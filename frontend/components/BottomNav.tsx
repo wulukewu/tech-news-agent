@@ -13,9 +13,9 @@ const ITEMS = [
   { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
 ] as const;
 
-/** The composer needs the bottom of the screen while a chat is open. */
+/** An open conversation needs the bottom of the screen for typing. */
 export function hasBottomNav(pathname: string): boolean {
-  return !pathname.startsWith('/app/chat') || pathname.startsWith('/app/chat/conversations');
+  return !/^\/app\/chat\/(?!conversations)/.test(pathname);
 }
 
 /** The pages used most, one thumb away on phones and tablets */
