@@ -1457,9 +1457,6 @@
     "load-failed": "Failed to load the graph.",
     "retry": "Retry"
   },
-  "depth": {
-    "label": "Technical depth {value} out of 5"
-  },
   "toast": {
     "region": "Notifications",
     "close": "Dismiss notification"

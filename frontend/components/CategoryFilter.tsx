@@ -47,7 +47,7 @@ export function CategoryFilter({
         'min-h-[44px] flex-shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         pressed
           ? 'border-primary bg-primary text-primary-foreground'
-          : 'border-input bg-background hover:bg-accent'
+          : 'border-border bg-card/70 text-muted-foreground hover:border-signal/60 hover:text-foreground'
       )}
     >
       {label}

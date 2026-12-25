@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { format, formatDistanceToNow, isAfter, subDays } from 'date-fns';
 import { enUS, zhTW } from 'date-fns/locale';
-import { useTheme } from 'next-themes';
 import {
   Archive,
   ArchiveRestore,
@@ -17,7 +16,8 @@ import { Button } from '@/components/ui/button';
 import { TechDepth } from '@/components/TechDepth';
 import { RatingSelector } from './RatingSelector';
 import { useI18n } from '@/contexts/I18nContext';
-import { cn, getCategoryBadgeStyles } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { categoryTone } from '@/lib/utils/category-tone';
 import type { ReadingListItem as ReadingListEntry, ReadingListStatus } from '@/types/readingList';
 
 interface ReadingListItemProps {
@@ -43,7 +43,6 @@ export function ReadingListItem({
   onRemove,
 }: ReadingListItemProps) {
   const { t, locale } = useI18n();
-  const { theme } = useTheme();
   const [busy, setBusy] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -86,7 +85,7 @@ export function ReadingListItem({
     <article className="rounded-lg border border-border bg-card p-4 md:p-5">
       <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <span
-          style={getCategoryBadgeStyles(item.category, (theme as 'light' | 'dark') || 'light')}
+          style={categoryTone(item.category)}
           className="inline-flex max-w-full rounded-full px-2.5 py-0.5 font-medium"
         >
           <span className="truncate">{item.category}</span>
@@ -112,8 +111,8 @@ export function ReadingListItem({
       </h2>
 
       {item.actionableTakeaway && (
-        <div className="mb-2 flex gap-2 border-l-2 border-amber-500 pl-3 text-sm">
-          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <div className="mb-2 flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
+          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <p>
             <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
             {item.actionableTakeaway}

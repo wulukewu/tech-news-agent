@@ -1457,9 +1457,6 @@
     "load-failed": "載入圖譜失敗。",
     "retry": "重試"
   },
-  "depth": {
-    "label": "技術深度 {value}，滿分 5"
-  },
   "toast": {
     "region": "通知",
     "close": "關閉通知"

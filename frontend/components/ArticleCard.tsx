@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS, zhTW } from 'date-fns/locale';
-import { useTheme } from 'next-themes';
 import {
   BookmarkCheck,
   BookmarkPlus,
@@ -22,7 +21,9 @@ import { TechDepth } from '@/components/TechDepth';
 import { useSwipeActions } from '@/components/article-card/useSwipeActions';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAddToReadingList, useUpdateReadingListStatus } from '@/lib/hooks/useReadingList';
-import { cn, getCategoryBadgeStyles } from '@/lib/utils';
+import { SignalWave } from '@/components/SignalWave';
+import { cn } from '@/lib/utils';
+import { categoryTone } from '@/lib/utils/category-tone';
 import type { Article } from '@/types/article';
 
 interface ArticleCardProps {
@@ -35,8 +36,8 @@ interface ArticleCardProps {
   onAnalyze?: (articleId: string) => void;
   /** Callback when article is added to reading list */
   onAddToReadingList?: (articleId: string) => void;
-  /** Layout variant - mobile (grid card), desktop (list row), or compact (dense) */
-  layout?: 'mobile' | 'desktop' | 'compact';
+  /** mobile (grid card), desktop (list row), compact (dense), or lead (top story) */
+  layout?: 'mobile' | 'desktop' | 'compact' | 'lead';
   /** Hide all action buttons (useful on landing page) */
   hideActions?: boolean;
   /** Why this article is shown, e.g. a recommendation reason */
@@ -59,7 +60,6 @@ export function ArticleCard({
   onDismiss,
 }: ArticleCardProps) {
   const { t, locale } = useI18n();
-  const { theme } = useTheme();
   const addToReadingList = useAddToReadingList();
   const updateStatus = useUpdateReadingListStatus();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -132,22 +132,19 @@ export function ArticleCard({
 
   const isCompact = layout === 'compact';
   const isList = layout === 'desktop';
+  const isLead = layout === 'lead';
   const summary = article.aiSummary;
   const canExpand = !!summary && summary.length > SUMMARY_TOGGLE_LENGTH;
 
   const meta = (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-      <Badge
-        variant="secondary"
-        style={getCategoryBadgeStyles(article.category, (theme as 'light' | 'dark') || 'light')}
-        className="max-w-full"
-      >
+      <Badge variant="secondary" style={categoryTone(article.category)} className="max-w-full">
         <span className="truncate">{article.category}</span>
       </Badge>
       {article.feedName && <span className="max-w-[14rem] truncate">{article.feedName}</span>}
       <time dateTime={article.publishedAt || undefined}>{dateText}</time>
       {isRead && (
-        <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400">
+        <span className="inline-flex items-center gap-1 text-success">
           <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
           {t('buttons.read')}
         </span>
@@ -164,8 +161,14 @@ export function ArticleCard({
     >
       <h3
         className={cn(
-          'font-semibold leading-snug break-words',
-          isCompact ? 'text-sm line-clamp-2' : isList ? 'text-lg line-clamp-3' : 'line-clamp-2'
+          'break-words font-bold leading-snug',
+          isLead
+            ? 'text-2xl font-extrabold leading-tight sm:text-3xl'
+            : isCompact
+              ? 'line-clamp-2 text-sm'
+              : isList
+                ? 'line-clamp-3 text-lg'
+                : 'line-clamp-3 text-base sm:text-lg'
         )}
       >
         {article.title}
@@ -191,7 +194,7 @@ export function ArticleCard({
           {addToReadingList.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : isAdded ? (
-            <BookmarkCheck className="h-4 w-4 text-green-600" />
+            <BookmarkCheck className="h-4 w-4 text-success" />
           ) : (
             <BookmarkPlus className="h-4 w-4" />
           )}
@@ -209,7 +212,7 @@ export function ArticleCard({
         {updateStatus.isPending ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
-          <CheckCircle className={cn('h-4 w-4', isRead && 'text-green-600')} />
+          <CheckCircle className={cn('h-4 w-4', isRead && 'text-success')} />
         )}
         {!isCompact && <span>{isRead ? t('buttons.read') : t('buttons.mark-as-read')}</span>}
       </Button>
@@ -244,8 +247,10 @@ export function ArticleCard({
       {offset !== 0 && (
         <div
           className={cn(
-            'absolute inset-0 flex items-center rounded-lg px-5 text-sm font-semibold text-white',
-            offset > 0 ? 'justify-start bg-emerald-600' : 'justify-end bg-sky-600'
+            'absolute inset-0 flex items-center rounded-xl px-5 text-sm font-semibold',
+            offset > 0
+              ? 'justify-start bg-primary text-primary-foreground'
+              : 'justify-end bg-signal text-signal-foreground'
           )}
           aria-hidden="true"
         >
@@ -262,13 +267,15 @@ export function ArticleCard({
       >
         <Card
           className={cn(
-            'relative flex h-full overflow-hidden transition-shadow hover:shadow-md',
+            'surface-interactive relative flex h-full overflow-hidden',
             isCompact ? 'flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3' : 'flex-col',
             isList && 'sm:flex-row',
-            isRead && 'bg-muted/40'
+            isLead && 'rounded-3xl',
+            isRead && 'opacity-75'
           )}
         >
-          {article.imageUrl && !isCompact && (
+          {isLead && <SignalWave className="h-28 w-full shrink-0 sm:h-40 lg:h-48" />}
+          {article.imageUrl && !isCompact && !isLead && (
             <div
               className={cn(
                 'relative aspect-video w-full shrink-0 overflow-hidden',
@@ -291,7 +298,13 @@ export function ArticleCard({
             </div>
           )}
 
-          <div className={cn('flex min-w-0 flex-1 flex-col gap-2', !isCompact && 'p-3 sm:p-4')}>
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 flex-col gap-2',
+              !isCompact && 'p-4 sm:p-5',
+              isLead && 'gap-3 pt-0 sm:p-7 sm:pt-0'
+            )}
+          >
             <div className="flex items-start justify-between gap-2">
               {meta}
               {onDismiss && (
@@ -310,8 +323,8 @@ export function ArticleCard({
             {note && <p className="text-sm text-primary">{note}</p>}
 
             {!isCompact && article.actionableTakeaway && (
-              <div className="flex gap-2 border-l-2 border-amber-500 pl-3 text-sm">
-                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+              <div className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
+                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                 <p>
                   <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
                   {article.actionableTakeaway}
@@ -321,7 +334,12 @@ export function ArticleCard({
 
             {!isCompact && summary && (
               <div className="text-sm text-muted-foreground">
-                <p className={cn('leading-relaxed break-words', !isExpanded && 'line-clamp-2')}>
+                <p
+                  className={cn(
+                    'leading-relaxed break-words',
+                    !isExpanded && (isLead ? 'line-clamp-3' : 'line-clamp-2')
+                  )}
+                >
                   {summary}
                 </p>
                 {canExpand && (

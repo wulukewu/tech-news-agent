@@ -24,10 +24,10 @@ export function TechDepth({ index }: { index: number }) {
             key={step}
             data-filled={step <= level}
             className={cn(
-              'w-1 rounded-sm',
-              step <= level ? 'bg-primary' : 'bg-muted-foreground/25'
+              'w-1 rounded-full',
+              step <= level ? 'bg-gradient-to-t from-signal to-primary' : 'bg-foreground/15'
             )}
-            style={{ height: `${4 + step * 2}px` }}
+            style={{ height: `${4 + step * 2.4}px` }}
           />
         ))}
       </span>

@@ -101,6 +101,7 @@ function ArticlesContent() {
         <ArticleGrid
           articles={articles}
           viewMode={filters.view}
+          featureFirst={!isFiltered}
           showAnalysisButton
           onAnalyze={handleAnalyze}
         />
