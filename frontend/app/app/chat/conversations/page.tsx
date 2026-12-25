@@ -2,23 +2,21 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { FilterTabs, Page, PageHeader, ROW_LIST } from '@/components/layout';
 import { ConversationCard } from '@/components/chat/ConversationCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { getConversations, type ConversationSummary } from '@/lib/api/conversations';
 import { useI18n } from '@/contexts/I18nContext';
-import {
-  MessageSquare,
-  Plus,
-  Search,
-  Loader2,
-  AlertCircle,
-  Inbox,
-  Globe,
-  Hash,
-  ArrowLeft,
-} from 'lucide-react';
+import { Plus, Search, Loader2, AlertCircle, Inbox } from 'lucide-react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -75,22 +73,11 @@ function EmptyState({
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 
-function ConversationCardSkeleton() {
+function ConversationRowSkeleton() {
   return (
-    <div className="rounded-lg border bg-card p-4 space-y-3 animate-[pulse_3s_ease-in-out_infinite]">
-      <div className="flex items-start justify-between gap-2">
-        <div className="h-4 bg-muted rounded w-3/4" />
-        <div className="h-5 bg-muted rounded w-14" />
-      </div>
-      <div className="h-3 bg-muted rounded w-full" />
-      <div className="h-3 bg-muted rounded w-2/3" />
-      <div className="flex items-center justify-between">
-        <div className="h-3 bg-muted rounded w-24" />
-        <div className="flex gap-1">
-          <div className="h-7 w-7 bg-muted rounded" />
-          <div className="h-7 w-7 bg-muted rounded" />
-        </div>
-      </div>
+    <div className="space-y-2 px-5 py-4">
+      <Skeleton className="h-4 w-2/3 max-w-sm" />
+      <Skeleton className="h-3 w-40" />
     </div>
   );
 }
@@ -124,7 +111,7 @@ function ConversationsPageContent() {
   ];
 
   const PLATFORM_FILTERS: { id: PlatformFilter; label: string }[] = [
-    { id: 'all', label: t('chat.filter-all') },
+    { id: 'all', label: t('chat.all-platforms') },
     { id: 'web', label: t('chat.platform-web') },
     { id: 'discord', label: 'Discord' },
   ];
@@ -260,112 +247,64 @@ function ConversationsPageContent() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl py-2 md:px-4 md:py-8">
-      {/* Page header */}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => router.push('/app/chat')}
-            className="h-11 w-11 cursor-pointer p-0"
-            aria-label={t('chat.back-to-new')}
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+    <Page>
+      <PageHeader
+        back={{ href: '/app/chat', label: t('chat.back-to-new') }}
+        title={t('chat.conversations-title')}
+        actions={
+          <Button onClick={handleNewConversation} className="h-11">
+            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+            {t('chat.new-conversation')}
           </Button>
-          <div
-            className="hidden h-9 w-9 rounded-full bg-primary/10 items-center justify-center sm:flex"
+        }
+      />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
-          >
-            <MessageSquare className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold leading-tight">{t('chat.conversations-title')}</h1>
-          </div>
+          />
+          <Input
+            id="conversation-search"
+            type="search"
+            aria-label={t('chat.search-conversations')}
+            placeholder={t('chat.search-placeholder')}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-11 pl-9"
+          />
         </div>
-
-        <Button onClick={handleNewConversation} className="h-11 cursor-pointer">
-          <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
-          {t('chat.new-conversation')}
-        </Button>
-      </header>
-
-      {/* Search bar */}
-      <div className="relative mb-4">
-        <Search
-          className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
-          aria-hidden="true"
-        />
-        <label htmlFor="conversation-search" className="sr-only">
-          {t('chat.search-conversations')}
-        </label>
-        <Input
-          id="conversation-search"
-          type="search"
-          placeholder={t('chat.search-placeholder')}
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="pl-9"
-        />
+        <Select
+          value={platformFilter}
+          onValueChange={(next) => setPlatformFilter(next as PlatformFilter)}
+        >
+          <SelectTrigger className="h-11 sm:w-48" aria-label={t('chat.platform-filter-aria')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PLATFORM_FILTERS.map((platform) => (
+              <SelectItem key={platform.id} value={platform.id}>
+                {platform.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Filter tabs */}
-      <div
-        role="tablist"
-        aria-label={t('chat.filter-tabs-aria')}
-        className="flex gap-1 mb-3 border-b"
-      >
-        {FILTER_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => handleTabChange(tab.id)}
-            className={cn(
-              'min-h-11 px-4 py-2 text-sm font-medium transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-              'border-b-2 -mb-px',
-              activeTab === tab.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/40'
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Platform filter */}
-      <div
-        role="group"
-        aria-label={t('chat.platform-filter-aria')}
-        className="mb-6 flex flex-wrap items-center gap-2"
-      >
-        <span className="text-xs text-muted-foreground mr-1">{t('chat.platform-label')}</span>
-        {PLATFORM_FILTERS.map((pf) => (
-          <button
-            key={pf.id}
-            onClick={() => setPlatformFilter(pf.id)}
-            aria-pressed={platformFilter === pf.id}
-            className={cn(
-              'inline-flex min-h-11 items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
-              platformFilter === pf.id
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-            )}
-          >
-            {pf.id === 'web' && <Globe className="h-3 w-3" aria-hidden="true" />}
-            {pf.id === 'discord' && <Hash className="h-3 w-3" aria-hidden="true" />}
-            {pf.label}
-          </button>
-        ))}
-      </div>
+      <FilterTabs
+        label={t('chat.filter-tabs-aria')}
+        value={activeTab}
+        options={FILTER_TABS.map((tab) => ({ value: tab.id, label: tab.label }))}
+        onChange={handleTabChange}
+        className="border-b"
+      />
 
       {/* Error banner */}
       {error && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 mb-4 text-sm text-destructive"
+          className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
         >
           <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -384,13 +323,9 @@ function ConversationsPageContent() {
 
       {/* Content area */}
       {loading ? (
-        <div
-          role="status"
-          aria-label={t('chat.loading-conversations-aria')}
-          className="grid gap-3 sm:grid-cols-2"
-        >
+        <div role="status" aria-label={t('chat.loading-conversations-aria')} className={ROW_LIST}>
           {Array.from({ length: 6 }).map((_, i) => (
-            <ConversationCardSkeleton key={i} />
+            <ConversationRowSkeleton key={i} />
           ))}
           <span className="sr-only">{t('chat.loading-conversations-aria')}</span>
         </div>
@@ -402,11 +337,7 @@ function ConversationsPageContent() {
         />
       ) : (
         <>
-          <div
-            role="list"
-            aria-label={t('chat.conversation-list-aria')}
-            className="grid gap-3 sm:grid-cols-2"
-          >
+          <div role="list" aria-label={t('chat.conversation-list-aria')} className={ROW_LIST}>
             {conversations.map((conv) => (
               <div key={conv.id} role="listitem">
                 <ConversationCard
@@ -437,7 +368,7 @@ function ConversationsPageContent() {
           )}
         </>
       )}
-    </div>
+    </Page>
   );
 }
 

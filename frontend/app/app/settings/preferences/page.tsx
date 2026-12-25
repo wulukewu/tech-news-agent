@@ -339,16 +339,20 @@ export default function PreferencesPage() {
           {/* Settings card */}
           {settings && (
             <div className="rounded-xl border bg-card p-5 shadow-sm animate-in fade-in slide-in-from-left-4 duration-500 delay-300 hover:shadow-md transition-all">
-              <h2 className="text-base font-semibold mb-4">{t('preferences.settings-title')}</h2>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-6">
                 <div className="animate-in slide-in-from-left-2 duration-500 delay-400">
-                  <p className="text-sm font-medium">{t('preferences.proactive-learning')}</p>
+                  <h2 className="text-base font-semibold">{t('preferences.proactive-learning')}</h2>
                   <p className="text-xs text-muted-foreground">
                     {t('preferences.conversations-this-week', {
                       current: settings.conversations_this_week,
                       max: settings.max_weekly_conversations,
                     })}
                   </p>
+                  {conversations.length === 0 && settings.learning_enabled && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {t('preferences.no-pending')}
+                    </p>
+                  )}
                 </div>
                 <Switch
                   checked={settings.learning_enabled}
@@ -379,12 +383,6 @@ export default function PreferencesPage() {
                 ))}
               </div>
             </section>
-          )}
-
-          {conversations.length === 0 && settings?.learning_enabled && (
-            <div className="rounded-xl border bg-card p-5 text-center text-sm text-muted-foreground animate-in fade-in slide-in-from-bottom-4 duration-500 delay-600">
-              {t('preferences.no-pending')}
-            </div>
           )}
 
           {/* Preference summary */}

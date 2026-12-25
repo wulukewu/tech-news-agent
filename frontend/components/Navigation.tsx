@@ -129,7 +129,7 @@ export function Navigation() {
   );
 
   return (
-    <nav className="w-full px-2 sm:px-4" aria-label={t('nav.main-menu')}>
+    <nav className="w-full" aria-label={t('nav.main-menu')}>
       <div className="flex h-16 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 xl:gap-6">
           <Link
@@ -155,7 +155,7 @@ export function Navigation() {
                     {t(item.labelKey)}
                     <ChevronDown className="h-4 w-4" aria-hidden="true" />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-44">
+                  <DropdownMenuContent align="start" className="w-48">
                     {item.children.map(({ href, labelKey, icon: Icon }) => (
                       <DropdownMenuItem key={href} asChild className="min-h-[44px] cursor-pointer">
                         <Link href={href} aria-current={isActive(href) ? 'page' : undefined}>
@@ -184,8 +184,8 @@ export function Navigation() {
         </div>
 
         <div className="flex flex-shrink-0 items-center gap-1">
-          <LanguageToggle className="h-11 w-11" />
-          <ThemeCycleToggle className="h-11 w-11" />
+          <LanguageToggle className="hidden h-11 w-11 lg:inline-flex" />
+          <ThemeCycleToggle className="hidden h-11 w-11 lg:inline-flex" />
 
           {user && (
             <Link
@@ -232,10 +232,12 @@ export function Navigation() {
                 aria-describedby={undefined}
                 className="fixed bottom-0 left-0 top-0 z-[101] flex w-[280px] flex-col border-r bg-background shadow-xl animate-in slide-in-from-left duration-200 lg:hidden"
               >
-                <div className="flex flex-shrink-0 items-center justify-between border-b p-2 pl-4">
-                  <Dialog.Title className="text-sm font-semibold">
+                <div className="flex flex-shrink-0 items-center border-b p-2 pl-4">
+                  <Dialog.Title className="mr-auto text-sm font-semibold">
                     {t('nav.main-menu')}
                   </Dialog.Title>
+                  <LanguageToggle className="h-11 w-11" />
+                  <ThemeCycleToggle className="h-11 w-11" />
                   <Dialog.Close asChild>
                     <Button
                       variant="ghost"

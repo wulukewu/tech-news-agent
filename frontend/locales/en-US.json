@@ -31,7 +31,8 @@
     "learning": "Learning",
     "open-menu": "Open menu",
     "close-menu": "Close menu",
-    "reminders-pending": "Smart reminders, {count} unread"
+    "reminders-pending": "Smart reminders, {count} unread",
+    "bottom-menu": "Main pages"
   },
   "pages": {
     "landing": {
@@ -569,7 +570,9 @@
     "load-failed": "Could not load feeds.",
     "import-result": "Import finished: {added} added, {failed} failed.",
     "subscribe-category": "Subscribe to category",
-    "unsubscribe-category": "Unsubscribe category"
+    "unsubscribe-category": "Unsubscribe category",
+    "categories-label": "Categories",
+    "failed-hint": "See which feeds"
   },
   "system": {
     "system-health": "System Health",
@@ -741,7 +744,8 @@
     "mark-as-unread-label": "Mark as Unread",
     "unarchive-label": "Unarchive",
     "archive-label": "Archive",
-    "your-rating": "Your rating"
+    "your-rating": "Your rating",
+    "more-actions": "More actions for \"{title}\""
   },
   "rating-selector": {
     "rated": "Rated {rating} out of 5 stars",
@@ -791,7 +795,8 @@
     "no-new-title": "No articles from your feeds yet",
     "no-new-desc": "You follow {count} feeds, but nothing has been fetched yet.",
     "no-new-desc-fetched": "You follow {count} feeds. The last fetch was {time}.",
-    "check-feeds": "Check feed status"
+    "check-feeds": "Check feed status",
+    "filters": "Filter and sort"
   },
   "statistics": {
     "last-execution-time": "Last execution time",
@@ -956,11 +961,13 @@
     "delete-title": "Delete \"{title}\"?",
     "delete-desc": "Every message in this conversation is deleted permanently. This cannot be undone.",
     "deleted": "Conversation deleted",
-    "delete-failed": "Could not delete the conversation. Try again."
+    "delete-failed": "Could not delete the conversation. Try again.",
+    "more-actions": "More actions for \"{title}\"",
+    "all-platforms": "All platforms"
   },
   "preferences": {
     "title": "Learning Preferences",
-    "description": "Proactive AI that learns your reading interests",
+    "description": "Tell the system what you want to read. Recommendations and reminders follow it.",
     "analyse-now": "Analyse Now",
     "onboarding-title": "What topics interest you?",
     "onboarding-description": "Select at least one to personalize your feed. You can change this anytime.",
@@ -1035,7 +1042,13 @@
       "database": "Database",
       "cloud": "Cloud",
       "other": "Other"
-    }
+    },
+    "topics-title": "Topics by mentions",
+    "topics-hint": "Change in mentions from the seven days before. Open a topic to see its articles.",
+    "headline": "{count} articles, mostly about {themes}.",
+    "headline-plain": "{count} articles in total.",
+    "no-change": "No change",
+    "current": "Showing"
   },
   "learning": {
     "title": "Learning Paths",
@@ -1077,7 +1090,16 @@
     "update-failed": "Update failed. Please try again.",
     "load-failed": "Failed to load learning goals.",
     "mark-read": "Mark as read",
-    "marked-read": "Read (select to undo)"
+    "marked-read": "Read (select to undo)",
+    "continue": "Continue learning",
+    "next-article": "Up next",
+    "other-goals": "Other goals",
+    "open-goal": "See the full path",
+    "all-read": "You have read every article for this stage.",
+    "more-actions": "More actions for \"{title}\"",
+    "stages-title": "Stages",
+    "stage-articles": "Articles for {stage}",
+    "step": "Stage {order}"
   },
   "status": {
     "active": "Active",
@@ -1142,7 +1164,11 @@
     "reason-in-progress": "In progress",
     "reason-ready": "Ready to start",
     "load-failed": "Failed to load the graph.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "not-generated": "Built by AI the first time you open it",
+    "nodes-done": "{done} of {total} topics",
+    "in-progress-title": "In progress",
+    "all-domains": "All domains"
   },
   "toast": {
     "region": "Notifications",

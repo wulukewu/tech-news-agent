@@ -4,10 +4,10 @@ import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BookMarked, Trash2 } from 'lucide-react';
+import { FilterTabs, Page, PageHeader, ROW_LIST } from '@/components/layout';
 import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { ReadingListItem } from '@/components/reading-list/ReadingListItem';
-import { StatusFilterTabs } from '@/components/reading-list/StatusFilterTabs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useI18n } from '@/contexts/I18nContext';
@@ -143,11 +143,11 @@ function ReadingListContent() {
 
     return (
       <>
-        <div className="space-y-4">
+        <div className={ROW_LIST}>
           {items.map((item) => (
-            <div key={item.articleId} className="flex items-start gap-1">
+            <div key={item.articleId} className="flex items-start">
               {isSelecting && (
-                <label className="flex h-11 w-11 shrink-0 items-center justify-center">
+                <label className="ml-2 mt-3 flex h-11 w-11 shrink-0 items-center justify-center">
                   <Checkbox
                     className="h-5 w-5 min-h-0 min-w-0"
                     checked={selected.has(item.articleId)}
@@ -191,37 +191,44 @@ function ReadingListContent() {
   };
 
   return (
-    <div className="container mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-6 flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">{t('reading-list-page.title')}</h1>
-          {feed.isSuccess && total > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {t('articles-page.total', { count: total })}
-            </p>
-          )}
-        </div>
-        {items.length > 0 && (
-          <Button
-            variant="outline"
-            className="h-11"
-            onClick={() => setSelected(isSelecting ? null : new Set())}
-          >
-            {isSelecting
-              ? t('reading-list-page.cancel-button')
-              : t('reading-list-page.select-button')}
-          </Button>
-        )}
-      </div>
+    <Page>
+      <PageHeader
+        title={t('reading-list-page.title')}
+        description={
+          feed.isSuccess && total > 0 ? t('articles-page.total', { count: total }) : undefined
+        }
+        actions={
+          items.length > 0 && (
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={() => setSelected(isSelecting ? null : new Set())}
+            >
+              {isSelecting
+                ? t('reading-list-page.cancel-button')
+                : t('reading-list-page.select-button')}
+            </Button>
+          )
+        }
+      />
 
-      <div className="mb-6">
-        <StatusFilterTabs selectedStatus={status} onStatusChange={changeStatus} />
-      </div>
+      <FilterTabs
+        label={t('reading-list-page.filter-aria')}
+        value={status ?? 'all'}
+        options={[
+          { value: 'Unread', label: t('reading-list-page.filter-unread') },
+          { value: 'Read', label: t('reading-list-page.filter-read') },
+          { value: 'Archived', label: t('reading-list-page.filter-archived') },
+          { value: 'all', label: t('reading-list-page.filter-all') },
+        ]}
+        onChange={(next) => changeStatus(next === 'all' ? null : next)}
+        className="border-b"
+      />
 
       {removed.length > 0 && (
         <div
           role="status"
-          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm"
         >
           <span className="min-w-0 break-words">
             {removed.length === 1
@@ -235,13 +242,13 @@ function ReadingListContent() {
       )}
 
       {failed && (
-        <p role="alert" className="mb-4 text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {t('reading-list-page.action-failed')}
         </p>
       )}
 
       {isSelecting && items.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">
           <Button
             variant="ghost"
             className="h-11"
@@ -288,7 +295,7 @@ function ReadingListContent() {
       )}
 
       {renderList()}
-    </div>
+    </Page>
   );
 }
 

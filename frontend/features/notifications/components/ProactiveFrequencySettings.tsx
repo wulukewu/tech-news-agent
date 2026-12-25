@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingRow } from '@/components/layout';
 import {
   Select,
   SelectContent,
@@ -9,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Sparkles } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import {
   getProactiveFrequency,
@@ -43,37 +42,29 @@ export function ProactiveFrequencySettings() {
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <CardTitle>{t('settings.notifications.proactive-title')}</CardTitle>
-            <CardDescription>{t('settings.notifications.proactive-desc')}</CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Select
-          value={data?.frequency ?? 'daily'}
-          onValueChange={(v) => mutation.mutate(v as ProactiveFrequency)}
-          disabled={isLoading || mutation.isPending}
+    <SettingRow
+      title={t('settings.notifications.proactive-title')}
+      description={t('settings.notifications.proactive-desc')}
+    >
+      <Select
+        value={data?.frequency ?? 'daily'}
+        onValueChange={(v) => mutation.mutate(v as ProactiveFrequency)}
+        disabled={isLoading || mutation.isPending}
+      >
+        <SelectTrigger
+          className="h-11 w-full"
+          aria-label={t('settings.notifications.proactive-title')}
         >
-          <SelectTrigger
-            className="h-11 w-48"
-            aria-label={t('settings.notifications.proactive-title')}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(FREQUENCY_KEYS) as ProactiveFrequency[]).map((freq) => (
-              <SelectItem key={freq} value={freq}>
-                {t(FREQUENCY_KEYS[freq])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </CardContent>
-    </Card>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {(Object.keys(FREQUENCY_KEYS) as ProactiveFrequency[]).map((freq) => (
+            <SelectItem key={freq} value={freq}>
+              {t(FREQUENCY_KEYS[freq])}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </SettingRow>
   );
 }

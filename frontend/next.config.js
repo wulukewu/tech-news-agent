@@ -10,13 +10,24 @@ const nextConfig = {
   ...(process.env.DOCKER_BUILD === 'true' && { output: 'standalone' }),
   reactStrictMode: true,
 
+  // `next dev` refuses its own scripts on any host but localhost, which leaves the
+  // page on its loading spinner. APP_URL is the address the dev server is opened at.
+  allowedDevOrigins: [
+    '127.0.0.1',
+    ...(URL.canParse(process.env.APP_URL ?? '') ? [new URL(process.env.APP_URL).hostname] : []),
+  ],
+
   // Enable type checking during build (but ignore in Docker to prevent build failures)
   typescript: {
     ignoreBuildErrors: process.env.DOCKER_BUILD === 'true',
   },
 
+  // `next dev` would otherwise write an AGENTS.md here; the repo has its own.
+  agentRules: false,
+
   // Enable App Router and experimental features
   experimental: {
+    agentUpgrade: false,
     optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
   },
 

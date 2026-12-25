@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import { ArticleCard } from '@/components/ArticleCard';
-import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
+import { ArticleFeedSkeleton } from '@/components/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
 import { useDismissRecommendation, useRecommendations } from '../hooks/useRecommendations';
@@ -13,7 +13,7 @@ export function RecommendationsPanel({ onAnalyze }: { onAnalyze: (articleId: str
   const { data, isLoading, isError, refetch } = useRecommendations();
   const dismiss = useDismissRecommendation();
 
-  if (isLoading) return <ArticleListSkeleton />;
+  if (isLoading) return <ArticleFeedSkeleton />;
 
   const message = (title: string, description: string, action: React.ReactNode) => (
     <section className="flex min-h-[40vh] flex-col items-center justify-center gap-4 text-center">

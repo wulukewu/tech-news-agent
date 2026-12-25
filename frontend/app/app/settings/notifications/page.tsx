@@ -6,7 +6,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { ErrorMessage } from '@/components/ui/error-message';
 import { toast } from '@/lib/toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SettingsHeader } from '@/components/layout';
+import { ROW_LIST, SettingsHeader } from '@/components/layout';
 import { getNotificationSettings, updateNotificationSettings } from '@/lib/api/notifications';
 import { NotificationSettings } from '@/types/notification';
 import { QuietHoursSettings } from '@/features/notifications/components/QuietHoursSettings';
@@ -106,7 +106,6 @@ export default function NotificationSettingsPage() {
               className="flex min-h-[44px] items-center gap-1.5 py-2 text-xs sm:text-sm transition-all duration-300 hover:scale-[1.02] animate-in slide-in-from-left-2 fade-in-0 duration-300 ease-out"
               style={{ animationDelay: `${100 + index * 50}ms`, animationFillMode: 'both' }}
             >
-              <tab.icon className="h-3.5 w-3.5 flex-shrink-0 transition-transform duration-300 hover:scale-[1.05]" />
               <span>{tab.label}</span>
             </TabsTrigger>
           ))}
@@ -116,8 +115,10 @@ export default function NotificationSettingsPage() {
           value="schedule"
           className="space-y-4 animate-in fade-in-0 slide-in-from-right-2 duration-300 ease-out"
         >
-          <PersonalizedNotificationSettings />
-          <ProactiveFrequencySettings />
+          <div className={ROW_LIST}>
+            <PersonalizedNotificationSettings />
+            <ProactiveFrequencySettings />
+          </div>
         </TabsContent>
 
         <TabsContent

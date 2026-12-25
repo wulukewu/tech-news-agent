@@ -48,7 +48,11 @@ export default function AppearancePage() {
       {!mounted ? (
         <Skeleton className="h-52 rounded-lg" />
       ) : (
-        <div className="grid gap-3" role="group" aria-label={t('pages.appearance.theme')}>
+        <div
+          className="grid gap-3 sm:grid-cols-3"
+          role="group"
+          aria-label={t('pages.appearance.theme')}
+        >
           {themes.map(({ id, name, description, icon: Icon }) => {
             const isSelected = theme === id;
             return (
@@ -58,11 +62,12 @@ export default function AppearancePage() {
                 aria-pressed={isSelected}
                 onClick={() => setTheme(id)}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                  'flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors sm:flex-col sm:items-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                   isSelected ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted'
                 )}
               >
-                <Icon className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
+                <ThemePreview id={id} />
+                <Icon className="h-5 w-5 flex-shrink-0 sm:hidden" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{name}</span>
                   <span className={cn('block text-sm', !isSelected && 'text-muted-foreground')}>
@@ -76,5 +81,28 @@ export default function AppearancePage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** A small page drawn in the theme it selects; "system" is half and half */
+function ThemePreview({ id }: { id: string }) {
+  const page = (dark: boolean) => (
+    <span
+      className={cn('flex h-full flex-1 flex-col gap-1.5 p-3', dark && 'dark')}
+      style={{ background: 'hsl(var(--background))' }}
+    >
+      <span className="h-2 w-2/3 rounded-full bg-foreground/80" />
+      <span className="h-1.5 w-full rounded-full bg-muted-foreground/50" />
+      <span className="mt-auto h-3 w-8 rounded-full bg-primary" />
+    </span>
+  );
+  return (
+    <span
+      className="hidden h-24 w-full overflow-hidden rounded-lg border sm:flex"
+      aria-hidden="true"
+    >
+      {id !== 'dark' && <span className="theme-light flex flex-1">{page(false)}</span>}
+      {id !== 'light' && page(true)}
+    </span>
   );
 }

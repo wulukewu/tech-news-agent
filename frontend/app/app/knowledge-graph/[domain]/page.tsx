@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useUser } from '@/contexts/UserContext';
 import { useI18n } from '@/contexts/I18nContext';
+import { Page } from '@/components/layout';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -96,15 +97,15 @@ export default function DomainGraphPage() {
   );
 
   return (
-    <div className="container mx-auto px-0 sm:px-4 py-4 space-y-4">
+    <Page className="space-y-4">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" asChild>
+        <Button variant="ghost" size="icon" className="-ml-3 h-11 w-11 shrink-0" asChild>
           <Link href="/app/knowledge-graph" aria-label={t('knowledge-graph.back')}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
         <div className="min-w-0">
-          <h1 className="font-bold text-xl leading-tight break-words">
+          <h1 className="text-2xl font-extrabold leading-tight break-words">
             {graph?.domain.display_name ?? t('knowledge-graph.title')}
           </h1>
           {progress && progress.total_nodes > 0 && (
@@ -221,6 +222,6 @@ export default function DomainGraphPage() {
           {detail}
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

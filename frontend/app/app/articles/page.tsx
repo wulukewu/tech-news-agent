@@ -1,10 +1,12 @@
 'use client';
 
-import { Suspense, useMemo } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { SlidersHorizontal } from 'lucide-react';
 import { ArticleGrid } from '@/components/ArticleGrid';
 import { CategoryFilter } from '@/components/CategoryFilter';
-import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
+import { Page, PageHeader } from '@/components/layout';
+import { ArticleFeedSkeleton } from '@/components/LoadingSkeleton';
 import { SearchBar } from '@/components/SearchBar';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -13,6 +15,7 @@ import { RecommendationsPanel } from '@/features/recommendations/components/Reco
 import { useArticleFeed, useCategories } from '@/lib/hooks/useArticles';
 import { useFeeds } from '@/lib/hooks/useFeeds';
 import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
+import { cn } from '@/lib/utils';
 import { useScrollRestoration } from '@/lib/hooks/useScrollRestoration';
 import { DepthSelector } from './components/DepthSelector';
 import { EmptyState } from './components/EmptyState';
@@ -24,6 +27,7 @@ function ArticlesContent() {
   const router = useRouter();
   const { t } = useI18n();
   const { filters, update } = useArticleFilters();
+  const [showFilters, setShowFilters] = useState(false);
   const { data: categories = [], isLoading: loadingCategories } = useCategories();
   const feed = useArticleFeed({
     categories: filters.categories,
@@ -65,7 +69,7 @@ function ArticlesContent() {
     if (feed.isError && articles.length === 0) {
       return <EmptyState type="error" onRetry={() => void feed.refetch()} />;
     }
-    if (feed.isLoading || (isEmpty && feeds.isLoading)) return <ArticleListSkeleton />;
+    if (feed.isLoading || (isEmpty && feeds.isLoading)) return <ArticleFeedSkeleton />;
     if (articles.length === 0) {
       if (isFiltered) {
         return (
@@ -129,34 +133,47 @@ function ArticlesContent() {
   };
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 md:px-6 lg:px-8">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold">{t('pages.articles.title')}</h1>
-        <p className="text-muted-foreground">{t('pages.articles.description')}</p>
-      </div>
-
+    <Page>
       <Tabs
         value={filters.tab}
         onValueChange={(tab) => update({ tab: tab as ArticleTab })}
         className="space-y-4"
       >
-        <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-grid sm:w-64">
-          <TabsTrigger value="all" className="min-h-[40px]">
-            {t('ui.all')}
-          </TabsTrigger>
-          <TabsTrigger value="recommended" className="min-h-[40px]">
-            {t('ui.recommended')}
-          </TabsTrigger>
-        </TabsList>
+        <PageHeader
+          title={t('pages.articles.title')}
+          actions={
+            <TabsList className="grid h-auto w-60 grid-cols-2">
+              <TabsTrigger value="all" className="min-h-[40px]">
+                {t('ui.all')}
+              </TabsTrigger>
+              <TabsTrigger value="recommended" className="min-h-[40px]">
+                {t('ui.recommended')}
+              </TabsTrigger>
+            </TabsList>
+          }
+        />
 
         <TabsContent value="all" className="space-y-4">
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-            <SearchBar
-              value={filters.search}
-              onSearch={(search) => update({ search })}
-              className="lg:flex-1"
-            />
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-2 lg:flex-1">
+              <SearchBar value={filters.search} onSearch={(search) => update({ search })} />
+              <Button
+                variant="outline"
+                size="icon"
+                className={cn('h-11 w-11 shrink-0 lg:hidden', filters.depth > 0 && 'text-primary')}
+                aria-label={t('articles-page.filters')}
+                aria-expanded={showFilters}
+                onClick={() => setShowFilters((v) => !v)}
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+            <div
+              className={cn(
+                'flex-wrap items-center gap-2 lg:flex',
+                showFilters ? 'flex' : 'hidden'
+              )}
+            >
               <DepthSelector value={filters.depth} onChange={(depth) => update({ depth })} />
               <SortSelector value={filters.sort} onChange={(sort) => update({ sort })} />
               <ViewModeSelector value={filters.view} onChange={(view) => update({ view })} />
@@ -182,13 +199,13 @@ function ArticlesContent() {
           <RecommendationsPanel onAnalyze={handleAnalyze} />
         </TabsContent>
       </Tabs>
-    </div>
+    </Page>
   );
 }
 
 export default function ArticlesPage() {
   return (
-    <Suspense fallback={<ArticleListSkeleton />}>
+    <Suspense fallback={<ArticleFeedSkeleton />}>
       <ArticlesContent />
     </Suspense>
   );
