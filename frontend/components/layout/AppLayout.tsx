@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { PAGE_WIDTH } from './Page';
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -18,11 +19,13 @@ export function AppLayout({ children, header, footer, className }: AppLayoutProp
           id="app-header"
           className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/70 backdrop-blur-xl"
         >
-          <div className="container mx-auto">{header}</div>
+          <div className="px-4 lg:px-6">
+            <div className={PAGE_WIDTH}>{header}</div>
+          </div>
         </header>
       )}
 
-      <main className="flex-1 flex flex-col min-w-0 pt-4 md:pt-0" id="main-content" tabIndex={-1}>
+      <main className="flex-1 flex flex-col min-w-0" id="main-content" tabIndex={-1}>
         <div className="flex-1 flex flex-col p-4 lg:p-6">{children}</div>
       </main>
 

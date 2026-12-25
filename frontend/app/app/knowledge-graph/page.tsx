@@ -6,10 +6,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/contexts/UserContext';
 import { useI18n } from '@/contexts/I18nContext';
+import { Page, PageHeader, SectionTitle } from '@/components/layout';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Dialog,
@@ -29,6 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { Plus, Loader2, Network, Trash2 } from 'lucide-react';
 import {
@@ -83,77 +84,95 @@ export default function KnowledgeGraphPage() {
 
   if (!user) return null;
 
-  return (
-    <div className="container mx-auto px-4 py-8 max-w-5xl">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold">{t('knowledge-graph.title')}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t('knowledge-graph.subtitle')}</p>
-        </div>
+  const started = domains
+    .filter((domain) => domain.user_progress_pct > 0)
+    .sort((a, b) => b.user_progress_pct - a.user_progress_pct);
+  // Domains without topics yet take a minute to open, so they go last.
+  const others = domains
+    .filter((domain) => domain.user_progress_pct <= 0)
+    .sort((a, b) => Number(b.node_count > 0) - Number(a.node_count > 0));
 
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button className="h-11">
-              <Plus className="h-4 w-4 mr-1.5" />
-              {t('knowledge-graph.new-domain')}
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>{t('knowledge-graph.create-domain-title')}</DialogTitle>
-              <DialogDescription>{t('knowledge-graph.create-domain-subtitle')}</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 pt-1 pb-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="domain-name">{t('knowledge-graph.display-name-label')}</Label>
-                <Input
-                  id="domain-name"
-                  placeholder={t('knowledge-graph.display-name-placeholder')}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-                {newName && !autoSlug && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {t('knowledge-graph.name-needs-latin')}
+  const grid = (items: TechnicalDomain[]) => (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {items.map((domain) => (
+        <DomainCard
+          key={domain.id}
+          domain={domain}
+          onDelete={() => setDeleteTarget(domain)}
+          t={t}
+        />
+      ))}
+    </div>
+  );
+
+  return (
+    <Page>
+      <PageHeader
+        title={t('knowledge-graph.title')}
+        description={t('knowledge-graph.subtitle')}
+        actions={
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="h-11">
+                <Plus className="h-4 w-4 mr-1.5" />
+                {t('knowledge-graph.new-domain')}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{t('knowledge-graph.create-domain-title')}</DialogTitle>
+                <DialogDescription>{t('knowledge-graph.create-domain-subtitle')}</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 pt-1 pb-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="domain-name">{t('knowledge-graph.display-name-label')}</Label>
+                  <Input
+                    id="domain-name"
+                    placeholder={t('knowledge-graph.display-name-placeholder')}
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                  {newName && !autoSlug && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {t('knowledge-graph.name-needs-latin')}
+                    </p>
+                  )}
+                </div>
+                {createMutation.isError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {t('knowledge-graph.generate-failed')}
                   </p>
                 )}
+                <Button
+                  className="w-full h-11"
+                  onClick={handleCreate}
+                  disabled={createMutation.isPending || !autoSlug}
+                >
+                  {createMutation.isPending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      {t('knowledge-graph.creating-btn')}
+                    </>
+                  ) : (
+                    t('knowledge-graph.create-btn')
+                  )}
+                </Button>
               </div>
-              {createMutation.isError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {t('knowledge-graph.generate-failed')}
-                </p>
-              )}
-              <Button
-                className="w-full h-11"
-                onClick={handleCreate}
-                disabled={createMutation.isPending || !autoSlug}
-              >
-                {createMutation.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    {t('knowledge-graph.creating-btn')}
-                  </>
-                ) : (
-                  t('knowledge-graph.create-btn')
-                )}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      </div>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
       {deleteMutation.isError && (
-        <p role="alert" className="text-sm text-destructive mb-3">
+        <p role="alert" className="text-sm text-destructive">
           {t('knowledge-graph.update-failed')}
         </p>
       )}
 
-      {/* Domain Grid */}
       {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
+            <Skeleton key={i} className="h-[7.5rem] rounded-xl" />
           ))}
         </div>
       ) : domains.length === 0 ? (
@@ -162,15 +181,21 @@ export default function KnowledgeGraphPage() {
           <p className="text-muted-foreground">{t('knowledge-graph.domains-empty')}</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {domains.map((domain) => (
-            <DomainCard
-              key={domain.id}
-              domain={domain}
-              onDelete={() => setDeleteTarget(domain)}
-              t={t}
-            />
-          ))}
+        <div className="space-y-8">
+          {started.length > 0 && (
+            <section>
+              <SectionTitle>{t('knowledge-graph.in-progress-title')}</SectionTitle>
+              {grid(started)}
+            </section>
+          )}
+          {others.length > 0 && (
+            <section>
+              {started.length > 0 && (
+                <SectionTitle>{t('knowledge-graph.all-domains')}</SectionTitle>
+              )}
+              {grid(others)}
+            </section>
+          )}
         </div>
       )}
 
@@ -200,7 +225,7 @@ export default function KnowledgeGraphPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   );
 }
 
@@ -213,35 +238,38 @@ function DomainCard({
   onDelete: () => void;
   t: TranslationFunction;
 }) {
-  const started = domain.user_progress_pct > 0;
-  const completed = domain.user_progress_pct >= 100;
+  const total = domain.node_count;
+  const done = Math.round((domain.user_progress_pct / 100) * total);
 
   return (
-    <Card className="relative hover:shadow-md hover:border-primary/40 transition-all">
-      <Link href={`/app/knowledge-graph/${domain.name}`} className="block p-4 space-y-3">
-        <div className={domain.is_builtin ? '' : 'pr-10'}>
-          <h2 className="font-semibold break-words">{domain.display_name}</h2>
-          <p className="text-xs text-muted-foreground mt-1">
-            {domain.node_count > 0 &&
-              t('knowledge-graph.nodes-count', { count: domain.node_count })}
-            {!domain.is_builtin && ` · ${t('knowledge-graph.custom')}`}
-          </p>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">
-              {completed
-                ? t('knowledge-graph.completed')
-                : started
-                  ? t('knowledge-graph.continue-learning')
-                  : t('knowledge-graph.start-learning')}
-            </span>
-            <span className="font-semibold tabular-nums">
-              {Math.round(domain.user_progress_pct)}%
-            </span>
-          </div>
-          <Progress value={domain.user_progress_pct} className="h-1.5" />
-        </div>
+    <Card className="surface-interactive relative">
+      <Link
+        href={`/app/knowledge-graph/${domain.name}`}
+        className="flex h-full min-h-[7.5rem] flex-col rounded-xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <h3 className={cn('break-words font-bold sm:text-lg', !domain.is_builtin && 'pr-10')}>
+          {domain.display_name}
+        </h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {total === 0
+            ? t('knowledge-graph.not-generated')
+            : done > 0
+              ? t('knowledge-graph.nodes-done', { done, total })
+              : t('knowledge-graph.nodes-count', { count: total })}
+          {!domain.is_builtin && ` · ${t('knowledge-graph.custom')}`}
+        </p>
+        {/* One dot per topic, lit once it is completed */}
+        <span className="mt-auto flex flex-wrap gap-1 pt-4" aria-hidden="true">
+          {Array.from({ length: total }, (_, i) => (
+            <span
+              key={i}
+              className={cn(
+                'h-[7px] w-[7px] rounded-full',
+                i < done ? 'bg-primary' : 'border border-signal/60 bg-signal/15'
+              )}
+            />
+          ))}
+        </span>
       </Link>
       {!domain.is_builtin && (
         <Button
@@ -251,7 +279,7 @@ function DomainCard({
           onClick={onDelete}
           aria-label={t('knowledge-graph.delete-domain-label', { name: domain.display_name })}
         >
-          <Trash2 className="h-4 w-4" />
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
         </Button>
       )}
     </Card>

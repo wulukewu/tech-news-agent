@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
+import { FilterTabs, Page, PageHeader, ROW_LIST } from '@/components/layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { useI18n } from '@/contexts/I18nContext';
 import { AddCustomFeedDialog } from '@/features/subscriptions/components/AddCustomFeedDialog';
@@ -24,7 +24,9 @@ import {
   updateFeedNotificationPreference,
 } from '@/lib/api/feeds';
 import { articleKeys } from '@/lib/hooks/useArticles';
+import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
 import { feedKeys } from '@/lib/hooks/useFeeds';
+import { cn } from '@/lib/utils';
 import type { Feed } from '@/types/feed';
 import { FailedFeeds } from './FailedFeeds';
 import { FeedRow } from './FeedRow';
@@ -45,6 +47,8 @@ export default function SubscriptionsPage() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<Tab>('subscriptions');
   const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const loadFeeds = useCallback(async () => {
@@ -127,12 +131,11 @@ export default function SubscriptionsPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="container mx-auto max-w-7xl space-y-4 px-4 py-6 md:px-6 lg:px-8">
-        <h1 className="text-3xl font-bold">{t('subscriptions.title')}</h1>
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-16 rounded-lg" />
-        ))}
-      </div>
+      <Page>
+        <PageHeader title={t('subscriptions.title')} />
+        <Skeleton className="h-11" />
+        <Skeleton className="h-96 rounded-xl" />
+      </Page>
     );
   }
 
@@ -153,28 +156,95 @@ export default function SubscriptionsPage() {
     .forEach((feed) =>
       byCategory.set(feed.category, [...(byCategory.get(feed.category) ?? []), feed])
     );
+  const openCategory =
+    picked && byCategory.has(picked) ? picked : ([...byCategory.keys()][0] ?? '');
+
+  const countOf = (items: Feed[]) => (
+    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+      {tab === 'subscriptions' ? (
+        items.length
+      ) : (
+        <>
+          {items.filter((f) => f.is_subscribed).length} / {items.length}
+          <span className="sr-only"> {t('subscriptions.subscribed-simple')}</span>
+        </>
+      )}
+    </span>
+  );
+
+  const categoryActions = (items: Feed[]) => (
+    <div className="flex">
+      {items.some((f) => !f.is_subscribed) && (
+        <Button
+          variant="ghost"
+          className="h-11 px-3"
+          disabled={busy.size > 0}
+          onClick={() => setSubscribed(items, true)}
+        >
+          {t('subscriptions.subscribe-category')}
+        </Button>
+      )}
+      {items.some((f) => f.is_subscribed) && (
+        <Button
+          variant="ghost"
+          className="h-11 px-3 text-muted-foreground"
+          disabled={busy.size > 0}
+          onClick={() => setSubscribed(items, false)}
+        >
+          {t('subscriptions.unsubscribe-category')}
+        </Button>
+      )}
+    </div>
+  );
+
+  const feedRows = (items: Feed[]) => (
+    <ul className="divide-y">
+      {items.map((feed) => (
+        <FeedRow
+          key={feed.id}
+          feed={feed}
+          busy={busy.has(feed.id)}
+          onToggle={() => void change([feed.id], () => toggleSubscription(feed.id))}
+          onToggleNotification={() =>
+            void change([feed.id], () =>
+              updateFeedNotificationPreference(feed.id, !feed.notification_enabled)
+            )
+          }
+          onDelete={() => {
+            if (!confirm(t('subscriptions.confirm-delete', { name: feed.name }))) return;
+            void change(
+              [feed.id],
+              () => deleteFeed(feed.id),
+              t('subscriptions.feed-deleted', { name: feed.name })
+            );
+          }}
+        />
+      ))}
+    </ul>
+  );
 
   return (
-    <div className="container mx-auto max-w-7xl space-y-4 px-4 py-6 md:px-6 lg:px-8">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">{t('subscriptions.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('subscriptions.description', { subscribed: subscribed.length, total: feeds.length })}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <AddCustomFeedDialog
-            onAddFeed={async (url, name, category) => {
-              await addCustomFeed(url, name, category);
-              await loadFeeds();
-              setNotice({ text: t('forms.feed-dialog.add-success') });
-            }}
-            onPreviewFeed={previewFeed}
-          />
-          <OPMLImportExport feeds={feeds} onImport={handleImport} />
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title={t('subscriptions.title')}
+        description={t('subscriptions.description', {
+          subscribed: subscribed.length,
+          total: feeds.length,
+        })}
+        actions={
+          <>
+            <OPMLImportExport feeds={feeds} onImport={handleImport} />
+            <AddCustomFeedDialog
+              onAddFeed={async (url, name, category) => {
+                await addCustomFeed(url, name, category);
+                await loadFeeds();
+                setNotice({ text: t('forms.feed-dialog.add-success') });
+              }}
+              onPreviewFeed={previewFeed}
+            />
+          </>
+        }
+      />
 
       {loadFailed && (
         <div
@@ -190,16 +260,20 @@ export default function SubscriptionsPage() {
 
       <FailedFeeds feeds={failing} />
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
-        <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-grid sm:w-72">
-          <TabsTrigger value="subscriptions" className="min-h-[40px]">
-            {t('subscriptions.my-subscriptions')}
-          </TabsTrigger>
-          <TabsTrigger value="explore" className="min-h-[40px]">
-            {t('subscriptions.explore')}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <FilterTabs
+        label={t('subscriptions.title')}
+        value={tab}
+        options={[
+          {
+            value: 'subscriptions',
+            label: t('subscriptions.my-subscriptions'),
+            count: subscribed.length,
+          },
+          { value: 'explore', label: t('subscriptions.explore'), count: feeds.length },
+        ]}
+        onChange={setTab}
+        className="border-b"
+      />
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -247,81 +321,72 @@ export default function SubscriptionsPage() {
         </p>
       )}
 
-      {[...byCategory].map(([category, categoryFeeds]) => {
-        const isOpen = !!needle || expanded.has(category);
-        const count = categoryFeeds.filter((f) => f.is_subscribed).length;
-        return (
-          <section key={category} className="rounded-lg border bg-card">
-            <h2>
-              <button
-                type="button"
-                onClick={() => toggleExpanded(category)}
-                aria-expanded={isOpen}
-                className="flex min-h-[52px] w-full items-center gap-2 px-4 py-2 text-left"
-              >
-                {isOpen ? (
-                  <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                )}
-                <span className="min-w-0 flex-1 break-words font-semibold">{category}</span>
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  {count} / {categoryFeeds.length}
-                  <span className="sr-only"> {t('subscriptions.subscribed-simple')}</span>
-                </span>
-              </button>
-            </h2>
-            {isOpen && (
-              <div className="space-y-2 px-3 pb-3">
-                <div className="flex gap-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="min-h-[44px]"
-                    disabled={busy.size > 0 || count === categoryFeeds.length}
-                    onClick={() => setSubscribed(categoryFeeds, true)}
-                  >
-                    {t('subscriptions.subscribe-category')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="min-h-[44px]"
-                    disabled={busy.size > 0 || count === 0}
-                    onClick={() => setSubscribed(categoryFeeds, false)}
-                  >
-                    {t('subscriptions.unsubscribe-category')}
-                  </Button>
-                </div>
-                <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-                  {categoryFeeds.map((feed) => (
-                    <FeedRow
-                      key={feed.id}
-                      feed={feed}
-                      busy={busy.has(feed.id)}
-                      onToggle={() => void change([feed.id], () => toggleSubscription(feed.id))}
-                      onToggleNotification={() =>
-                        void change([feed.id], () =>
-                          updateFeedNotificationPreference(feed.id, !feed.notification_enabled)
-                        )
-                      }
-                      onDelete={() => {
-                        if (!confirm(t('subscriptions.confirm-delete', { name: feed.name })))
-                          return;
-                        void change(
-                          [feed.id],
-                          () => deleteFeed(feed.id),
-                          t('subscriptions.feed-deleted', { name: feed.name })
-                        );
-                      }}
-                    />
-                  ))}
-                </ul>
+      {isDesktop && !needle ? (
+        byCategory.size > 0 && (
+          <div className="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-10">
+            <nav aria-label={t('subscriptions.categories-label')}>
+              <ul className="space-y-0.5">
+                {[...byCategory].map(([category, categoryFeeds]) => (
+                  <li key={category}>
+                    <button
+                      type="button"
+                      aria-current={category === openCategory ? 'true' : undefined}
+                      onClick={() => setPicked(category)}
+                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-foreground"
+                    >
+                      <span className="min-w-0 break-words">{category}</span>
+                      {countOf(categoryFeeds)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <section aria-label={openCategory} className="sticky top-24 min-w-0">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold">{openCategory}</h2>
+                {categoryActions(byCategory.get(openCategory) ?? [])}
               </div>
-            )}
-          </section>
-        );
-      })}
+              <div className={cn(ROW_LIST, 'max-h-[calc(100dvh-11rem)] overflow-y-auto')}>
+                {feedRows(byCategory.get(openCategory) ?? [])}
+              </div>
+            </section>
+          </div>
+        )
+      ) : (
+        <div className="space-y-3">
+          {[...byCategory].map(([category, categoryFeeds]) => {
+            const isOpen = !!needle || expanded.has(category);
+            return (
+              <section key={category} className={ROW_LIST}>
+                <h2>
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(category)}
+                    aria-expanded={isOpen}
+                    className="flex min-h-[52px] w-full items-center gap-2 px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <ChevronRight
+                      className={cn(
+                        'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                        isOpen && 'rotate-90'
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 break-words font-semibold">{category}</span>
+                    {countOf(categoryFeeds)}
+                  </button>
+                </h2>
+                {isOpen && (
+                  <div>
+                    <div className="px-2 pt-1">{categoryActions(categoryFeeds)}</div>
+                    {feedRows(categoryFeeds)}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
 
       {!loadFailed && visible.length === 0 && (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
@@ -333,6 +398,6 @@ export default function SubscriptionsPage() {
           )}
         </div>
       )}
-    </div>
+    </Page>
   );
 }

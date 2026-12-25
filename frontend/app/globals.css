@@ -14,7 +14,8 @@
 
 @layer base {
   /* "Signal" theme: lime carries actions, violet carries depth and AI output. */
-  :root {
+  :root,
+  .theme-light {
     --background: 253 60% 97.1%;
     --foreground: 251 39% 13.5%;
     --card: 0 0% 100%;

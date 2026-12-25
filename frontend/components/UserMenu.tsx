@@ -46,7 +46,7 @@ export function UserMenu() {
         </Avatar>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuLabel>
           <p className="truncate text-sm font-medium">{user.username}</p>
           {user.email && (

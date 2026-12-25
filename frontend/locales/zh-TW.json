@@ -31,7 +31,8 @@
     "learning": "學習",
     "open-menu": "開啟選單",
     "close-menu": "關閉選單",
-    "reminders-pending": "智能提醒，{count} 則未讀"
+    "reminders-pending": "智能提醒，{count} 則未讀",
+    "bottom-menu": "常用頁面"
   },
   "pages": {
     "landing": {
@@ -569,7 +570,9 @@
     "load-failed": "無法載入訂閱來源。",
     "import-result": "匯入完成：成功 {added} 個，失敗 {failed} 個。",
     "subscribe-category": "訂閱此分類",
-    "unsubscribe-category": "取消此分類"
+    "unsubscribe-category": "取消此分類",
+    "categories-label": "分類",
+    "failed-hint": "查看哪些來源"
   },
   "system": {
     "system-health": "系統健康度",
@@ -741,7 +744,8 @@
     "mark-as-unread-label": "標記為未讀",
     "unarchive-label": "取消封存",
     "archive-label": "封存",
-    "your-rating": "你的評分"
+    "your-rating": "你的評分",
+    "more-actions": "「{title}」的更多操作"
   },
   "rating-selector": {
     "rated": "已評 {rating} / 5 星",
@@ -791,7 +795,8 @@
     "no-new-title": "訂閱的來源目前沒有文章",
     "no-new-desc": "你訂閱了 {count} 個來源，目前還沒有抓到文章。",
     "no-new-desc-fetched": "你訂閱了 {count} 個來源，最近一次抓取是 {time}。",
-    "check-feeds": "查看來源抓取狀態"
+    "check-feeds": "查看來源抓取狀態",
+    "filters": "篩選與排序"
   },
   "statistics": {
     "last-execution-time": "上次執行時間",
@@ -833,7 +838,7 @@
   },
   "preferences": {
     "title": "學習偏好",
-    "description": "主動學習你的閱讀興趣的 AI",
+    "description": "告訴系統你想看什麼，推薦和提醒會照著調整。",
     "analyse-now": "立即分析",
     "onboarding-title": "你對哪些主題感興趣？",
     "onboarding-description": "至少選擇一個來個人化你的訂閱。你可以隨時更改。",
@@ -908,7 +913,13 @@
       "database": "資料庫",
       "cloud": "雲端",
       "other": "其他"
-    }
+    },
+    "topics-title": "主題排行",
+    "topics-hint": "與前七天相比，出現次數的變化。點主題看代表文章。",
+    "headline": "{count} 篇文章，主要在談 {themes}。",
+    "headline-plain": "共 {count} 篇文章。",
+    "no-change": "持平",
+    "current": "目前顯示"
   },
   "examples": {
     "language-switcher": "語言切換器範例",
@@ -1035,7 +1046,9 @@
     "delete-title": "刪除「{title}」？",
     "delete-desc": "這個對話的所有訊息都會永久刪除，無法復原。",
     "deleted": "對話已刪除",
-    "delete-failed": "刪除失敗，請再試一次。"
+    "delete-failed": "刪除失敗，請再試一次。",
+    "more-actions": "「{title}」的更多操作",
+    "all-platforms": "所有平台"
   },
   "learning": {
     "title": "學習路徑",
@@ -1077,7 +1090,16 @@
     "update-failed": "更新失敗，請再試一次。",
     "load-failed": "載入學習目標失敗。",
     "mark-read": "標為已讀",
-    "marked-read": "已讀（按一下取消）"
+    "marked-read": "已讀（按一下取消）",
+    "continue": "繼續學習",
+    "next-article": "下一篇",
+    "other-goals": "其他目標",
+    "open-goal": "查看完整路徑",
+    "all-read": "這個階段的推薦文章都讀完了。",
+    "more-actions": "「{title}」的更多操作",
+    "stages-title": "階段",
+    "stage-articles": "{stage}階段的推薦文章",
+    "step": "第 {order} 階段"
   },
   "status": {
     "active": "進行中",
@@ -1142,7 +1164,11 @@
     "reason-in-progress": "進行中",
     "reason-ready": "可以開始",
     "load-failed": "載入圖譜失敗。",
-    "retry": "重試"
+    "retry": "重試",
+    "not-generated": "第一次開啟時由 AI 產生",
+    "nodes-done": "{done} / {total} 個主題",
+    "in-progress-title": "正在學",
+    "all-domains": "全部領域"
   },
   "toast": {
     "region": "通知",

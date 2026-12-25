@@ -9,10 +9,17 @@ import {
   Check,
   ExternalLink,
   Lightbulb,
+  MoreHorizontal,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { TechDepth } from '@/components/TechDepth';
 import { RatingSelector } from './RatingSelector';
 import { useI18n } from '@/contexts/I18nContext';
@@ -63,14 +70,9 @@ export function ReadingListItem({
       ? formatDistanceToNow(added, { addSuffix: true, locale: dateLocale })
       : format(added, locale === 'zh-TW' ? 'yyyy年M月d日' : 'MMM d, yyyy', { locale: dateLocale });
 
-  const statusButton = (
-    status: ReadingListStatus,
-    Icon: typeof Check,
-    label: string,
-    variant: 'default' | 'outline' = 'outline'
-  ) => (
+  const statusButton = (status: ReadingListStatus, Icon: typeof Check, label: string) => (
     <Button
-      variant={variant}
+      variant="outline"
       size="sm"
       disabled={busy}
       onClick={() => run(() => onStatusChange(item.articleId, status))}
@@ -82,90 +84,106 @@ export function ReadingListItem({
   );
 
   return (
-    <article className="rounded-lg border border-border bg-card p-4 md:p-5">
-      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span
-          style={categoryTone(item.category)}
-          className="inline-flex max-w-full rounded-full px-2.5 py-0.5 font-medium"
-        >
-          <span className="truncate">{item.category}</span>
-        </span>
-        {item.source === 'discord' && <span>Discord</span>}
-        <span>{t('reading-list-item.added-date', { date: dateText })}</span>
-        {showStatus && (
-          <span className="font-medium text-foreground">{t(STATUS_KEYS[item.status])}</span>
+    <article className="grid gap-x-10 gap-y-3 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span
+            style={categoryTone(item.category)}
+            className="inline-flex max-w-full rounded-full px-2.5 py-0.5 font-medium"
+          >
+            <span className="truncate">{item.category}</span>
+          </span>
+          {item.source === 'discord' && <span>Discord</span>}
+          <span>{t('reading-list-item.added-date', { date: dateText })}</span>
+          {showStatus && (
+            <span className="font-medium text-foreground">{t(STATUS_KEYS[item.status])}</span>
+          )}
+          {!!item.tinkeringIndex && <TechDepth index={item.tinkeringIndex} />}
+        </div>
+
+        <h2 className="text-lg font-semibold leading-snug">
+          <a
+            href={/^https?:/.test(item.url) ? item.url : '#'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-words rounded hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {item.title}
+            <ExternalLink className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
+          </a>
+        </h2>
+
+        {item.actionableTakeaway && (
+          <div className="mt-2 flex max-w-[80ch] gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
+            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <p>
+              <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
+              {item.actionableTakeaway}
+            </p>
+          </div>
         )}
-        {!!item.tinkeringIndex && <TechDepth index={item.tinkeringIndex} />}
+
+        {item.aiSummary && (
+          <div className="mt-2 max-w-[80ch] text-sm text-muted-foreground">
+            <p className={cn('break-words leading-relaxed', !isExpanded && 'line-clamp-2')}>
+              {item.aiSummary}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsExpanded(!isExpanded)}
+              aria-expanded={isExpanded}
+              className="min-h-[44px] text-xs font-semibold text-foreground hover:underline"
+            >
+              {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
+            </button>
+          </div>
+        )}
       </div>
 
-      <h2 className="mb-2 text-lg font-semibold leading-snug">
-        <a
-          href={/^https?:/.test(item.url) ? item.url : '#'}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="break-words rounded hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {item.title}
-          <ExternalLink className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
-        </a>
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:flex-col lg:items-end lg:justify-start">
+        <RatingSelector
+          rating={item.rating}
+          onChange={(rating) => run(() => onRatingChange(item.articleId, rating))}
+          disabled={busy}
+        />
 
-      {item.actionableTakeaway && (
-        <div className="mb-2 flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
-          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <p>
-            <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
-            {item.actionableTakeaway}
-          </p>
-        </div>
-      )}
-
-      {item.aiSummary && (
-        <div className="mb-3 text-sm text-muted-foreground">
-          <p className={cn('break-words leading-relaxed', !isExpanded && 'line-clamp-2')}>
-            {item.aiSummary}
-          </p>
-          <button
-            type="button"
-            onClick={() => setIsExpanded(!isExpanded)}
-            aria-expanded={isExpanded}
-            className="min-h-[44px] text-xs font-semibold text-primary hover:underline"
-          >
-            {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
-          </button>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">
-            {t('reading-list-item.your-rating')}
-          </span>
-          <RatingSelector
-            rating={item.rating}
-            onChange={(rating) => run(() => onRatingChange(item.articleId, rating))}
-            disabled={busy}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {item.status === 'Unread' &&
-            statusButton('Read', Check, t('buttons.mark-as-read'), 'default')}
+        <div className="flex items-center gap-1">
+          {item.status === 'Unread' && statusButton('Read', Check, t('buttons.mark-as-read'))}
           {item.status === 'Read' &&
             statusButton('Unread', RotateCcw, t('reading-list-item.mark-as-unread-label'))}
-          {item.status === 'Archived'
-            ? statusButton('Unread', ArchiveRestore, t('reading-list-item.unarchive-label'))
-            : statusButton('Archived', Archive, t('reading-list-item.archive-label'))}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => run(() => onRemove(item))}
-            className="min-h-[44px] gap-1.5 text-destructive hover:text-destructive"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {t('buttons.remove')}
-          </Button>
+          {item.status === 'Archived' &&
+            statusButton('Unread', ArchiveRestore, t('reading-list-item.unarchive-label'))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled={busy}
+                className="h-11 w-11 text-muted-foreground"
+                aria-label={t('reading-list-item.more-actions', { title: item.title })}
+              >
+                <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {item.status !== 'Archived' && (
+                <DropdownMenuItem
+                  className="min-h-11"
+                  onSelect={() => run(() => onStatusChange(item.articleId, 'Archived'))}
+                >
+                  <Archive className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {t('reading-list-item.archive-label')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                className="min-h-11 text-destructive focus:text-destructive"
+                onSelect={() => run(() => onRemove(item))}
+              >
+                <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                {t('buttons.remove')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </article>

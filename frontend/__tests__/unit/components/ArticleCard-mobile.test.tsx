@@ -223,7 +223,7 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
       const readLaterButton = screen.getByRole('button', { name: /add to reading list/i });
       expect(readLaterButton).toBeInTheDocument();
       expect(readLaterButton).toHaveClass('min-h-[44px]');
-      expect(screen.getByText('Read Later')).toBeInTheDocument();
+      expect(readLaterButton).toHaveAttribute('title', 'Read Later');
     });
 
     it('should render "Mark as Read" button with 44px minimum height', () => {
@@ -237,28 +237,21 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
     });
 
     it('should display both action buttons in a row', () => {
-      const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
+      render(<ArticleCard article={mockArticle} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      // Find the action buttons container
-      const actionContainer = container.querySelector('.flex.gap-2');
-      expect(actionContainer).toBeInTheDocument();
-
-      const buttons = screen.getAllByRole('button');
-      const actionButtons = buttons.filter(
-        (btn) =>
-          btn.textContent?.includes('Read Later') || btn.textContent?.includes('Mark as Read')
-      );
-      expect(actionButtons.length).toBe(2);
+      const save = screen.getByRole('button', { name: /add to reading list/i });
+      const markAsRead = screen.getByRole('button', { name: /mark as read/i });
+      expect(save.parentElement).toBe(markAsRead.parentElement);
     });
 
-    it('should show "Saved" text when article is in reading list', () => {
+    it('should mark the button as saved when article is in reading list', () => {
       render(<ArticleCard article={{ ...mockArticle, isInReadingList: true }} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      expect(screen.getByText('Saved')).toBeInTheDocument();
+      expect(screen.getByTitle('Saved')).toBeDisabled();
     });
   });
 

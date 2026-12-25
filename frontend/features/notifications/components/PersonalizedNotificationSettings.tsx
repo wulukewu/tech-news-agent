@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingRow } from '@/components/layout';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -42,13 +42,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 
-interface PersonalizedNotificationSettingsProps {
-  className?: string;
-}
-
-export function PersonalizedNotificationSettings({
-  className,
-}: PersonalizedNotificationSettingsProps) {
+export function PersonalizedNotificationSettings() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
@@ -236,14 +230,13 @@ export function PersonalizedNotificationSettings({
   }
 
   return (
-    <div className={`space-y-6 ${className}`}>
+    <>
       {/* Notification Channels */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.channels')}</CardTitle>
-          <CardDescription>{t('settings.notifications.channels-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y">
+      <SettingRow
+        title={t('settings.notifications.channels')}
+        description={t('settings.notifications.channels-desc')}
+      >
+        <div className="divide-y">
           <div className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
             <div className="flex items-center gap-3">
               <MessageSquare className="h-4 w-4 text-muted-foreground flex-shrink-0" />
@@ -283,16 +276,15 @@ export function PersonalizedNotificationSettings({
               {t('settings.notifications.send-test')}
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingRow>
 
       {/* Frequency Settings */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.frequency-title')}</CardTitle>
-          <CardDescription>{t('settings.notifications.frequency-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <SettingRow
+        title={t('settings.notifications.frequency-title')}
+        description={t('settings.notifications.frequency-desc')}
+      >
+        <div className="space-y-3">
           <Select
             value={preferences.frequency}
             onValueChange={(value) => handleUpdate({ frequency: value as any })}
@@ -315,17 +307,16 @@ export function PersonalizedNotificationSettings({
               })}
             </SelectContent>
           </Select>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingRow>
 
       {/* Time and Timezone Settings */}
       {preferences.frequency !== 'disabled' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('settings.notifications.time-title')}</CardTitle>
-            <CardDescription>{t('settings.notifications.time-desc')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <SettingRow
+          title={t('settings.notifications.time-title')}
+          description={t('settings.notifications.time-desc')}
+        >
+          <div className="space-y-4">
             {preferences.frequency === 'weekly' && (
               <div className="space-y-2">
                 <Label htmlFor="day-of-week">{t('settings.notifications.day-of-week')}</Label>
@@ -394,14 +385,14 @@ export function PersonalizedNotificationSettings({
                 <div className="flex items-center justify-between">
                   <Label
                     htmlFor="notification-time"
-                    className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
+                    className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"
                   >
                     <Clock className="h-3.5 w-3.5" />
                     {t('settings.notifications.notification-time')}
                   </Label>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                <div className="flex flex-col gap-3">
                   <div className="relative flex-1">
                     <Input
                       id="notification-time"
@@ -414,7 +405,7 @@ export function PersonalizedNotificationSettings({
                         }
                       }}
                       disabled={isSaving || !preferences.dmEnabled}
-                      className="pl-3 h-11 w-full bg-background border-input ring-offset-background focus-visible:ring-success font-medium text-sm rounded focus:shadow-sm transition-all duration-300"
+                      className="pl-3 h-11 w-full bg-background border-input ring-offset-background font-medium text-sm rounded focus:shadow-sm transition-all duration-300"
                     />
                   </div>
 
@@ -440,7 +431,7 @@ export function PersonalizedNotificationSettings({
                           }}
                           className={`h-11 px-3 text-xs rounded font-medium transition-all duration-200 active:scale-95 ${
                             isSelected
-                              ? 'bg-success text-background hover:bg-success/90'
+                              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                               : 'hover:bg-secondary hover:border-border'
                           }`}
                         >
@@ -450,7 +441,7 @@ export function PersonalizedNotificationSettings({
                     })}
                   </div>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('settings.notifications.time-hint')}
                 </p>
               </div>
@@ -481,7 +472,7 @@ export function PersonalizedNotificationSettings({
                       type="button"
                       onClick={() => setShowTzSelector(true)}
                       disabled={isSaving || !preferences.dmEnabled}
-                      className="text-success hover:text-success underline font-medium cursor-pointer transition-colors duration-200 ml-1"
+                      className="text-foreground underline font-medium cursor-pointer transition-colors duration-200 ml-1"
                     >
                       {t('settings.notifications.timezone-change')}
                     </button>
@@ -491,7 +482,7 @@ export function PersonalizedNotificationSettings({
                     <div className="flex items-center justify-between">
                       <Label
                         htmlFor="timezone"
-                        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
+                        className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"
                       >
                         <Globe className="h-3.5 w-3.5" />
                         {t('settings.notifications.timezone')}
@@ -514,7 +505,7 @@ export function PersonalizedNotificationSettings({
                         }}
                         disabled={isSaving || !preferences.dmEnabled}
                       >
-                        <SelectTrigger className="w-full h-9 text-sm font-medium rounded hover:border-input focus:ring-success/20 transition-all duration-200">
+                        <SelectTrigger className="w-full h-9 text-sm font-medium rounded hover:border-input transition-all duration-200">
                           <SelectValue />
                         </SelectTrigger>
 
@@ -575,17 +566,16 @@ export function PersonalizedNotificationSettings({
                 )}
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </SettingRow>
       )}
 
       {/* Schedule */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.next-title')}</CardTitle>
-          <CardDescription>{t('settings.notifications.next-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
+      <SettingRow
+        title={t('settings.notifications.next-title')}
+        description={t('settings.notifications.next-desc')}
+      >
+        <div className="space-y-3 text-sm">
           {!preferences.dmEnabled || preferences.frequency === 'disabled' ? (
             <p className="text-muted-foreground">{t('settings.notifications.schedule-off')}</p>
           ) : statusLoading || isPreviewLoading ? (
@@ -632,8 +622,8 @@ export function PersonalizedNotificationSettings({
               </Button>
             </>
           )}
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </SettingRow>
+    </>
   );
 }

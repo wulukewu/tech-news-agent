@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { FeedHealthIndicator } from '@/features/subscriptions/components/FeedHealthIndicator';
 import { useI18n } from '@/contexts/I18nContext';
+import { cn } from '@/lib/utils';
 import type { Feed } from '@/types/feed';
 
 interface FeedRowProps {
@@ -28,7 +29,7 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
     : null;
 
   return (
-    <li className="flex min-w-0 items-start rounded-lg border p-2">
+    <li className="flex min-w-0 items-center py-1 pl-1 pr-2">
       <label
         htmlFor={feed.id}
         className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
@@ -42,23 +43,26 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
           aria-label={t('subscriptions.subscribe-feed', { name: feed.name })}
         />
       </label>
-      <div className="min-w-0 flex-1 space-y-1 py-2 pr-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="break-words font-medium">{feed.name}</span>
+      <div className="min-w-0 flex-1 space-y-0.5 py-2 pr-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="break-words text-sm font-semibold">{feed.name}</span>
+          <a
+            href={feed.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={feed.url}
+            className="min-w-0 truncate text-xs text-muted-foreground hover:underline"
+          >
+            {hostname(feed.url)}
+          </a>
           {feed.is_custom && <Badge variant="secondary">{t('subscriptions.custom-feed')}</Badge>}
         </div>
-        <a
-          href={feed.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block truncate text-xs text-muted-foreground hover:underline"
-        >
-          {feed.url}
-        </a>
-        <FeedHealthIndicator
-          status={feed.health_status ?? 'unknown'}
-          lastUpdateTime={feed.last_updated}
-        />
+        {feed.health_status !== 'healthy' && (
+          <FeedHealthIndicator
+            status={feed.health_status ?? 'unknown'}
+            lastUpdateTime={feed.last_updated}
+          />
+        )}
         {!!feed.total_articles && (
           <p className="text-xs text-muted-foreground">
             {[
@@ -75,40 +79,48 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
               .join(' · ')}
           </p>
         )}
-        {(feed.is_subscribed || feed.is_custom) && (
-          <div className="flex flex-wrap gap-1">
-            {feed.is_subscribed && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onToggleNotification}
-                aria-pressed={!!feed.notification_enabled}
-                className="min-h-[44px] gap-1.5 px-2"
-              >
-                {feed.notification_enabled ? (
-                  <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {feed.notification_enabled
-                  ? t('subscriptions.notification-enabled')
-                  : t('subscriptions.enable-notification')}
-              </Button>
-            )}
-            {feed.is_custom && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onDelete}
-                className="min-h-[44px] gap-1.5 px-2 text-destructive hover:text-destructive"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('subscriptions.delete-feed')}
-              </Button>
-            )}
-          </div>
-        )}
       </div>
+      {feed.is_subscribed && (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onToggleNotification}
+          disabled={busy}
+          aria-pressed={!!feed.notification_enabled}
+          aria-label={`${t('subscriptions.enable-notification')}: ${feed.name}`}
+          title={
+            feed.notification_enabled
+              ? t('subscriptions.notification-enabled')
+              : t('subscriptions.enable-notification')
+          }
+          className={cn(
+            'h-11 w-11 shrink-0',
+            feed.notification_enabled ? 'text-primary' : 'text-muted-foreground'
+          )}
+        >
+          {feed.notification_enabled ? (
+            <Bell className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <BellOff className="h-4 w-4" aria-hidden="true" />
+          )}
+        </Button>
+      )}
+      {feed.is_custom && (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onDelete}
+          disabled={busy}
+          aria-label={`${t('subscriptions.delete-feed')}: ${feed.name}`}
+          className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
     </li>
   );
+}
+
+function hostname(url: string): string {
+  return URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : url;
 }

@@ -133,6 +133,9 @@ export function ArticleCard({
   const isCompact = layout === 'compact';
   const isList = layout === 'desktop';
   const isLead = layout === 'lead';
+  // Grid cards repeat many times, so their actions are icons on one line with the depth.
+  const isGrid = layout === 'mobile';
+  const iconOnly = isCompact || isGrid;
   const summary = article.aiSummary;
   const canExpand = !!summary && summary.length > SUMMARY_TOGGLE_LENGTH;
 
@@ -177,13 +180,20 @@ export function ArticleCard({
   );
 
   const actions = !hideActions && (
-    <div className={cn('flex flex-wrap items-center gap-1', isCompact && 'shrink-0 justify-end')}>
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-1',
+        iconOnly && 'shrink-0 justify-end',
+        isGrid && '-mr-2 gap-0'
+      )}
+    >
       {showReadingListButton && (
         <Button
-          variant="outline"
-          size={isCompact ? 'icon' : 'sm'}
+          variant={isGrid ? 'ghost' : 'outline'}
+          size={iconOnly ? 'icon' : 'sm'}
           onClick={save}
           disabled={addToReadingList.isPending || isAdded}
+          title={iconOnly ? (isAdded ? t('buttons.saved') : t('buttons.read-later')) : undefined}
           aria-label={
             isAdded
               ? t('article-card.added-to-reading-list-aria')
@@ -198,14 +208,15 @@ export function ArticleCard({
           ) : (
             <BookmarkPlus className="h-4 w-4" />
           )}
-          {!isCompact && <span>{isAdded ? t('buttons.saved') : t('buttons.read-later')}</span>}
+          {!iconOnly && <span>{isAdded ? t('buttons.saved') : t('buttons.read-later')}</span>}
         </Button>
       )}
       <Button
         variant="ghost"
-        size={isCompact ? 'icon' : 'sm'}
+        size={iconOnly ? 'icon' : 'sm'}
         onClick={markAsRead}
         disabled={updateStatus.isPending || isRead}
+        title={iconOnly ? t('buttons.mark-as-read') : undefined}
         aria-label={t('article-card.mark-as-read-aria')}
         className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
       >
@@ -214,18 +225,19 @@ export function ArticleCard({
         ) : (
           <CheckCircle className={cn('h-4 w-4', isRead && 'text-success')} />
         )}
-        {!isCompact && <span>{isRead ? t('buttons.read') : t('buttons.mark-as-read')}</span>}
+        {!iconOnly && <span>{isRead ? t('buttons.read') : t('buttons.mark-as-read')}</span>}
       </Button>
       {showAnalysisButton && (
         <Button
           variant="ghost"
-          size={isCompact ? 'icon' : 'sm'}
+          size={iconOnly ? 'icon' : 'sm'}
           onClick={() => onAnalyze?.(article.id)}
+          title={iconOnly ? t('article-card.deep-dive-label') : undefined}
           aria-label={t('article-card.deep-dive-aria')}
           className="min-h-[44px] min-w-[44px] gap-1.5 px-2 text-primary"
         >
           <Sparkles className="h-4 w-4" />
-          {!isCompact && <span>{t('article-card.deep-dive-label')}</span>}
+          {!iconOnly && <span>{t('article-card.deep-dive-label')}</span>}
         </Button>
       )}
       {isList && (
@@ -274,7 +286,9 @@ export function ArticleCard({
             isRead && 'opacity-75'
           )}
         >
-          {isLead && <SignalWave className="h-28 w-full shrink-0 sm:h-40 lg:h-48" />}
+          {isLead && (
+            <SignalWave className="h-28 w-full shrink-0 sm:h-40 lg:h-auto lg:min-h-48 lg:flex-1" />
+          )}
           {article.imageUrl && !isCompact && !isLead && (
             <div
               className={cn(
@@ -300,7 +314,8 @@ export function ArticleCard({
 
           <div
             className={cn(
-              'flex min-w-0 flex-1 flex-col gap-2',
+              'flex min-w-0 flex-col gap-2',
+              isLead ? 'flex-1 lg:flex-none' : 'flex-1',
               !isCompact && 'p-4 sm:p-5',
               isLead && 'gap-3 pt-0 sm:p-7 sm:pt-0'
             )}
@@ -347,7 +362,7 @@ export function ArticleCard({
                     type="button"
                     onClick={() => setIsExpanded(!isExpanded)}
                     aria-expanded={isExpanded}
-                    className="min-h-[44px] text-xs font-semibold text-primary hover:underline"
+                    className="min-h-[44px] text-xs font-semibold text-foreground hover:underline"
                   >
                     {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
                   </button>
@@ -356,8 +371,14 @@ export function ArticleCard({
             )}
 
             <div className={cn('flex flex-col gap-2', !isCompact && 'mt-auto pt-1')}>
-              <TechDepth index={article.tinkeringIndex} />
-              {!isCompact && actions}
+              <div
+                className={cn(
+                  isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
+                )}
+              >
+                <TechDepth index={article.tinkeringIndex} />
+                {!isCompact && actions}
+              </div>
               {actionFailed && (
                 <p role="alert" className="text-xs text-destructive">
                   {t('article-card.action-failed')}
