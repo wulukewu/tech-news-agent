@@ -25,6 +25,7 @@ from app.schemas.responses import (
     paginated_response,
     success_response,
 )
+from app.services.article_reader import ReadingGuide, get_guide
 from app.services.supabase_service import SupabaseService
 
 router = APIRouter()
@@ -131,17 +132,10 @@ async def get_my_articles(
             )
 
         # 2. 查詢當頁文章
-        columns = "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway"
-        try:
-            response = fetch_page(f"{columns}, image_url")
-        except Exception as e:
-            # Fallback if image_url column does not exist in the database schema
-            if "image_url" not in str(e):
-                raise
-            logger.warning(
-                "articles.image_url column not found in database. Retrying query without it."
-            )
-            response = fetch_page(columns)
+        response = fetch_page(
+            "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, "
+            "reading_guide"
+        )
 
         # 計算總數
         count_response = apply_filters(
@@ -197,7 +191,7 @@ async def get_my_articles(
                     category=feed_info.get("category", "Unknown"),
                     is_in_reading_list=is_in_reading_list,
                     read_status=read_status,
-                    image_url=article.get("image_url"),
+                    reading_guide=article.get("reading_guide"),
                 )
             )
 
@@ -221,32 +215,15 @@ async def get_article(
         supabase = SupabaseService()
 
         # 1. 查詢文章與 feed 資訊
-        try:
-            response = (
-                supabase.client.table("articles")
-                .select(
-                    "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, image_url, "
-                    "feeds!inner(name, category)"
-                )
-                .eq("id", str(article_id))
-                .execute()
+        response = (
+            supabase.client.table("articles")
+            .select(
+                "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, "
+                "reading_guide, feeds!inner(name, category)"
             )
-        except Exception as e:
-            if "image_url" in str(e):
-                logger.warning(
-                    "articles.image_url column not found in database. Retrying query without it."
-                )
-                response = (
-                    supabase.client.table("articles")
-                    .select(
-                        "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, "
-                        "feeds!inner(name, category)"
-                    )
-                    .eq("id", str(article_id))
-                    .execute()
-                )
-            else:
-                raise
+            .eq("id", str(article_id))
+            .execute()
+        )
 
         if not response.data:
             raise HTTPException(status_code=404, detail="Article not found")
@@ -293,7 +270,7 @@ async def get_article(
             category=feed_info.get("category", "Unknown"),
             is_in_reading_list=is_in_reading_list,
             read_status=read_status,
-            image_url=article.get("image_url"),
+            reading_guide=article.get("reading_guide"),
         )
 
         return success_response(result)
@@ -302,6 +279,16 @@ async def get_article(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to retrieve article: {e!s}")
+
+
+@router.post("/{article_id}/guide", response_model=SuccessResponse[ReadingGuide])
+async def make_reading_guide(article_id: UUID, current_user: dict = Depends(get_current_user)):
+    """What the AI made of this article; it reads the full text the first time."""
+    client = SupabaseService(validate_connection=False).client
+    guide = await get_guide(client, str(article_id))
+    if guide is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+    return success_response(guide)
 
 
 # SWR (Stale-While-Revalidate) Memory Cache

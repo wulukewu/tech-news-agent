@@ -4,9 +4,8 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { isAxiosError } from 'axios';
 import { apiClient } from '@/lib/api/client';
-import { parseApiError } from '@/lib/api/errors';
+import { retryMinutes } from '@/lib/api/errors';
 import { fetchArticle } from '@/lib/api/articles';
 import { toast } from '@/lib/toast';
 import {
@@ -29,13 +28,6 @@ type Panel = 'history' | 'refs' | 'settings';
 
 // Answers involve a search plus an LLM call, which can outlast the default API timeout.
 const ANSWER_TIMEOUT = 90000;
-
-function sendFailure(error: unknown): SendFailure {
-  if (!isAxiosError(error)) return {};
-  const { details } = parseApiError(error);
-  const wait = details?.find((detail) => detail.field === 'retry_after_seconds');
-  return wait ? { retryMinutes: Math.max(1, Math.round(Number(wait.message) / 60)) } : {};
-}
 
 /** Matches the md / xl Tailwind breakpoints below which the side panels become drawers. */
 function useMediaQuery(query: string) {
@@ -88,7 +80,7 @@ export function ChatShell({
   initialArticleId?: string | null;
   initialArticleTitle?: string | null;
 }) {
-  const { t, isLoading: translationsLoading } = useI18n();
+  const { t } = useI18n();
 
   const [activeId, setActiveId] = useState<string | null>(initialId);
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
@@ -106,6 +98,10 @@ export function ChatShell({
   const [drawer, setDrawer] = useState<Panel | null>(null);
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(null);
+  // The article the first question is about, when opened from one
+  const [subject, setSubject] = useState(
+    initialArticleId ? { id: initialArticleId, title: initialArticleTitle ?? '' } : null
+  );
 
   const historyInline = useMediaQuery('(min-width: 768px)');
   const panelInline = useMediaQuery('(min-width: 1280px)');
@@ -133,6 +129,7 @@ export function ChatShell({
           title: art.title,
           url: art.url,
           summary: art.aiSummary,
+          readingGuide: art.readingGuide,
           category: art.category,
           tinkeringIndex: art.tinkeringIndex,
           actionableTakeaway: art.actionableTakeaway,
@@ -140,6 +137,7 @@ export function ChatShell({
           publishedAt: art.publishedAt,
         });
         setSelectedReferenceId(art.id);
+        setSubject({ id: art.id, title: art.title });
       })
       .catch((err) => console.error('Failed to load initial article detail:', err));
     return () => {
@@ -147,21 +145,11 @@ export function ChatShell({
     };
   }, [initialArticleId]);
 
-  const prefilled = useRef(false);
-  useEffect(() => {
-    if (translationsLoading || prefilled.current) return;
-    const title = initialArticleTitle || initialArticle?.title;
-    if (!title) return;
-    prefilled.current = true;
-    setInput((value) => value || t('chat.analyze-article', { title }));
-  }, [translationsLoading, initialArticleTitle, initialArticle, t]);
-
   const articles = useMemo(() => {
     const list = toDrawerArticles(messages);
-    if (initialArticle && !list.some((a) => a.id === initialArticle.id)) {
-      list.unshift(initialArticle);
-    }
-    return list;
+    if (!initialArticle) return list;
+    // The article as it was opened knows more than the one stored with an answer.
+    return [initialArticle, ...list.filter((a) => a.id !== initialArticle.id)];
   }, [messages, initialArticle]);
 
   // Show the newest question, or the start of the newest answer.
@@ -195,6 +183,7 @@ export function ChatShell({
     setLoadError(false);
     setLoading(Boolean(id));
     setInitialArticle(null);
+    setSubject(null);
     setSelectedReferenceId(null);
     setDrawer(null);
   }, []);
@@ -263,7 +252,11 @@ export function ChatShell({
         const res = await apiClient.post<{
           success: boolean;
           data: { conversation_id: string; query_result?: QAResponse };
-        }>('/api/qa/conversations', { initial_query: query }, { timeout: ANSWER_TIMEOUT });
+        }>(
+          '/api/qa/conversations',
+          { initial_query: query, article_id: subject?.id },
+          { timeout: ANSWER_TIMEOUT }
+        );
         id = res.data.data.conversation_id;
         data = res.data.data.query_result;
         if (!stale()) {
@@ -275,7 +268,7 @@ export function ChatShell({
       if (!data) {
         const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
           `/api/qa/conversations/${id}/continue`,
-          { query },
+          { query, article_id: messages.length === 0 ? subject?.id : undefined },
           { timeout: ANSWER_TIMEOUT }
         );
         data = res.data.data;
@@ -309,7 +302,7 @@ export function ChatShell({
       if (stale()) return;
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       setInput((value) => value || query);
-      setFailed(sendFailure(err));
+      setFailed({ retryMinutes: retryMinutes(err) });
     } finally {
       if (!stale()) {
         setSending(false);
@@ -493,7 +486,8 @@ export function ChatShell({
                   <MessageList
                     messages={messages}
                     sending={sending}
-                    onAsk={messages.length === 0 ? fillInput : send}
+                    onAsk={messages.length === 0 && !subject ? fillInput : send}
+                    articleTitle={subject?.title}
                   />
                 </div>
                 <Composer

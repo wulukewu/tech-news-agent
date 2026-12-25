@@ -15,10 +15,10 @@ import json
 import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -49,8 +49,33 @@ class QueryRequest(BaseModel):
 
     query: str = Field(..., min_length=1, max_length=2000, description="Natural language query")
     conversation_id: Optional[str] = Field(
-        None, description="Optional conversation ID to continue an existing conversation"
+        None,
+        max_length=64,
+        description="Optional conversation ID (UUID) to continue an existing conversation",
     )
+
+    @field_validator("query")
+    @classmethod
+    def _reject_whitespace_only(cls, v: str) -> str:
+        # Audit fix (2026-12-02): "   " passed min_length and produced empty intent.
+        if not v.strip():
+            raise ValueError("query must contain non-whitespace characters")
+        return v
+
+    @field_validator("conversation_id")
+    @classmethod
+    def _require_uuid_shape(cls, v: Optional[str]) -> Optional[str]:
+        # Audit fix (2026-12-02): free-form strings were accepted and could hit
+        # arbitrary rows; every conversation id in this system is a UUID.
+        if v is None:
+            return v
+        try:
+            return str(UUID(v))
+        except (ValueError, AttributeError) as exc:
+            raise ValueError(f"conversation_id must be a UUID string: {v!r}") from exc
+
+
+_ARTICLE_ID = Field(None, description="Article the question is about, when asked from its page")
 
 
 class CreateConversationRequest(BaseModel):
@@ -62,6 +87,7 @@ class CreateConversationRequest(BaseModel):
         max_length=2000,
         description="Optional initial query to process when creating the conversation",
     )
+    article_id: Optional[UUID] = _ARTICLE_ID
 
 
 class ContinueConversationRequest(BaseModel):
@@ -70,6 +96,7 @@ class ContinueConversationRequest(BaseModel):
     query: str = Field(
         ..., min_length=1, max_length=2000, description="Follow-up query for the conversation"
     )
+    article_id: Optional[UUID] = _ARTICLE_ID
 
 
 class ArticleSummaryResponse(BaseModel):
@@ -222,19 +249,20 @@ def _subscribed_feed_ids(client: Any, user_id: str) -> List[str]:
     return [row["feed_id"] for row in rows.data or []]
 
 
-async def _find_article_by_title(title: str) -> Optional[ArticleSummaryResponse]:
+async def _find_article(column: str, value: str) -> Optional[ArticleSummaryResponse]:
+    """One article by "id" or "title"."""
     try:
         rows = (
             _get_supabase()
             .client.table("articles")
             .select("id, title, url, ai_summary, published_at, category")
-            .eq("title", title)
+            .eq(column, value)
             .limit(1)
             .execute()
         ).data
         return _to_article(rows[0]) if rows else None
     except Exception as e:
-        logger.warning("Article lookup by title failed: %s", e)
+        logger.warning("Article lookup failed: %s", e)
         return None
 
 
@@ -606,7 +634,11 @@ async def _save_messages_to_db(
 
 
 async def _process_query_with_intent(
-    user_id: str, query: str, conversation_id: str, platform: str = "web"
+    user_id: str,
+    query: str,
+    conversation_id: str,
+    platform: str = "web",
+    article_id: Optional[str] = None,
 ) -> "QAQueryResponse":
     """
     Intelligently dispatch and process user query using QAAgentDispatcher.
@@ -666,7 +698,7 @@ async def _process_query_with_intent(
         logger.warning(f"Failed to fetch conversation history for {conversation_id}: {e}")
 
     # 3. Only ask the dispatcher when the message may be more than a question
-    if needs_dispatcher(query):
+    if article_id is None and needs_dispatcher(query):
         dispatch_result = await QAAgentDispatcher(supabase_service=supabase).dispatch(
             user_id=user_id,
             discord_id=discord_id,
@@ -690,6 +722,7 @@ async def _process_query_with_intent(
         decision=dispatch_result,
         started_at=start_time,
         previous=previous,
+        article_id=article_id,
     )
     try:
         result = await execute_action(ctx)

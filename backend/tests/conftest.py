@@ -419,3 +419,11 @@ def cleanup_test_data(test_supabase_client: Client):
         except Exception:
             # Ignore errors (might be already deleted by cascade)
             pass
+
+
+@pytest.fixture(autouse=True)
+def _fetch_job_reads_no_web_pages(monkeypatch):
+    """The fetch job downloads each new article; its own tests cover that part."""
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("app.tasks._fetch_job.read_articles", AsyncMock())

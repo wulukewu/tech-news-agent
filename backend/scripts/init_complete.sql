@@ -114,7 +114,9 @@ CREATE TABLE IF NOT EXISTS articles (
     ) STORED,
     created_at TIMESTAMPTZ DEFAULT now(),
     category TEXT,
-    content_type VARCHAR(20) CHECK (content_type IN ('tutorial', 'guide', 'news', 'reference', 'project', 'opinion'))
+    content_type VARCHAR(20) CHECK (content_type IN ('tutorial', 'guide', 'news', 'reference', 'project', 'opinion')),
+    content TEXT,
+    reading_guide JSONB
 );
 
 -- Ensure columns added by migrations exist (safe for pre-existing tables)

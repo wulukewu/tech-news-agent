@@ -349,9 +349,11 @@ async def test_search_answers_the_original_question_not_the_translated_query():
         query="Rust 最近有什麼新功能？",
         user_id="u1",
     )
-    ctx.previous, ctx.user_id = None, "user-1"
+    ctx.previous, ctx.user_id, ctx.article_id = None, "user-1", None
     outcome = SimpleNamespace(
-        articles=[SimpleNamespace(title="t")], mode="vector", outside_subscriptions=False
+        articles=[SimpleNamespace(title="t"), SimpleNamespace(title="u")],
+        mode="vector",
+        outside_subscriptions=False,
     )
     synthesize = AsyncMock(return_value="答案 [1]")
     with (

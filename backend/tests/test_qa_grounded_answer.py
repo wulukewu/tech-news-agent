@@ -371,13 +371,13 @@ async def test_synthesis_sends_numbered_context_to_llm():
 
 
 @pytest.mark.asyncio
-async def test_synthesis_discards_citationless_answers():
-    """Unattributed LLM output is dropped so callers keep their fallback."""
+async def test_citationless_answers_are_labelled():
+    """Unattributed output is shown, but says that it has no source."""
     stub = make_llm_stub("一段完全沒有引用標記的回答")
     from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
 
     answer = await synthesize_grounded_answer("q", [make_article(1)], llm_service=stub)
-    assert answer is None
+    assert answer.startswith("（以下沒有標明出處")
 
 
 @pytest.mark.asyncio
@@ -447,7 +447,7 @@ class TestInsufficiencyRefusalPassthrough:
         assert answer is not None
         assert "不足以回答" in answer
 
-    async def test_citationless_blather_is_still_discarded(self):
+    async def test_citationless_blather_is_labelled(self):
         from types import SimpleNamespace
 
         from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
@@ -473,7 +473,8 @@ class TestInsufficiencyRefusalPassthrough:
             async def _call_groq(self, fn, context=""):
                 return await fn()
 
-        assert await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc()) is None
+        answer = await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc())
+        assert answer.startswith("（以下沒有標明出處")
 
 
 class TestKeywordSubstringRanking:

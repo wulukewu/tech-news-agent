@@ -15,10 +15,10 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, Optional
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -44,63 +44,16 @@ _MAX_TURNS = 10
 # ============================================================================
 
 
-class QueryRequest(BaseModel):
-    """Request body for single Q&A query. Requirements: 1.1"""
-
-    query: str = Field(..., min_length=1, max_length=2000, description="Natural language query")
-    conversation_id: Optional[str] = Field(
-        None,
-        max_length=64,
-        description="Optional conversation ID (UUID) to continue an existing conversation",
-    )
-
-    @field_validator("query")
-    @classmethod
-    def _reject_whitespace_only(cls, v: str) -> str:
-        # Audit fix (2026-12-02): "   " passed min_length and produced empty intent.
-        if not v.strip():
-            raise ValueError("query must contain non-whitespace characters")
-        return v
-
-    @field_validator("conversation_id")
-    @classmethod
-    def _require_uuid_shape(cls, v: Optional[str]) -> Optional[str]:
-        # Audit fix (2026-12-02): free-form strings were accepted and could hit
-        # arbitrary rows; every conversation id in this system is a UUID.
-        if v is None:
-            return v
-        try:
-            return str(UUID(v))
-        except (ValueError, AttributeError) as exc:
-            raise ValueError(f"conversation_id must be a UUID string: {v!r}") from exc
-
-
-class CreateConversationRequest(BaseModel):
-    """Request body for creating a new conversation. Requirements: 4.1"""
-
-    initial_query: Optional[str] = Field(
-        None,
-        min_length=1,
-        max_length=2000,
-        description="Optional initial query to process when creating the conversation",
-    )
-
-
-class ContinueConversationRequest(BaseModel):
-    """Request body for continuing an existing conversation. Requirements: 4.1, 4.2, 4.3"""
-
-    query: str = Field(
-        ..., min_length=1, max_length=2000, description="Follow-up query for the conversation"
-    )
-
-
 # Model definitions live in _qa_helpers (single source of truth); re-exported
 # here so existing `from app.api.qa import QAQueryResponse` imports keep working.
-from app.api._qa_helpers import (  # noqa: F401 - re-exported response schemas
+from app.api._qa_helpers import (  # noqa: F401 - re-exported schemas
     ArticleSummaryResponse,
+    ContinueConversationRequest,
     ConversationHistoryResponse,
     ConversationTurnResponse,
+    CreateConversationRequest,
     QAQueryResponse,
+    QueryRequest,
 )
 
 
@@ -217,7 +170,10 @@ async def create_conversation(
         if body.initial_query:
             try:
                 query_result = await _process_query_with_intent(
-                    user_id, body.initial_query, conversation_id
+                    user_id,
+                    body.initial_query,
+                    conversation_id,
+                    article_id=str(body.article_id) if body.article_id else None,
                 )
                 try:
                     await _append_turn_to_db(
@@ -273,7 +229,12 @@ async def continue_conversation(
             raise HTTPException(status_code=404, detail="Conversation not found or access denied")
 
         # Use intent-aware processing
-        result = await _process_query_with_intent(user_id, body.query, conversation_id)
+        result = await _process_query_with_intent(
+            user_id,
+            body.query,
+            conversation_id,
+            article_id=str(body.article_id) if body.article_id else None,
+        )
 
         # Persist the turn
         try:

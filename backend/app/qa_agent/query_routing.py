@@ -21,6 +21,8 @@ _REFERS_BACK = re.compile(
     r"第\s*[一二三四五六七八九十\d]+\s*(篇|個|則|點|項|條)"
     r"|[這那](一)?(篇|幾篇|些文章|個研究|項研究)|上(一)?篇|剛剛|剛才|上面|前面(提到|說)|前者|後者"
     r"|(講|說|解釋|介紹)?(更)?詳細(一)?(點|些)|多說(一)?(點|些)|繼續(說|講)?$|舉(個)?例"
+    r"|^\s*(那|所以|但|還有|然後|另外|為什麼(?!\w{6}))"
+    r"|^\s*(so|then|but|and|why)\b"
     r"|\b(first|second|third|fourth|fifth|last) (one|article|item|story)\b"
     r"|\b(this|that|the) (article|post|paper|study)\b|\btell me more\b|\bmore detail|\bgo on\b",
     re.IGNORECASE,
@@ -56,6 +58,26 @@ def refers_back(query: str) -> bool:
     if named_article(query):
         return False
     return bool(_REFERS_BACK.search(query)) or len(query.strip(" ?？!！。")) <= 4
+
+
+_ORDINALS = {c: i for i, c in enumerate("一二三四五六七八九十", start=1)} | {
+    word: i for i, word in enumerate(("first", "second", "third", "fourth", "fifth"), start=1)
+}
+
+
+def referred_index(query: str, count: int) -> int | None:
+    """Position of the single earlier article a follow-up is about, if that is clear."""
+    match = re.search(
+        r"第\s*([一二三四五六七八九十]|\d+)\s*(?:篇|個|則|點|項|條)"
+        r"|\b(first|second|third|fourth|fifth) (?:one|article|item|story)\b",
+        query,
+        re.IGNORECASE,
+    )
+    if match:
+        word = (match[1] or match[2]).lower()
+        number = _ORDINALS.get(word) or int(word)
+        return number - 1 if 1 <= number <= count else None
+    return 0 if count == 1 else None
 
 
 def needs_dispatcher(query: str) -> bool:

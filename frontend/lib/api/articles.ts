@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Article, ArticleListResponse } from '@/types/article';
+import type { Article, ArticleListResponse, ReadingGuide } from '@/types/article';
 
 /**
  * Articles API functions
@@ -67,6 +67,7 @@ export async function fetchMyArticles(
       tinkeringIndex: article.tinkeringIndex,
       aiSummary: article.aiSummary,
       actionableTakeaway: article.actionableTakeaway,
+      readingGuide: article.readingGuide,
       imageUrl: article.imageUrl,
       isInReadingList: article.isInReadingList,
       readStatus: article.readStatus,
@@ -133,6 +134,7 @@ export async function fetchArticle(id: string): Promise<Article> {
       tinkeringIndex: number;
       aiSummary: string | null;
       actionableTakeaway?: string | null;
+      readingGuide?: ReadingGuide | null;
       feedName: string;
       category: string;
       isInReadingList: boolean;
@@ -152,7 +154,18 @@ export async function fetchArticle(id: string): Promise<Article> {
     tinkeringIndex: article.tinkeringIndex,
     aiSummary: article.aiSummary,
     actionableTakeaway: article.actionableTakeaway,
+    readingGuide: article.readingGuide,
     isInReadingList: article.isInReadingList,
     readStatus: article.readStatus,
   };
+}
+
+/** The AI's guide to an article. The first request for an article takes several seconds. */
+export async function fetchReadingGuide(id: string): Promise<ReadingGuide> {
+  const response = await apiClient.post<{ success: boolean; data: ReadingGuide }>(
+    `/api/articles/${id}/guide`,
+    null,
+    { timeout: 90_000 }
+  );
+  return response.data.data;
 }
