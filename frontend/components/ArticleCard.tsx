@@ -63,13 +63,16 @@ export function ArticleCard({
   const addToReadingList = useAddToReadingList();
   const updateStatus = useUpdateReadingListStatus();
   const [isExpanded, setIsExpanded] = useState(false);
-  const [isAdded, setIsAdded] = useState(article.isInReadingList);
-  const [isRead, setIsRead] = useState(article.readStatus?.toLowerCase() === 'read');
+  // Reading an article puts it on the list too, but the user did not save it.
+  const wasRead = article.readStatus?.toLowerCase() === 'read';
+  const wasSaved = article.isInReadingList && !wasRead;
+  const [isAdded, setIsAdded] = useState(wasSaved);
+  const [isRead, setIsRead] = useState(wasRead);
   const [actionFailed, setActionFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => setIsAdded(article.isInReadingList), [article.isInReadingList]);
-  useEffect(() => setIsRead(article.readStatus?.toLowerCase() === 'read'), [article.readStatus]);
+  useEffect(() => setIsAdded(wasSaved), [wasSaved]);
+  useEffect(() => setIsRead(wasRead), [wasRead]);
 
   const save = async () => {
     if (isAdded) return;
@@ -92,10 +95,7 @@ export function ArticleCard({
     setActionFailed(false);
     try {
       // Read state lives on the reading list, so the article has to be on it first.
-      if (!isAdded) {
-        await addToReadingList.mutateAsync(article.id);
-        setIsAdded(true);
-      }
+      if (!isAdded && !article.isInReadingList) await addToReadingList.mutateAsync(article.id);
       await updateStatus.mutateAsync({ articleId: article.id, status: 'Read' });
       setIsRead(true);
     } catch (error) {
@@ -136,8 +136,9 @@ export function ArticleCard({
   // Grid cards repeat many times, so their actions are icons on one line with the depth.
   const isGrid = layout === 'mobile';
   const iconOnly = isCompact || isGrid;
-  const summary = article.aiSummary;
   const verdict = article.readingGuide?.verdict;
+  // Before the AI has read the article, one line is enough: it only had a teaser.
+  const summary = article.actionableTakeaway ? null : article.aiSummary;
   const canExpand = !!summary && summary.length > SUMMARY_TOGGLE_LENGTH;
 
   const meta = (
@@ -380,7 +381,18 @@ export function ArticleCard({
                   isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
                 )}
               >
-                <TechDepth index={article.tinkeringIndex} />
+                {/* A guess until the AI has read the article */}
+                {verdict || !showAnalysisButton ? (
+                  <TechDepth index={article.tinkeringIndex} />
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t(
+                      article.readingGuide
+                        ? 'article-card.summary-only'
+                        : 'article-card.not-read-yet'
+                    )}
+                  </span>
+                )}
                 {!isCompact && actions}
               </div>
               {actionFailed && (

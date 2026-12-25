@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  Bell,
   BookMarked,
   Brain,
   ChevronDown,
@@ -23,7 +22,6 @@ import {
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useUser } from '@/contexts/UserContext';
 import { useI18n } from '@/contexts/I18nContext';
-import { getPendingRemindersCount } from '@/lib/api/reminders';
 import type { TranslationKey } from '@/types/i18n';
 import { Button } from '@/components/ui/button';
 import {
@@ -53,17 +51,17 @@ interface NavGroup {
 const navItems: (NavLink | NavGroup)[] = [
   { href: '/app/today', labelKey: 'nav.today', icon: Home },
   { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
+  { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
   { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
   { href: '/app/subscriptions', labelKey: 'nav.subscriptions', icon: Rss },
-  { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
   {
-    labelKey: 'nav.learning',
+    labelKey: 'nav.more',
     children: [
       { href: '/app/learning', labelKey: 'nav.learning-path', icon: Brain },
       { href: '/app/knowledge-graph', labelKey: 'nav.knowledge-graph', icon: Network },
+      { href: '/app/insights', labelKey: 'nav.insights', icon: Lightbulb },
     ],
   },
-  { href: '/app/insights', labelKey: 'nav.insights', icon: Lightbulb },
 ];
 
 const desktopItemClass =
@@ -81,15 +79,6 @@ export function Navigation() {
   const { t } = useI18n();
   const pathname = usePathname() ?? '';
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
-
-  useEffect(() => {
-    if (!user) return;
-    const load = () => getPendingRemindersCount().then(setPendingCount);
-    load();
-    const interval = setInterval(load, 60_000);
-    return () => clearInterval(interval);
-  }, [user]);
 
   useEffect(() => {
     setIsDrawerOpen(false);
@@ -188,32 +177,6 @@ export function Navigation() {
         <div className="flex flex-shrink-0 items-center gap-1">
           <LanguageToggle className="hidden h-11 w-11 lg:inline-flex" />
           <ThemeCycleToggle className="hidden h-11 w-11 lg:inline-flex" />
-
-          {user && (
-            <Link
-              href="/app/reminders"
-              aria-label={
-                pendingCount > 0
-                  ? t('nav.reminders-pending', { count: pendingCount })
-                  : t('nav.reminders')
-              }
-              aria-current={isActive('/app/reminders') ? 'page' : undefined}
-              className={cn(
-                'relative flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                isActive('/app/reminders') ? activeClass : idleClass
-              )}
-            >
-              <Bell className="h-5 w-5" aria-hidden="true" />
-              {pendingCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground"
-                >
-                  {pendingCount > 9 ? '9+' : pendingCount}
-                </span>
-              )}
-            </Link>
-          )}
 
           {user && <UserMenu />}
 

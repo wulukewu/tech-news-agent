@@ -22,7 +22,7 @@ export interface QAResponse {
   /** Grounded synthesis output; [n] cites articles[n-1]. Optional on older records. */
   answer?: string | null;
   /** How the articles were found. */
-  search_mode?: 'vector' | 'keyword' | 'recent' | 'title' | 'previous' | null;
+  search_mode?: 'vector' | 'keyword' | 'recent' | 'title' | 'previous' | 'stack' | null;
 }
 
 /** Why a question got no answer; `retryMinutes` when the AI quota is used up. */
@@ -31,8 +31,8 @@ export interface SendFailure {
 }
 
 export const EXAMPLE_QUERY_KEYS = [
+  'chat.example-stack',
   'chat.example-ai',
-  'chat.example-system-design',
   'chat.example-typescript',
   'chat.example-containers',
 ] as const;

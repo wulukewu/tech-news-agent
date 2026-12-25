@@ -33,7 +33,8 @@
     "open-menu": "Open menu",
     "close-menu": "Close menu",
     "reminders-pending": "Smart reminders, {count} unread",
-    "bottom-menu": "Main pages"
+    "bottom-menu": "Main pages",
+    "more": "More"
   },
   "pages": {
     "landing": {
@@ -765,7 +766,9 @@
     "takeaway-prefix": "1-second Takeaway",
     "tinkering-aria": "Technical depth: {index} / 5 - {description}",
     "depth-label": "Depth",
-    "action-failed": "That did not work. Please try again."
+    "action-failed": "That did not work. Please try again.",
+    "not-read-yet": "Not read in full yet",
+    "summary-only": "Summary only"
   },
   "articles-page": {
     "loading-more-sr": "Loading more articles...",
@@ -948,7 +951,6 @@
     "update-failed": "Update failed. Please try again.",
     "export-failed": "Export failed. Please try again.",
     "example-ai": "What are the recent articles about AI?",
-    "example-system-design": "Any in-depth articles on system design?",
     "example-typescript": "What is new in TypeScript lately?",
     "example-containers": "What has changed in Docker and Kubernetes recently?",
     "quick-prompt-conclusion-text": "Analyze the article \"{title}\" and give me its three main conclusions and technical points.",
@@ -969,7 +971,8 @@
     "article-ask-points": "Explain the main points in plain words",
     "article-ask-before": "What should I know before reading this?",
     "article-ask-me": "How is this useful for developers?",
-    "article-ask-limits": "What are the limits or downsides?"
+    "article-ask-limits": "What are the limits or downsides?",
+    "example-stack": "What changed lately in the technologies I use?"
   },
   "preferences": {
     "title": "Learning Preferences",
@@ -1247,15 +1250,14 @@
     "audience": "Who it is for",
     "full": "Written by AI after reading the full text. It can be wrong.",
     "partial": "Long article: the AI read excerpts. It can be wrong.",
-    "no-full-text": "The original is behind a paywall or could not be read, so the AI only has the summary."
+    "no-full-text": "The original is behind a paywall or could not be read, so the AI only has the summary.",
+    "original": "Original"
   },
   "today": {
     "title": "Today",
-    "summary-day": "{total} new articles in the past 24 hours. Here are {count} picked for you.",
     "summary-days": "{total} new articles in the past {days} days. Here are {count} picked for you.",
     "why-goal": "Related to your learning goal: {goal}",
     "why-saved": "You have saved {count} articles like this",
-    "why-audience": "For: {audience}",
     "done": "That is enough for today.",
     "more": "Want more? {count} other articles",
     "browse": "See all articles",
@@ -1269,11 +1271,50 @@
     "topics-adjust": "Change subscriptions",
     "topics-failed": "That was not saved. Try again.",
     "topic-ai": "AI and machine learning",
-    "topic-code": "Languages and web development",
+    "topic-code": "Programming languages",
     "topic-cloud": "Cloud and operations",
     "topic-systems": "System design",
     "topic-security": "Security",
     "topic-tools": "Developer tools and official updates",
-    "topic-industry": "Industry and engineering culture"
+    "topic-industry": "Industry and engineering culture",
+    "why-stack": "You use {name}",
+    "why-security": "Security news",
+    "why-release": "New release",
+    "articles-title": "Worth knowing",
+    "topic-web": "Web frontend"
+  },
+  "stack": {
+    "title": "What affects you",
+    "edit": "Edit",
+    "start": "Add what you use to see what affects you",
+    "setup-title": "What do you use?",
+    "setup-desc": "You will be told first about new versions, support that ends and flaws under attack. Articles about them are picked first too.",
+    "input-label": "Add a technology",
+    "placeholder": "e.g. Kubernetes 1.36 or k3s",
+    "add": "Add",
+    "common": "Common technologies",
+    "remove": "Remove {name}",
+    "hint": "A version makes this more precise, e.g. “Proxmox VE 8”. For open source projects that are not listed, enter the GitHub owner/repo.",
+    "save": "Save",
+    "skip": "Skip for now",
+    "save-failed": "That was not saved. Try again.",
+    "nothing": "No support deadlines, exploited flaws or new versions lately.",
+    "quiet": "Nothing new: {names}",
+    "latest": "Latest versions: {names}",
+    "unknown": "No version data, only matched with articles: {names}",
+    "sources": "From endoflife.date, GitHub and the CISA list of exploited vulnerabilities, not written by AI.",
+    "more": "{count} more",
+    "alert-exploited": "{label} is being exploited (listed {date}). Check your version",
+    "alert-eol": "reached end of support on {date}",
+    "alert-eol_soon": "reaches end of support on {date}",
+    "alert-release": "{label} was released on {date}",
+    "supported": "Still supported: {versions}",
+    "dismiss": "Got it",
+    "undo": "Put back",
+    "show-done": "{count} dealt with",
+    "hide-done": "Hide those dealt with",
+    "all-done": "Nothing new.",
+    "also": "Also in this product: {list}",
+    "distribution": "Packages from a distribution such as Ubuntu get security updates from it, on other dates."
   }
 }

@@ -10,7 +10,7 @@ import pytest
 from openai import APIConnectionError
 
 from app.core.ai_busy import AIBusyError
-from app.schemas.article import ArticleSchema
+from app.schemas.article import ArticleSchema, current_guide, trusted_summary
 from app.services import article_content, article_reader
 from app.services.article_depth import depth_index
 
@@ -21,7 +21,11 @@ PAGE = f"""<html><body><nav>Menu</nav><div class="has-sidebar"><article class="n
 
 REPLY = {
     "verdict": "Rust 1.99 編譯更快，值得關注",
-    "points": ["1. 編譯快 12.5%", "記憶體少 99.9%", "用 rustup 升級"],
+    "points": [
+        {"text": "1. 編譯快 12.5%", "quote": "Rust 1.99 makes builds 12.5% faster."},
+        {"text": "記憶體少 99.9%", "quote": "Rust 1.99 makes builds 12.5% faster."},
+        {"text": "會影響採購成本", "quote": "This changes what companies pay for hardware."},
+    ],
     "prerequisites": [{"term": "rustup", "meaning": "安裝工具"}] * 5,
     "audience": "Rust 開發者",
     "section": "how to upgrade",
@@ -89,7 +93,9 @@ def test_guide_is_checked_against_the_article():
     reading = article_reader._parse(json.dumps(REPLY), content, partial=False)
     guide = reading.guide
     assert guide.verdict == "Rust 1.99 編譯更快"  # empty praise removed
-    assert guide.points == ["編譯快 12.5%", "用 rustup 升級"]  # 99.9% is not in the text
+    # 99.9% is not in the text, and neither is the last quote.
+    assert guide.points == ["編譯快 12.5%"]
+    assert guide.quotes == ["Rust 1.99 makes builds 12.5% faster."]
     assert guide.section == "How to upgrade"
     assert len(guide.prerequisites) == 3
     assert reading.depth == depth_index("guide", 3, 2, 5)
@@ -139,7 +145,7 @@ def client_with(row):
 
 @pytest.mark.asyncio
 async def test_a_stored_guide_costs_nothing():
-    stored = {"basis": "full", "verdict": "V", "points": ["P"]}
+    stored = {"basis": "full", "verdict": "V", "points": ["P"], "quotes": ["Q"]}
     client, table = client_with({"title": "T", "reading_guide": stored})
     guide = await article_reader.get_guide(client, "a1")
     assert guide.verdict == "V"
@@ -199,14 +205,14 @@ async def test_only_some_errors_are_worth_retrying(status, temporary):
 
 
 def test_a_guide_with_only_invented_figures_is_refused():
-    reply = {**REPLY, "points": ["記憶體少 99.9%"]}
-    with pytest.raises(ValueError, match="figures"):
+    reply = {**REPLY, "points": REPLY["points"][1:]}
+    with pytest.raises(ValueError, match="no point"):
         article_reader._parse(json.dumps(reply), article_content.extract_text(PAGE), False)
 
 
 def recent(count):
     client = MagicMock()
-    query = client.table.return_value.select.return_value.is_.return_value.gte.return_value
+    query = client.table.return_value.select.return_value.or_.return_value
     query.order.return_value.limit.return_value.execute.return_value.data = [
         {"id": f"a{i}"} for i in range(count)
     ]
@@ -229,3 +235,92 @@ async def test_catching_up_stops_when_the_quota_is_used_up():
     with patch.object(article_reader, "get_guide", get_guide):
         assert await article_reader.read_recent_articles(recent(8)) == 0
     assert get_guide.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("quote", "found"),
+    [
+        ("It saves a lot of work when you read data", "It saves a lot of work when you read data."),
+        ("saves alot of work when you read data", "It saves a lot of work when you read data."),
+        ("Reads drop to constant time in every case", None),
+        ("read data", None),
+    ],
+)
+def test_quotes_are_replaced_by_the_real_sentence(quote, found):
+    content = "First line here.\nWe tried it. It saves a lot of work when you read data."
+    assert article_reader._find_sentence(quote, content) == found
+
+
+@pytest.mark.asyncio
+async def test_reading_an_old_article_replaces_its_guessed_summary():
+    client, table = client_with(
+        {"title": "T", "url": "https://x", "content": BODY, "reading_guide": None}
+    )
+    with patch.object(article_reader, "LLMService", return_value=llm_replying(REPLY)):
+        await article_reader.get_guide(client, "a1")
+    saved = table.update.call_args.args[0]
+    assert "12.5%" in saved["ai_summary"]
+    assert saved["tinkering_index"] and saved["reading_guide"]["quotes"]
+
+
+@pytest.mark.parametrize(
+    ("summary", "published", "guide", "shown"),
+    [
+        ("作者把鳥類照片放上部落格。", "2026-12-01T00:00:00Z", None, True),
+        ("Kubernetes 可能不會再支援 cgroup v1，影響舊系統。", "2026-12-01", None, True),
+        ("這篇文章可能探討 AI 趨勢。", "2026-12-01", None, False),
+        ("由於缺乏具體內容，無法判斷細節。", None, None, False),
+        # From when the model only saw the title: sounding sure means nothing
+        ("這是結合 AI 的平台。", "2026-05-01", None, False),
+        ("這是結合 AI 的平台。", "2026-05-01", {"basis": "summary"}, False),
+        ("讀過之後寫的摘要。", "2026-05-01", {"verdict": "V"}, True),
+        (None, None, None, False),
+    ],
+)
+def test_made_up_summaries_are_not_shown(summary, published, guide, shown):
+    assert bool(trusted_summary(summary, published, guide)) is shown
+
+
+def test_guides_without_quotes_are_not_shown():
+    assert current_guide({"basis": "full", "verdict": "V", "points": ["P"]}) is None
+    assert current_guide({"basis": "full", "quotes": ["Q"]})
+    assert current_guide({"basis": "summary"})
+
+
+@pytest.mark.asyncio
+async def test_unusable_replies_are_not_repeated_every_hour():
+    client, table = client_with(
+        {"title": "T", "url": "https://x", "content": BODY, "reading_guide": None}
+    )
+    with (
+        patch.object(article_reader, "LLMService", return_value=llm_replying({"nonsense": 1})),
+        patch.object(article_reader, "is_background", return_value=True),
+        patch.object(article_reader.background_pacer, "wait", AsyncMock()),
+    ):
+        guide = await article_reader.get_guide(client, "a1")
+    assert guide.basis == "summary"
+    assert table.update.call_args.args[0]["reading_guide"]["basis"] == "summary"
+
+
+@pytest.mark.asyncio
+async def test_a_guide_without_quotes_is_remade_but_kept_when_the_ai_is_busy():
+    old = {"basis": "full", "verdict": "Old", "points": ["P"]}
+    row = {"title": "T", "url": "https://x", "content": BODY, "reading_guide": old}
+    client, table = client_with(row)
+    with patch.object(article_reader, "LLMService", return_value=llm_replying(REPLY)):
+        assert (await article_reader.get_guide(client, "a1")).quotes
+    table.update.reset_mock()
+    error = APIConnectionError(message="429", request=httpx.Request("POST", "https://x"))
+    with patch.object(article_reader, "LLMService", return_value=llm_replying(error=error)):
+        assert (await article_reader.get_guide(client, "a1")).verdict == "Old"
+    table.update.assert_not_called()
+
+
+def test_a_guide_is_always_in_chinese():
+    english = {"text": "Builds are faster", "quote": "Rust 1.99 makes builds 12.5% faster."}
+    reply = {**REPLY, "verdict": "Rust builds faster", "points": [english, REPLY["points"][0]]}
+    guide = article_reader._parse(
+        json.dumps(reply), article_content.extract_text(PAGE), False
+    ).guide
+    assert guide.points == ["編譯快 12.5%"]
+    assert guide.verdict == "編譯快 12.5%"

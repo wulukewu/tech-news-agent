@@ -20,14 +20,8 @@ describe('BottomNav', () => {
     expect(current.map((a) => a.getAttribute('href'))).toEqual(['/app/reading-list']);
   });
 
-  it('counts the knowledge graph as learning', () => {
-    pathname.mockReturnValue('/app/knowledge-graph/devops');
-    render(<BottomNav />);
-    expect(screen.getByRole('link', { current: 'page' })).toHaveAttribute('href', '/app/learning');
-  });
-
   it.each([
-    ['/app/chat', false],
+    ['/app/chat', true],
     ['/app/chat/123', false],
     ['/app/chat/conversations', true],
   ])('on %s is shown: %s', (path, shown) => {

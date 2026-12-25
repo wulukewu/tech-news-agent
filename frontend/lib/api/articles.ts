@@ -170,10 +170,11 @@ export async function fetchReadingGuide(id: string): Promise<ReadingGuide> {
   return response.data.data;
 }
 
-/** The few new articles the user should know about today */
-export async function fetchToday(): Promise<TodayPicks> {
+/** The few new articles the user should know about today; `seen` were shown on an earlier day */
+export async function fetchToday(seen: string[] = []): Promise<TodayPicks> {
+  const params = new URLSearchParams(seen.map((id) => ['seen', id]));
   const response = await apiClient.get<{ success: boolean; data: TodayPicks }>(
-    '/api/articles/today'
+    `/api/articles/today?${params}`
   );
   return response.data.data;
 }

@@ -19,6 +19,7 @@ the caller wraps it into QAQueryResponse once).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -211,10 +212,86 @@ async def _full_text(ctx: ActionContext, articles: List[Any]) -> Optional[str]:
         return None
 
 
+async def _own_stack_answer(ctx: ActionContext) -> ActionResult:
+    """What changed in the technologies the user listed. Facts only, so no model is asked."""
+    from app.api import _qa_helpers as helpers
+    from app.services.stack_service import describe, get_stack
+
+    english = not any("\u4e00" <= ch <= "\u9fff" for ch in ctx.query)
+    items = await get_stack(ctx.supabase.client, ctx.user_id)
+    if not items:
+        text = (
+            "I don't know what you use yet. Add your technologies under “What you use” on the "
+            "Today page, then I can tell you what affects you."
+            if english
+            else "我還不知道你在用什麼。到「今天」頁的「你在用的技術」填一下，我就能告訴你哪些事會影響你。"
+        )
+        return ActionResult(insights=[text], intent="question", answer=text)
+
+    lines = [
+        f"- {describe(item, a, english)}" for item in items for a in item.alerts if not a.dismissed
+    ]
+    found = {article.id: article for item in items for article in item.articles}
+    articles = (await helpers._articles_by_id(list(found)))[:5] if found else []
+    parts = []
+    if lines:
+        head = "What changed in what you use:" if english else "你在用的技術有這些變化："
+        parts.append(head + "\n" + "\n".join(lines))
+    else:
+        parts.append(
+            "No support deadlines, exploited flaws or new releases in what you use lately."
+            if english
+            else "你在用的技術，最近沒有查到停止支援、被攻擊的漏洞或新版本。"
+        )
+    if articles:
+        head = "Recent articles about it:" if english else "最近提到它們的文章："
+        points = [
+            f"- {found[a.article_id].point or a.title} [{n}]" for n, a in enumerate(articles, 1)
+        ]
+        parts.append(head + "\n" + "\n".join(points))
+    if unknown := [item.name for item in items if not item.known]:
+        names = "、".join(unknown)
+        parts.append(f"No version data for: {names}." if english else f"查不到版本資料：{names}，只能比對文章。")
+    answer = "\n\n".join(parts)
+    return ActionResult(
+        insights=[answer], articles=articles, intent="question", answer=answer, search_mode="stack"
+    )
+
+
+async def _own_stack_note(ctx: ActionContext) -> str:
+    """What the user runs, so that "does this affect me?" can be answered."""
+    from app.services.stack_service import describe, get_stack
+
+    try:
+        items = await get_stack(ctx.supabase.client, ctx.user_id)
+    except Exception as exc:  # noqa: BLE001 - the question can be answered without it
+        logger.warning(f"Could not load the technologies of the user: {exc}")
+        return ""
+    if not items:
+        return ""
+    lines = [item.name for item in items]
+    lines += [
+        re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", describe(item, alert))
+        for item in items
+        for alert in item.alerts
+        if alert.kind != "release"
+    ]
+    return "\n（使用者在用的技術，可以直接引用，不需要標編號。文章要求的版本比使用者的新時要明說：" + "；".join(lines) + "）"
+
+
 async def run_search(ctx: ActionContext) -> ActionResult:
     from app.api._qa_helpers import _get_article_index_stats
     from app.core.ai_busy import AIBusyError
-    from app.qa_agent.grounded_synthesis import keep_cited, synthesize_grounded_answer
+    from app.qa_agent.grounded_synthesis import (
+        NOT_FOUND,
+        NOT_FOUND_EN,
+        keep_cited,
+        synthesize_grounded_answer,
+    )
+    from app.qa_agent.query_routing import about_own_stack, concerns_user
+
+    if ctx.article_id is None and about_own_stack(ctx.query):
+        return await _own_stack_answer(ctx)
 
     search_query = getattr(ctx.decision, "search_query", None) or ctx.query
     outcome = await _find_articles(ctx, search_query)
@@ -242,6 +319,8 @@ async def run_search(ctx: ActionContext) -> ActionResult:
     if outcome.mode == "previous" and len(articles) == 1:
         # The article is numbered [1] below, whatever its number was before.
         question += f"\n（使用者指的是《{articles[0].title}》）"
+    if concerns_user(ctx.query):
+        question += await _own_stack_note(ctx)
     answer: Optional[str] = None
     try:
         answer = await synthesize_grounded_answer(
@@ -252,7 +331,10 @@ async def run_search(ctx: ActionContext) -> ActionResult:
         insights = [f"{busy.message}先列出相關文章："]
         articles = articles[:5]
     else:
-        if answer:
+        if answer in (NOT_FOUND, NOT_FOUND_EN):
+            articles = articles[:3]
+            insights = [answer]
+        elif answer:
             answer, articles = keep_cited(answer, articles)
             if outcome.outside_subscriptions and articles:
                 answer = f"你訂閱的來源裡沒有相關文章，以下來自其他來源。\n\n{answer}"

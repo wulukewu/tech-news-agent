@@ -3,11 +3,8 @@ import type { Feed } from '@/types/feed';
 /** Broad interests a newcomer can choose from, and the feed categories behind them. */
 export const TOPICS = {
   ai: ['AI & Machine Learning', 'Research & Academia'],
-  code: [
-    'Core Programming Languages',
-    'Web Development & Programming',
-    'TypeScript & JavaScript Ecosystem',
-  ],
+  web: ['Web Development & Programming', 'TypeScript & JavaScript Ecosystem'],
+  code: ['Core Programming Languages'],
   cloud: ['Cloud Native, DevOps & SRE'],
   systems: ['Architecture & System Design', 'Engineering Blogs - Big Tech'],
   security: ['Cybersecurity & InfoSec'],

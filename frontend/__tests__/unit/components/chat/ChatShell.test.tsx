@@ -13,7 +13,10 @@ vi.mock('@/contexts/I18nContext', () => ({
     isLoading: false,
   }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/app/chat',
+}));
 vi.mock('@/lib/api/client', () => ({ apiClient: { post: vi.fn(), get: vi.fn() } }));
 vi.mock('@/lib/api/conversations', () => ({
   getConversations: vi.fn().mockResolvedValue({ items: [], has_next: false }),

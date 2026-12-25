@@ -98,8 +98,24 @@ export function GuideBody({
     <>
       {showVerdict && <p className="font-semibold leading-relaxed">{guide.verdict}</p>}
       <ul className="list-disc space-y-1.5 pl-5 leading-relaxed marker:text-primary">
-        {guide.points.map((point) => (
-          <li key={point}>{point}</li>
+        {guide.points.map((point, index) => (
+          <li key={point}>
+            {point}
+            {guide.quotes?.[index] && (
+              <details className="group mt-0.5">
+                <summary className="inline-flex min-h-8 cursor-pointer list-none items-center rounded text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  {t('reading-guide.original')}
+                  <ChevronDown
+                    className="ml-0.5 h-3 w-3 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <blockquote className="border-l-2 border-signal pl-3 text-xs italic leading-relaxed text-muted-foreground">
+                  {guide.quotes[index]}
+                </blockquote>
+              </details>
+            )}
+          </li>
         ))}
       </ul>
       {guide.prerequisites.length > 0 && (

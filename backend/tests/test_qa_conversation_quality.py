@@ -13,6 +13,7 @@ from app.core.ai_busy import AIBusyError, busy_message
 from app.qa_agent import grounded_synthesis as synthesis
 from app.qa_agent.action_registry import ActionContext, PreviousAnswer, run_search
 from app.qa_agent.query_routing import (
+    about_own_stack,
     is_overview,
     named_article,
     needs_dispatcher,
@@ -156,7 +157,7 @@ def test_busy_message_gives_the_waiting_time():
         ("兩篇都提到 [1, 2]", "兩篇都提到 [1][2]"),
         ("【一般知識】Pod 是最小的部署單位。", "【一般知識】Pod 是最小的部署單位。"),
         ("摘要沒有提到人數。", "摘要沒有提到人數。"),
-        ("沒有出處的說法", "（以下沒有標明出處，未必來自文章）\n\n沒有出處的說法"),
+        ("沒有出處的說法", synthesis.NOT_FOUND),
     ],
 )
 def test_clean_answer(raw, cleaned):
@@ -190,3 +191,29 @@ def test_full_text_replaces_the_summary_in_the_prompt():
     prompt = synthesis.build_grounded_prompt("q", [article(1)], full_text="The whole text")
     assert "全文：\nThe whole text" in prompt
     assert "摘要：S" not in prompt
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("最近有什麼跟我用的東西有關", True),
+        ("最近有什麼會影響我的環境？", True),
+        ("我在用的技術有什麼更新", True),
+        ("有什麼新聞跟我有關？", True),
+        ("what's new in my stack", True),
+        ("這篇跟我有什麼關係？", False),
+        ("跟我說明什麼是 Pod", False),
+        ("我的專案該用 React 還是 Vue？", False),
+    ],
+)
+def test_about_own_stack(query, expected):
+    assert about_own_stack(query) is expected
+
+
+def test_commands_that_no_source_contains_are_flagged():
+    source = "Edit config.yaml and run `kubelet --pod-max-pids 100`"
+    assert "官方文件" not in synthesis.flag_unchecked_commands(
+        "執行 `kubelet --pod-max-pids 100`，看 `kubelet` [1]", source
+    )
+    assert "官方文件" in synthesis.flag_unchecked_commands("編輯 `/etc/rancher/k3s.yaml` [1]", source)
+    assert "官方文件" in synthesis.flag_unchecked_commands("這樣做 [1]\n```sh\nrm x\n```", source)

@@ -35,6 +35,13 @@ ANSWER_TOKENS = 900
 
 GENERAL_KNOWLEDGE = "【一般知識】"
 GENERAL_KNOWLEDGE_EN = "[General knowledge]"
+# Shown instead of an answer that names no source
+NOT_FOUND = "你的文章裡找不到能回答這題的內容，所以我不亂猜。最接近的是下面幾篇。"
+NOT_FOUND_EN = "Your articles do not answer this, so I will not guess. These come closest."
+_UNCHECKED = "（回答裡的指令或設定不是文章寫的，執行前請先查官方文件。）"
+_UNCHECKED_EN = (
+    "(The commands or settings here are not from the article. Check the official docs first.)"
+)
 
 # Leaves room for the reply within 8000 tokens a minute.
 FULL_TEXT_TOKENS = 4500
@@ -47,7 +54,8 @@ _SYSTEM_PROMPT = f"""你是替使用者讀技術文章的助理。使用者沒�
 2. 找不到的細節不可編造。只有摘要時說「摘要沒有提到」；有全文時說「文章沒有提到」。
    問到「跟我有什麼關係」時，先寫文章裡的事實並標編號，再另起一段用「我的推測：」說明可能的關聯，推測不標編號。其他情況不要推測，推測裡也不可出現數字。
 3. 使用者問術語、基本概念或先備知識，而文章沒有解釋時，用你的知識回答，該段開頭寫「{GENERAL_KNOWLEDGE}」（英文回答時寫「{GENERAL_KNOWLEDGE_EN}」），不要標文章編號。不要因為文章沒寫就拒答。
-4. 使用者說「第二篇」「這篇」時，指的是上一則回答裡的那一篇。看不出是哪篇就直接問他。
+4. 指令、檔案路徑、設定內容只能照抄文章。文章沒有寫就不要給，改說「文章沒有提到做法，請查官方文件」。
+5. 使用者說「第二篇」「這篇」時，指的是上一則回答裡的那一篇。看不出是哪篇就直接問他。
 
 寫法：
 - 第一句就回答問題，不要打招呼、不要重複問題。
@@ -144,6 +152,27 @@ def build_grounded_prompt(
     return "\n\n".join(parts)
 
 
+def _is_chinese(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def flag_unchecked_commands(answer: str, sources: str) -> str:
+    """Say so when code in the answer does not appear in what the model was given."""
+    blocks = re.findall(r"```\w*\n(.*?)```", answer, flags=re.DOTALL)
+    inline = re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", answer, flags=re.DOTALL))
+    lines = [line for block in blocks for line in block.split("\n")]
+    # Of inline code, only paths and commands with arguments; single words are names.
+    lines += [code for code in inline if "/" in code or " " in code.strip()]
+    known = _plain(sources)
+    if all(_plain(line) in known for line in lines):
+        return answer
+    return f"{answer}\n\n{_UNCHECKED if _is_chinese(answer) else _UNCHECKED_EN}"
+
+
 def _clean_answer(text: Optional[str], cut_off: bool = False) -> Optional[str]:
     if not text:
         return None
@@ -172,13 +201,7 @@ def _clean_answer(text: Optional[str], cut_off: bool = False) -> Optional[str]:
     ):
         return cleaned
     logger.warning("Synthesized answer lacks [n] citations (head=%r)", cleaned[:80])
-    chinese = any("\u4e00" <= ch <= "\u9fff" for ch in cleaned)
-    note = (
-        "（以下沒有標明出處，未必來自文章）"
-        if chinese
-        else "(No source given; this may not come from the articles.)"
-    )
-    return f"{note}\n\n{cleaned}"
+    return NOT_FOUND if _is_chinese(cleaned) else NOT_FOUND_EN
 
 
 def _drop_unfinished_sentence(text: str) -> str:
@@ -188,16 +211,12 @@ def _drop_unfinished_sentence(text: str) -> str:
 
 def keep_real_quotes(answer: str, full_text: Optional[str]) -> str:
     """Drop "> " quotes that are not in the article word for word."""
-
-    def plain(text: str) -> str:
-        return re.sub(r"[\W_]+", "", text).casefold()
-
-    source = plain(full_text or "")
+    source = _plain(full_text or "")
     kept: List[str] = []
     quotes = 0
     for line in answer.split("\n"):
         if line.lstrip().startswith(">"):
-            quote = plain(re.sub(r"\[\d{1,2}\]", "", line))
+            quote = _plain(re.sub(r"\[\d{1,2}\]", "", line))
             if len(quote) < 8 or quote not in source or quotes == MAX_QUOTES:
                 # The claim above still needs its source.
                 for mark in re.findall(r"\[\d{1,2}\]", line):
@@ -271,8 +290,19 @@ async def synthesize_grounded_answer(
             make_api_call, context=f"qa_grounding(query='{(query or '')[:50]}')"
         )
         choice = response.choices[0]
-        answer = _clean_answer(choice.message.content, cut_off=choice.finish_reason == "length")
-        return keep_real_quotes(answer, full_text) if answer else None
+        raw = choice.message.content
+        cut_off = choice.finish_reason == "length"
+        if raw and full_text and not _CITATION_RE.search(raw):
+            # About one article and quoting it: the quote is the source.
+            quoted = keep_real_quotes(raw, full_text)
+            if re.search(r"^> ", quoted, flags=re.MULTILINE):
+                raw = f"{quoted} [1]"
+        if raw and full_text:
+            raw = raw.replace("摘要沒有提到", "文章沒有提到").replace("摘要未提到", "文章沒有提到")
+        answer = _clean_answer(raw, cut_off)
+        if not answer or answer in (NOT_FOUND, NOT_FOUND_EN):
+            return answer
+        return flag_unchecked_commands(keep_real_quotes(answer, full_text), user_prompt)
     except (APIConnectionError, APITimeoutError, RateLimitError) as exc:
         raise AIBusyError(exc) from exc
     except Exception as exc:  # noqa: BLE001 - the found articles are still worth showing

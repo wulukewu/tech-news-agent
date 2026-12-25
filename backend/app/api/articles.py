@@ -6,6 +6,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Literal, cast
@@ -59,11 +60,34 @@ async def get_categories(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Failed to retrieve categories: {e!s}")
 
 
+_SYNONYMS = {
+    term: r"資安|資訊安全|漏洞|安全更新|\msecurity|\mvulnerabilit|\mCVE-" for term in ("資安", "資訊安全", "漏洞")
+}
+
+
+def search_filter(term: str) -> str:
+    """PostgREST filter on title and summary. Latin words match from their start, so
+    "rust" finds "Rust" but not "trust"."""
+    if term in _SYNONYMS:
+        operator, pattern = "imatch", _SYNONYMS[term]
+    elif re.match(r"[A-Za-z0-9]", term):
+        operator, pattern = "imatch", r"\m" + re.sub(r"([^\w\s])", r"\\\1", term)
+    else:
+        operator, pattern = "ilike", f"%{term}%"
+    quoted = pattern.replace("\\", "\\\\").replace('"', '\\"')
+    return ",".join(f'{column}.{operator}."{quoted}"' for column in ("title", "ai_summary"))
+
+
 @router.get("/today", response_model=SuccessResponse[TodayPicks])
-def get_today(current_user: dict = Depends(get_current_user)):
+def get_today(
+    seen: list[UUID] = Query([], max_length=100, description="Articles shown on an earlier day"),
+    current_user: dict = Depends(get_current_user),
+):
     """The few new articles this user should know about today."""
     client = SupabaseService(validate_connection=False).client
-    return success_response(get_today_picks(client, str(current_user["user_id"])))
+    return success_response(
+        get_today_picks(client, str(current_user["user_id"]), seen={str(i) for i in seen})
+    )
 
 
 @router.get("/me", response_model=PaginatedResponse[ArticleResponse])
@@ -121,9 +145,11 @@ async def get_my_articles(
                 query = query.in_("feeds.category", category)
             if min_tinkering:
                 query = query.gte("tinkering_index", min_tinkering)
+            if min_tinkering or sort == "tinkering":
+                # Depth is a guess until the AI has read the article.
+                query = query.neq("reading_guide->>basis", "summary")
             if search and search.strip():
-                term = search.strip().replace("\\", "\\\\").replace('"', '\\"')
-                query = query.or_(f'title.ilike."%{term}%",ai_summary.ilike."%{term}%"')
+                query = query.or_(search_filter(search.strip()))
             return query
 
         def fetch_page(columns: str):

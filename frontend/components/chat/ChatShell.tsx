@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { usePathname } from 'next/navigation';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
+import { hasBottomNav } from '@/components/BottomNav';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api/client';
 import { retryMinutes } from '@/lib/api/errors';
@@ -81,6 +83,7 @@ export function ChatShell({
   initialArticleTitle?: string | null;
 }) {
   const { t } = useI18n();
+  const pathname = usePathname() ?? '';
 
   const [activeId, setActiveId] = useState<string | null>(initialId);
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
@@ -393,7 +396,12 @@ export function ChatShell({
   const headerButton = 'h-11 w-11 flex-shrink-0 cursor-pointer p-0';
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-16 z-30 flex overflow-hidden border-t bg-background">
+    <div
+      className={cn(
+        'fixed inset-x-0 bottom-0 top-16 z-30 flex overflow-hidden border-t bg-background',
+        hasBottomNav(pathname) && 'bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0'
+      )}
+    >
       {historyInline && historyVisible && history('w-64 flex-shrink-0 border-r')}
 
       <div className="flex min-w-0 flex-1 flex-col">

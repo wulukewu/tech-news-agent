@@ -5,13 +5,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.api.articles import get_my_articles
+from app.api.articles import get_my_articles, search_filter
 from app.api.feeds import _feed_health
 
 
 def _chain(data, count=0):
     query = MagicMock()
-    for name in ("select", "eq", "in_", "or_", "gte", "order", "range", "is_"):
+    for name in ("select", "eq", "in_", "or_", "gte", "order", "range", "is_", "neq"):
         getattr(query, name).return_value = query
     query.not_ = query
     query.execute.return_value = MagicMock(data=data, count=count)
@@ -41,7 +41,13 @@ async def test_articles_filters_are_applied_server_side():
     # A category containing a comma stays one category
     articles.in_.assert_any_call("feeds.category", ["Self-Hosted, FOSS & Privacy"])
     articles.gte.assert_any_call("tinkering_index", 4)
-    articles.or_.assert_any_call('title.ilike."%say \\"hi\\"%",ai_summary.ilike."%say \\"hi\\"%"')
+    # Latin words match from their start: "say" but not "essay"
+    articles.or_.assert_any_call(search_filter('say "hi"'))
+    assert search_filter("rust") == r'title.imatch."\\mrust",ai_summary.imatch."\\mrust"'
+    assert search_filter("系統") == 'title.ilike."%系統%",ai_summary.ilike."%系統%"'
+    assert "漏洞" in search_filter("資安")
+    # Depth only counts for articles that were read
+    articles.neq.assert_any_call("reading_guide->>basis", "summary")
     articles.range.assert_called_once_with(20, 39)
     # No publication time window: older articles stay reachable
     assert not any(call.args[0] == "published_at" for call in articles.gte.call_args_list)

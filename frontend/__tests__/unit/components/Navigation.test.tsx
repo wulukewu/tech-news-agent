@@ -51,9 +51,9 @@ describe('Navigation', () => {
     expect(hrefs).toEqual([
       '/app/today',
       '/app/articles',
+      '/app/chat',
       '/app/reading-list',
       '/app/subscriptions',
-      '/app/chat',
       '/app/learning',
       '/app/knowledge-graph',
       '/app/insights',
@@ -68,13 +68,14 @@ describe('Navigation', () => {
   it('should group learning pages under a keyboard-operable menu', async () => {
     const user = userEvent.setup();
     render(<Navigation />);
-    const trigger = screen.getByRole('button', { name: 'Learning' });
+    const trigger = screen.getByRole('button', { name: 'More' });
     trigger.focus();
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
       '/app/learning',
       '/app/knowledge-graph',
+      '/app/insights',
     ]);
     await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
     await user.keyboard('{Escape}');

@@ -48,6 +48,35 @@ def named_article(query: str) -> str | None:
     return (match[1] or match[2]).strip() if match else None
 
 
+_OWN_STACK = re.compile(
+    r"我(們)?(現在|目前|正)?在?用的|我(們)?的(環境|技術|系統|伺服器|主機|專案|服務|工具)"
+    r"|(跟|和|與)我(們)?(有關|相關|有什麼關係)|影響(到)?我"
+    r"|\b(my|our) (stack|setup|environment|servers?|tools|projects?)\b|\b(what|things) i use\b"
+    r"|\baffects? me\b",
+    re.IGNORECASE,
+)
+_CHANGES = re.compile(
+    r"最近|最新|今天|本週|這週|近期|更新|升級|漏洞|影響|有關|相關|有什麼關係|注意|停止支援|過期"
+    r"|\b(recent|latest|new|today|this week|updates?|upgrade|vulnerabilit|affects?|eol|attention)",
+    re.IGNORECASE,
+)
+
+
+def concerns_user(query: str) -> bool:
+    """Asks what something means for the user's own technologies."""
+    return bool(_OWN_STACK.search(query))
+
+
+def about_own_stack(query: str) -> bool:
+    """Asks what changed for the technologies the user runs, not about one article."""
+    return bool(
+        _OWN_STACK.search(query)
+        and _CHANGES.search(query)
+        and not named_article(query)
+        and not refers_back(query)
+    )
+
+
 def is_overview(query: str) -> bool:
     """Asks what is new in general, e.g. "我訂閱的來源最近有什麼重點？"."""
     return bool(_RECENT.search(query) or "訂閱" in query) and len(_FILLER.sub("", query)) <= 2

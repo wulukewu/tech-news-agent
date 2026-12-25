@@ -33,7 +33,8 @@
     "open-menu": "開啟選單",
     "close-menu": "關閉選單",
     "reminders-pending": "智能提醒，{count} 則未讀",
-    "bottom-menu": "常用頁面"
+    "bottom-menu": "常用頁面",
+    "more": "更多"
   },
   "pages": {
     "landing": {
@@ -765,7 +766,9 @@
     "takeaway-prefix": "1秒核心技術精華",
     "tinkering-aria": "技術深度：{index} / 5 - {description}",
     "depth-label": "技術深度",
-    "action-failed": "操作失敗，請再試一次。"
+    "action-failed": "操作失敗，請再試一次。",
+    "not-read-yet": "AI 還沒讀全文",
+    "summary-only": "只有摘要"
   },
   "articles-page": {
     "loading-more-sr": "載入更多文章...",
@@ -1033,7 +1036,6 @@
     "update-failed": "更新失敗，請稍後再試。",
     "export-failed": "匯出失敗，請稍後再試。",
     "example-ai": "最近有哪些關於 AI 的文章？",
-    "example-system-design": "有什麼關於系統設計的深度文章？",
     "example-typescript": "TypeScript 最近有哪些新功能？",
     "example-containers": "Docker 和 Kubernetes 最近有什麼更新？",
     "quick-prompt-conclusion-text": "請分析《{title}》這篇文章，整理出三個最核心的結論與技術重點。",
@@ -1054,7 +1056,8 @@
     "article-ask-points": "用白話講這篇的重點",
     "article-ask-before": "讀這篇之前要先懂什麼？",
     "article-ask-me": "這篇對寫程式的人有什麼用？",
-    "article-ask-limits": "這個做法有什麼限制或缺點？"
+    "article-ask-limits": "這個做法有什麼限制或缺點？",
+    "example-stack": "最近有什麼會影響我在用的技術？"
   },
   "learning": {
     "title": "學習路徑",
@@ -1247,15 +1250,14 @@
     "audience": "適合誰",
     "full": "AI 讀過全文後整理，可能有誤。",
     "partial": "文章很長，AI 只讀了節錄，可能有誤。",
-    "no-full-text": "這篇的原文需要付費或無法讀取，AI 只有摘要。"
+    "no-full-text": "這篇的原文需要付費或無法讀取，AI 只有摘要。",
+    "original": "原文"
   },
   "today": {
     "title": "今天重點",
-    "summary-day": "過去 24 小時有 {total} 篇新文章，替你挑出 {count} 篇。",
     "summary-days": "最近 {days} 天有 {total} 篇新文章，替你挑出 {count} 篇。",
     "why-goal": "和你的學習目標「{goal}」有關",
     "why-saved": "你存過 {count} 篇這類文章",
-    "why-audience": "適合：{audience}",
     "done": "看完這幾篇，今天就夠了。",
     "more": "還想看：其餘 {count} 篇",
     "browse": "看所有文章",
@@ -1269,11 +1271,50 @@
     "topics-adjust": "調整訂閱",
     "topics-failed": "沒有存成功，請再試一次。",
     "topic-ai": "AI 與機器學習",
-    "topic-code": "程式語言與網頁開發",
+    "topic-code": "程式語言",
     "topic-cloud": "雲端與維運",
     "topic-systems": "系統設計",
     "topic-security": "資訊安全",
     "topic-tools": "開發工具與官方更新",
-    "topic-industry": "產業與工程文化"
+    "topic-industry": "產業與工程文化",
+    "why-stack": "你在用 {name}",
+    "why-security": "資安消息",
+    "why-release": "新版本或新發布",
+    "articles-title": "值得知道的文章",
+    "topic-web": "網頁前端"
+  },
+  "stack": {
+    "title": "影響你在用的技術",
+    "edit": "編輯",
+    "start": "填你在用的技術，看什麼會影響你",
+    "setup-title": "你在用哪些技術？",
+    "setup-desc": "有新版本、停止支援或已被攻擊的漏洞時，會第一個告訴你。文章也會優先挑跟它們有關的。",
+    "input-label": "新增技術",
+    "placeholder": "例如 Kubernetes 1.36 或 k3s",
+    "add": "加入",
+    "common": "常見的技術",
+    "remove": "移除 {name}",
+    "hint": "加上版本會更準，例如「Proxmox VE 8」。清單上沒有的開源專案，可以填 GitHub 的 owner/repo。",
+    "save": "儲存",
+    "skip": "先跳過",
+    "save-failed": "沒有存成功，請再試一次。",
+    "nothing": "最近沒有查到停止支援、被攻擊的漏洞或新版本。",
+    "quiet": "沒有新狀況：{names}",
+    "latest": "目前最新版本：{names}",
+    "unknown": "查不到版本資料，只會比對文章：{names}",
+    "sources": "資料來自 endoflife.date、GitHub 與 CISA 已遭利用漏洞清單，不是 AI 寫的。",
+    "more": "再看 {count} 項",
+    "alert-exploited": "{label} 已被實際攻擊（{date} 列入清單），請確認你的版本",
+    "alert-eol": "原廠已在 {date} 停止支援",
+    "alert-eol_soon": "原廠將在 {date} 停止支援",
+    "alert-release": "{date} 發布 {label}",
+    "supported": "仍受支援的版本：{versions}",
+    "dismiss": "知道了",
+    "undo": "放回來",
+    "show-done": "已知道的 {count} 項",
+    "hide-done": "收起已知道的",
+    "all-done": "沒有新的事。",
+    "also": "同產品還有：{list}",
+    "distribution": "如果你裝的是發行版（例如 Ubuntu）的套件，安全更新由發行版提供，日期可能不同。"
   }
 }

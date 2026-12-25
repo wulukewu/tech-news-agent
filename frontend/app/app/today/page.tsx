@@ -1,35 +1,50 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState } from '@/app/app/articles/components/EmptyState';
 import { ArticleCard } from '@/components/ArticleCard';
-import { Page, PageHeader } from '@/components/layout';
+import { Page, PageHeader, SectionTitle } from '@/components/layout';
 import { ArticleFeedSkeleton } from '@/components/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
 import { fetchToday } from '@/lib/api/articles';
+import { fetchStack } from '@/lib/api/stack';
 import { articleKeys } from '@/lib/hooks/useArticles';
 import { articleChatHref } from '@/lib/utils/article-chat';
+import { markShown, seenBefore } from '@/lib/utils/seen-picks';
 import type { TodayPick } from '@/types/article';
+import { StackPanel, stackKey } from './StackPanel';
 import { TopicPicker } from './TopicPicker';
+
+const STACK_SKIPPED_KEY = 'stack-setup-skipped';
 
 export default function TodayPage() {
   const router = useRouter();
   const { t } = useI18n();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: articleKeys.today(),
-    queryFn: fetchToday,
+    queryFn: () => fetchToday(seenBefore()),
     staleTime: 5 * 60 * 1000,
   });
 
-  const why = ({ reason, readingGuide }: TodayPick) => {
+  // One question at a time: what they run, then what they want to read about.
+  const [stackSkipped, setStackSkipped] = useState(true);
+  useEffect(() => setStackSkipped(localStorage.getItem(STACK_SKIPPED_KEY) === '1'), []);
+  const { data: stack } = useQuery({ queryKey: stackKey, queryFn: fetchStack, enabled: false });
+  const askingStack = !stackSkipped && stack?.length === 0;
+
+  useEffect(() => {
+    if (data) markShown(data.articles.map((article) => article.id));
+  }, [data]);
+
+  const why = ({ reason }: TodayPick) => {
+    if (reason?.kind === 'stack') return t('today.why-stack', { name: reason.value });
     if (reason?.kind === 'goal') return t('today.why-goal', { goal: reason.value });
     if (reason?.kind === 'saved') return t('today.why-saved', { count: reason.count ?? 0 });
-    return readingGuide?.audience
-      ? t('today.why-audience', { audience: readingGuide.audience })
-      : undefined;
+    return reason ? t(`today.why-${reason.kind}`) : undefined;
   };
 
   const picks = data?.articles ?? [];
@@ -41,14 +56,24 @@ export default function TodayPage() {
         title={t('today.title')}
         description={
           picks.length > 0 &&
-          t(data?.days === 1 ? 'today.summary-day' : 'today.summary-days', {
-            days: data?.days ?? 1,
+          t('today.summary-days', {
+            days: data?.days ?? 0,
             total: data?.total ?? 0,
             count: picks.length,
           })
         }
       />
-      <TopicPicker />
+      <StackPanel
+        onSkip={
+          stackSkipped
+            ? undefined
+            : () => {
+                localStorage.setItem(STACK_SKIPPED_KEY, '1');
+                setStackSkipped(true);
+              }
+        }
+      />
+      {stack && !askingStack && <TopicPicker />}
 
       {isLoading ? (
         <ArticleFeedSkeleton />
@@ -66,6 +91,7 @@ export default function TodayPage() {
         </section>
       ) : (
         <>
+          {(stack?.length ?? 0) > 0 && <SectionTitle>{t('today.articles-title')}</SectionTitle>}
           <ol
             aria-label={t('today.title')}
             className="grid grid-cols-1 gap-4 has-[[data-guide-open]]:items-start md:grid-cols-2 [&>*]:min-w-0"

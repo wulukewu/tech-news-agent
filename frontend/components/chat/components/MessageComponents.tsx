@@ -138,7 +138,7 @@ export function Markdown({
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (line.startsWith('```')) {
+    if (line.trimStart().startsWith('```')) {
       if (inCodeBlock) {
         elements.push(
           <pre
@@ -158,7 +158,7 @@ export function Markdown({
       } else {
         flushList(i);
         inCodeBlock = true;
-        codeBlockLang = line.slice(3).trim();
+        codeBlockLang = line.trim().slice(3).trim();
       }
       continue;
     }

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from app.schemas.article import trusted_summary
 from app.services.supabase_service import SupabaseService
 
 if TYPE_CHECKING:
@@ -229,7 +230,10 @@ class ArticleSearchOutcome:
 
 
 def _to_article(row: Dict[str, Any], relevance: float = 0.0) -> ArticleSummaryResponse:
-    summary = row.get("ai_summary") or ""
+    summary = (
+        trusted_summary(row.get("ai_summary"), row.get("published_at"), row.get("reading_guide"))
+        or ""
+    )
     return ArticleSummaryResponse(
         article_id=str(row["id"]),
         title=row.get("title") or "",
@@ -255,7 +259,7 @@ async def _find_article(column: str, value: str) -> Optional[ArticleSummaryRespo
         rows = (
             _get_supabase()
             .client.table("articles")
-            .select("id, title, url, ai_summary, published_at, category")
+            .select("id, title, url, ai_summary, reading_guide, published_at, category")
             .eq(column, value)
             .limit(1)
             .execute()
@@ -264,6 +268,19 @@ async def _find_article(column: str, value: str) -> Optional[ArticleSummaryRespo
     except Exception as e:
         logger.warning("Article lookup failed: %s", e)
         return None
+
+
+async def _articles_by_id(ids: List[str]) -> List[ArticleSummaryResponse]:
+    """These articles, in the order asked for."""
+    rows = (
+        _get_supabase()
+        .client.table("articles")
+        .select("id, title, url, ai_summary, reading_guide, published_at, category")
+        .in_("id", ids)
+        .execute()
+    ).data
+    by_id = {row["id"]: row for row in rows}
+    return [_to_article(by_id[i]) for i in ids if i in by_id]
 
 
 async def _recent_subscribed_articles(
@@ -277,7 +294,7 @@ async def _recent_subscribed_articles(
             return []
         rows = (
             client.table("articles")
-            .select("id, title, url, ai_summary, published_at, category, feed_id")
+            .select("id, title, url, ai_summary, reading_guide, published_at, category, feed_id")
             .in_("feed_id", feed_ids)
             .not_.is_("ai_summary", "null")
             .order("published_at", desc=True)
@@ -349,11 +366,9 @@ async def _search_articles_by_query(
             ).data
             if rows:
                 own = _only_from(client, rows, feed_ids) if feed_ids else rows
+                best = _with_guides(client, (own or rows)[:_RESULTS])
                 return ArticleSearchOutcome(
-                    [
-                        _to_article(row, float(row.get("similarity", 0)))
-                        for row in (own or rows)[:_RESULTS]
-                    ],
+                    [_to_article(row, float(row.get("similarity", 0))) for row in best],
                     mode="vector",
                     outside_subscriptions=not own,
                 )
@@ -361,6 +376,18 @@ async def _search_articles_by_query(
             logger.warning("Vector search failed, falling back to keyword: %s", e)
 
     return _keyword_search(client, query, feed_ids)
+
+
+def _with_guides(client: Any, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The search function does not return the guide, which says if a summary can be trusted."""
+    found = (
+        client.table("articles")
+        .select("id, reading_guide")
+        .in_("id", [str(row["id"]) for row in rows])
+        .execute()
+    )
+    guides = {row["id"]: row.get("reading_guide") for row in found.data or []}
+    return [{**row, "reading_guide": guides.get(row["id"])} for row in rows]
 
 
 def _only_from(client: Any, rows: List[Dict[str, Any]], feed_ids: List[str]) -> List[Dict]:
@@ -394,7 +421,9 @@ def _keyword_search(client: Any, query: str, feed_ids: List[str]) -> ArticleSear
     try:
         rows = (
             client.table("articles")
-            .select("id, title, url, ai_summary, published_at, category, feed_id, feeds(category)")
+            .select(
+                "id, title, url, ai_summary, reading_guide, published_at, category, feed_id, feeds(category)"
+            )
             .or_(filters)
             .order("published_at", desc=True)
             .limit(_CANDIDATES)
@@ -646,7 +675,7 @@ async def _process_query_with_intent(
     import time
 
     from app.qa_agent.agent_dispatcher import QAAgentDispatcher
-    from app.qa_agent.query_routing import needs_dispatcher
+    from app.qa_agent.query_routing import about_own_stack, needs_dispatcher
 
     start_time = time.time()
     supabase = _get_supabase()
@@ -698,7 +727,7 @@ async def _process_query_with_intent(
         logger.warning(f"Failed to fetch conversation history for {conversation_id}: {e}")
 
     # 3. Only ask the dispatcher when the message may be more than a question
-    if article_id is None and needs_dispatcher(query):
+    if article_id is None and needs_dispatcher(query) and not about_own_stack(query):
         dispatch_result = await QAAgentDispatcher(supabase_service=supabase).dispatch(
             user_id=user_id,
             discord_id=discord_id,

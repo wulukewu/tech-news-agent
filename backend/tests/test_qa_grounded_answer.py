@@ -371,13 +371,13 @@ async def test_synthesis_sends_numbered_context_to_llm():
 
 
 @pytest.mark.asyncio
-async def test_citationless_answers_are_labelled():
-    """Unattributed output is shown, but says that it has no source."""
+async def test_citationless_answers_are_not_shown():
+    """Text that names no source is replaced by an honest refusal."""
     stub = make_llm_stub("一段完全沒有引用標記的回答")
-    from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+    from app.qa_agent.grounded_synthesis import NOT_FOUND, synthesize_grounded_answer
 
     answer = await synthesize_grounded_answer("q", [make_article(1)], llm_service=stub)
-    assert answer.startswith("（以下沒有標明出處")
+    assert answer == NOT_FOUND
 
 
 @pytest.mark.asyncio
@@ -447,10 +447,10 @@ class TestInsufficiencyRefusalPassthrough:
         assert answer is not None
         assert "不足以回答" in answer
 
-    async def test_citationless_blather_is_labelled(self):
+    async def test_citationless_blather_is_not_shown(self):
         from types import SimpleNamespace
 
-        from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+        from app.qa_agent.grounded_synthesis import NOT_FOUND, synthesize_grounded_answer
 
         resp = SimpleNamespace(
             choices=[
@@ -474,7 +474,7 @@ class TestInsufficiencyRefusalPassthrough:
                 return await fn()
 
         answer = await synthesize_grounded_answer("Q?", [make_article(1)], llm_service=_Svc())
-        assert answer.startswith("（以下沒有標明出處")
+        assert answer == NOT_FOUND
 
 
 class TestKeywordSubstringRanking:
