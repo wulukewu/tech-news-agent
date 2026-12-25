@@ -19,6 +19,7 @@ from app.core.groq_client import groq_http_client
 from app.core.groq_pacing import background_pacer, mark_background
 from app.core.model_config import fast_model, smart_model
 from app.schemas.article import AIAnalysis, ArticleSchema
+from app.services.article_depth import depth_index
 
 logger = logging.getLogger(__name__)
 
@@ -173,32 +174,13 @@ class LLMService:
             content = content.replace("```json", "").replace("```", "").strip()
             data = json.loads(content)
 
-            # 提取 LLM 回傳的原始指標分數，在 Python 端進行權重公式計算
-            practical = int(data.get("practical_complexity", 1))
-            theoretical = int(data.get("theoretical_depth", 1))
-            actionability = int(data.get("actionability", 1))
             content_type = data.get("content_type", "news")
-
-            # 邊界值防禦：限制在 1-5 範圍內
-            practical = max(1, min(5, practical))
-            theoretical = max(1, min(5, theoretical))
-            actionability = max(1, min(5, actionability))
-
-            # 針對 news 和 opinion 的實作複雜度強制設上限
-            if content_type in ("news", "opinion"):
-                practical = max(1, min(2, practical))
-
-            # 依據 content_type 進行加權公式計算
-            if content_type in ("tutorial", "project"):
-                raw_score = 0.5 * practical + 0.3 * theoretical + 0.2 * actionability
-            elif content_type in ("guide", "reference"):
-                raw_score = 0.3 * practical + 0.4 * theoretical + 0.3 * actionability
-            else:  # news / opinion / 預設
-                raw_score = 0.1 * practical + 0.6 * theoretical + 0.3 * actionability
-
-            # 嚴格的 Python 四捨五入
-            tinkering_index = int(raw_score + 0.5)
-            tinkering_index = max(1, min(5, tinkering_index))
+            tinkering_index = depth_index(
+                content_type,
+                data.get("practical_complexity", 1),
+                data.get("theoretical_depth", 1),
+                data.get("actionability", 1),
+            )
 
             # 寫入 AIAnalysis，保持與舊 Schema 欄位相容
             return AIAnalysis(
@@ -314,6 +296,9 @@ class LLMService:
         async def process_article(article: ArticleSchema) -> ArticleSchema:
             nonlocal tinkering_failed_count, tinkering_success_count
             nonlocal summary_failed_count, summary_success_count
+
+            if article.tinkering_index is not None and article.ai_summary is not None:
+                return article  # already read in full
 
             async with semaphore:
                 # Add delay to respect rate limits (skip in test environment)

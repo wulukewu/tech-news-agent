@@ -22,7 +22,8 @@ interface ArticleGridProps {
 }
 
 const GRID_CLASSES = {
-  card: 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0',
+  // An open guide makes its card tall; the others in the row keep their own height.
+  card: 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 has-[[data-guide-open]]:items-start [&>*]:min-w-0',
   list: 'flex flex-col gap-4',
   compact: 'flex flex-col gap-2',
 };
@@ -49,7 +50,7 @@ export function ArticleGrid({
           <div
             key={article.id}
             role="listitem"
-            className={cn('h-full', isLead && 'md:col-span-2 lg:row-span-2')}
+            className={cn(isLead && 'md:col-span-2 lg:row-span-2')}
           >
             <ArticleCard
               {...cardProps}

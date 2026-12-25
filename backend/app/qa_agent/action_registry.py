@@ -49,6 +49,8 @@ class ActionContext:
     started_at: float = field(default_factory=time.monotonic)
     # The last answer that listed articles, for follow-up questions
     previous: Optional[PreviousAnswer] = None
+    # Set when the question was asked from an article
+    article_id: Optional[str] = None
 
 
 @dataclass
@@ -167,21 +169,46 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
 
 async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
     from app.api import _qa_helpers as helpers
-    from app.qa_agent.query_routing import is_overview, named_article, refers_back
+    from app.qa_agent.query_routing import is_overview, named_article, referred_index, refers_back
 
     title = named_article(ctx.query)
-    if title:
-        named = await helpers._find_article_by_title(title)
+    if ctx.article_id or title:
+        named = await (
+            helpers._find_article("id", ctx.article_id)
+            if ctx.article_id
+            else helpers._find_article("title", title)
+        )
         if named:
             return helpers.ArticleSearchOutcome([named], mode="title")
     if ctx.previous and refers_back(ctx.query):
-        # Keep the numbering the user sees, so "the second one" stays the second one.
-        return helpers.ArticleSearchOutcome(ctx.previous.articles, mode="previous")
+        earlier = ctx.previous.articles
+        index = referred_index(ctx.query, len(earlier))
+        # When it is clear which one is meant, only that one, so it can be read in full.
+        # Otherwise all of them, numbered as the user sees them.
+        meant = earlier if index is None else [earlier[index]]
+        return helpers.ArticleSearchOutcome(meant, mode="previous")
     if is_overview(ctx.query):
         recent = await helpers._recent_subscribed_articles(ctx.user_id)
         if recent:
             return helpers.ArticleSearchOutcome(recent, mode="recent")
-    return await helpers._search_articles_by_query(search_query, user_id=ctx.user_id)
+    found = await helpers._search_articles_by_query(search_query, user_id=ctx.user_id)
+    if not found.articles and ctx.previous:
+        # Nothing of its own to search for, so it continues the conversation.
+        return helpers.ArticleSearchOutcome(ctx.previous.articles, mode="previous")
+    return found
+
+
+async def _full_text(ctx: ActionContext, articles: List[Any]) -> Optional[str]:
+    """The text of the article, when the question is about exactly one."""
+    if len(articles) != 1:
+        return None
+    from app.services.article_reader import get_content
+
+    try:
+        return await get_content(ctx.supabase.client, articles[0].article_id)
+    except Exception as exc:  # noqa: BLE001 - the summary still answers something
+        logger.warning(f"Could not load the text of article {articles[0].article_id}: {exc}")
+        return None
 
 
 async def run_search(ctx: ActionContext) -> ActionResult:
@@ -211,9 +238,15 @@ async def run_search(ctx: ActionContext) -> ActionResult:
         )
 
     previous = (ctx.previous.question, ctx.previous.answer) if ctx.previous else None
+    question = ctx.query
+    if outcome.mode == "previous" and len(articles) == 1:
+        # The article is numbered [1] below, whatever its number was before.
+        question += f"\n（使用者指的是《{articles[0].title}》）"
     answer: Optional[str] = None
     try:
-        answer = await synthesize_grounded_answer(ctx.query, articles, previous=previous)
+        answer = await synthesize_grounded_answer(
+            question, articles, previous=previous, full_text=await _full_text(ctx, articles)
+        )
     except AIBusyError as busy:
         # The search itself worked, so show what it found.
         insights = [f"{busy.message}先列出相關文章："]

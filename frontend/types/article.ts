@@ -6,6 +6,19 @@
  * - 10.4: THE page SHALL support pagination with "Load More" button or infinite scroll
  */
 
+/** What the AI made of the full article */
+export interface ReadingGuide {
+  /** "partial" for long articles; "summary" when the page could not be read */
+  basis: 'full' | 'partial' | 'summary';
+  verdict: string;
+  points: string[];
+  prerequisites: { term: string; meaning: string }[];
+  audience: string | null;
+  /** Heading of the section most worth reading in the original */
+  section: string | null;
+  section_reason: string | null;
+}
+
 /**
  * Article interface representing a single article from an RSS feed
  */
@@ -30,6 +43,7 @@ export interface Article {
   aiSummary: string | null;
   /** Actionable technical takeaway (1-second takeaway) */
   actionableTakeaway?: string | null;
+  readingGuide?: ReadingGuide | null;
   /** Whether the article is already in the user's reading list */
   isInReadingList: boolean;
   /** Reading status from reading list: 'read' | 'unread' | null */

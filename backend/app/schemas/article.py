@@ -62,6 +62,10 @@ class ArticleSchema(BaseModel):
     # 文章內容（僅在處理流程中使用，不存 DB）
     content_preview: str | None = None  # RSS description 或爬取的文章內容
 
+    # 全文與 AI 導讀（見 app/services/article_reader.py）
+    content: str | None = None
+    reading_guide: dict | None = None
+
     # 移除的欄位：
     # - content_preview: 不再需要，使用 ai_summary 替代
     # - raw_data: 不再需要，資料庫結構化儲存
@@ -138,6 +142,9 @@ class ArticleResponse(BaseModel):
     ai_summary: str | None = Field(None, description="AI 摘要", serialization_alias="aiSummary")
     actionable_takeaway: str | None = Field(
         None, description="1秒核心技術精華", serialization_alias="actionableTakeaway"
+    )
+    reading_guide: dict | None = Field(
+        None, description="AI 導讀", serialization_alias="readingGuide"
     )
     feed_name: str = Field(..., description="來源名稱", serialization_alias="feedName")
     category: str = Field(..., description="分類")

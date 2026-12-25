@@ -7,6 +7,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from app.core.config import settings
 from app.core.exceptions import SupabaseServiceError
 from app.schemas.article import BatchResult
+from app.services.article_reader import read_articles
 from app.services.llm_service import LLMService
 from app.services.rss_service import RSSService
 from app.services.supabase_service import SupabaseService
@@ -190,6 +191,7 @@ async def background_fetch_job():
                 )
 
                 # Re-process with LLM
+                await read_articles(llm, articles_to_reprocess)
                 reprocessed_articles = await llm.evaluate_batch(articles_to_reprocess)
 
                 # Convert to dict format and update in database
@@ -204,6 +206,8 @@ async def background_fetch_job():
                         "actionable_takeaway": article.ai_analysis.actionable_takeaway
                         if article.ai_analysis
                         else None,
+                        "content": article.content,
+                        "reading_guide": article.reading_guide,
                     }
                     articles_to_update.append(article_dict)
 
@@ -270,6 +274,7 @@ async def background_fetch_job():
                 logger.info(
                     f"Stage 3 (Batch {batch_idx + 1}): Analyzing {len(batch_articles)} articles with LLM"
                 )
+                await read_articles(llm, batch_articles)
                 analyzed_articles = await llm.evaluate_batch(batch_articles)
 
                 logger.info(f"LLM analysis completed for batch {batch_idx + 1}")
@@ -323,6 +328,8 @@ async def background_fetch_job():
                             "embedding": article.embedding,
                             "category": article.category,
                             "content_type": article.content_type,
+                            "content": article.content,
+                            "reading_guide": article.reading_guide,
                         }
                     )
 

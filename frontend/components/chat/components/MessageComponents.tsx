@@ -8,7 +8,12 @@ import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { type ConversationMessage } from '@/lib/api/conversations';
 import { Bot, User, ExternalLink, BookOpen, MessageSquare } from 'lucide-react';
-import { type ArticleSummary, type QAResponse, EXAMPLE_QUERY_KEYS } from '../types';
+import {
+  type ArticleSummary,
+  type QAResponse,
+  ARTICLE_QUERY_KEYS,
+  EXAMPLE_QUERY_KEYS,
+} from '../types';
 import { PlatformBadge } from '../PlatformBadge';
 
 // ─── Minimal Safe Markdown Parser ──────────────────────────────────────────
@@ -160,6 +165,19 @@ export function Markdown({
 
     if (inCodeBlock) {
       codeBlockLines.push(line);
+      continue;
+    }
+
+    if (line.startsWith('> ')) {
+      flushList(i);
+      elements.push(
+        <blockquote
+          key={`quote-${i}`}
+          className="my-2 border-l-2 border-signal pl-3 text-sm italic leading-relaxed text-muted-foreground"
+        >
+          {line.slice(2)}
+        </blockquote>
+      );
       continue;
     }
 
@@ -513,20 +531,32 @@ export function MessageBubble({ message }: { message: ConversationMessage }) {
 
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
-export function EmptyState({ onExampleClick }: { onExampleClick: (q: string) => void }) {
+export function EmptyState({
+  onExampleClick,
+  articleTitle,
+}: {
+  onExampleClick: (q: string) => void;
+  /** Suggest questions about this article instead */
+  articleTitle?: string;
+}) {
   const { t } = useI18n();
+  const suggestions = articleTitle ? ARTICLE_QUERY_KEYS : EXAMPLE_QUERY_KEYS;
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-1 py-6 text-center">
       <div className="mb-4 hidden h-16 w-16 items-center justify-center rounded-full bg-primary/10 sm:flex">
         <Bot className="h-8 w-8 text-primary" aria-hidden="true" />
       </div>
-      <h2 className="text-xl font-semibold mb-2">{t('chat.empty-title')}</h2>
-      <p className="text-muted-foreground text-sm max-w-sm mb-6">{t('chat.empty-description')}</p>
+      <h2 className="mb-2 max-w-xl text-balance break-words text-xl font-semibold">
+        {articleTitle || t('chat.empty-title')}
+      </h2>
+      <p className="mb-6 max-w-sm text-sm text-muted-foreground">
+        {articleTitle ? t('chat.article-empty-desc') : t('chat.empty-description')}
+      </p>
       <div className="w-full max-w-md space-y-2">
         <p className="text-xs font-medium text-muted-foreground mb-3">
           {t('chat.example-queries-label')}
         </p>
-        {EXAMPLE_QUERY_KEYS.map((key) => (
+        {suggestions.map((key) => (
           <button
             key={key}
             onClick={() => onExampleClick(t(key))}

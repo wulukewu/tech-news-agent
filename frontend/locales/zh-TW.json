@@ -1031,7 +1031,6 @@
     "close-panel": "關閉面板",
     "update-failed": "更新失敗，請稍後再試。",
     "export-failed": "匯出失敗，請稍後再試。",
-    "analyze-article": "幫我深入分析這篇文章：{title}",
     "example-ai": "最近有哪些關於 AI 的文章？",
     "example-system-design": "有什麼關於系統設計的深度文章？",
     "example-typescript": "TypeScript 最近有哪些新功能？",
@@ -1049,7 +1048,12 @@
     "delete-failed": "刪除失敗，請再試一次。",
     "more-actions": "「{title}」的更多操作",
     "all-platforms": "所有平台",
-    "ai-busy": "AI 的免費額度暫時用完了，大約 {minutes} 分鐘後恢復。你的問題還在輸入框。"
+    "ai-busy": "AI 的免費額度暫時用完了，大約 {minutes} 分鐘後恢復。你的問題還在輸入框。",
+    "article-empty-desc": "我會讀這篇的全文再回答，並附上原文句子。",
+    "article-ask-points": "用白話講這篇的重點",
+    "article-ask-before": "讀這篇之前要先懂什麼？",
+    "article-ask-me": "這篇對寫程式的人有什麼用？",
+    "article-ask-limits": "這個做法有什麼限制或缺點？"
   },
   "learning": {
     "title": "學習路徑",
@@ -1230,5 +1234,18 @@
         "body": "本專案以 MIT 授權公開原始碼。問題與建議請到 GitHub 提出 issue。"
       }
     }
+  },
+  "reading-guide": {
+    "title": "AI 導讀",
+    "reading": "AI 正在讀全文，大約 5 到 10 秒…",
+    "failed": "這次沒有讀成功，請再試一次。",
+    "busy": "AI 的免費額度暫時用完了，大約 {minutes} 分鐘後恢復。",
+    "ask": "針對這篇提問",
+    "prerequisites": "要先懂",
+    "section": "值得親自讀",
+    "audience": "適合誰",
+    "full": "AI 讀過全文後整理，可能有誤。",
+    "partial": "文章很長，AI 只讀了節錄，可能有誤。",
+    "no-full-text": "這篇的原文需要付費或無法讀取，AI 只有摘要。"
   }
 }

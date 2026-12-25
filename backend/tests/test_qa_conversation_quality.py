@@ -12,7 +12,13 @@ from app.api import _qa_helpers as helpers
 from app.core.ai_busy import AIBusyError, busy_message
 from app.qa_agent import grounded_synthesis as synthesis
 from app.qa_agent.action_registry import ActionContext, PreviousAnswer, run_search
-from app.qa_agent.query_routing import is_overview, named_article, needs_dispatcher, refers_back
+from app.qa_agent.query_routing import (
+    is_overview,
+    named_article,
+    needs_dispatcher,
+    referred_index,
+    refers_back,
+)
 
 
 def article(number):
@@ -63,7 +69,7 @@ def test_named_article():
 @pytest.mark.asyncio
 async def test_follow_up_uses_the_articles_of_the_last_answer():
     previous = PreviousAnswer("有什麼新聞", "一 [1]\n二 [2]", [article(1), article(2)])
-    answer = AsyncMock(return_value="第二篇在講 S [2]")
+    answer = AsyncMock(return_value="它在講 S [1]")
     with (
         patch.object(synthesis, "synthesize_grounded_answer", answer),
         patch.object(helpers, "_search_articles_by_query", AsyncMock()) as search,
@@ -72,9 +78,10 @@ async def test_follow_up_uses_the_articles_of_the_last_answer():
 
     search.assert_not_awaited()
     assert answer.await_args.kwargs["previous"] == ("有什麼新聞", "一 [1]\n二 [2]")
-    # Only the cited article is listed, and its number follows.
+    # It is clear which one is meant, so only that one is read, and the model is told.
+    assert [a.title for a in answer.await_args.args[1]] == ["T2"]
+    assert "《T2》" in answer.await_args.args[0]
     assert [a.title for a in result.articles] == ["T2"]
-    assert result.answer == "第二篇在講 S [1]"
 
 
 def test_previous_answer_is_the_latest_one_with_articles():
@@ -149,7 +156,7 @@ def test_busy_message_gives_the_waiting_time():
         ("兩篇都提到 [1, 2]", "兩篇都提到 [1][2]"),
         ("【一般知識】Pod 是最小的部署單位。", "【一般知識】Pod 是最小的部署單位。"),
         ("摘要沒有提到人數。", "摘要沒有提到人數。"),
-        ("沒有出處的說法", None),
+        ("沒有出處的說法", "（以下沒有標明出處，未必來自文章）\n\n沒有出處的說法"),
     ],
 )
 def test_clean_answer(raw, cleaned):
@@ -158,3 +165,28 @@ def test_clean_answer(raw, cleaned):
 
 def test_a_cut_off_answer_ends_at_a_full_sentence():
     assert synthesis._clean_answer("第一點 [1]。第二點講到一", cut_off=True) == "第一點 [1]。"
+
+
+@pytest.mark.parametrize(
+    ("query", "count", "index"),
+    [("第二篇講詳細一點", 3, 1), ("the third one", 3, 2), ("第五篇", 3, None), ("這篇", 1, 0), ("這篇", 3, None)],
+)
+def test_referred_index(query, count, index):
+    assert referred_index(query, count) == index
+
+
+def test_only_real_quotes_are_kept():
+    answer = "一 [1]\n> Set hostUsers to false. [1]\n二\n> Made up sentence here [1]\n三"
+    text = "To enable it, set `hostUsers` to false."
+    assert synthesis.keep_real_quotes(answer, text) == "一 [1]\n> Set hostUsers to false.\n二 [1]\n三"
+
+
+def test_the_only_article_stays_even_without_a_citation():
+    assert synthesis.keep_cited("【一般知識】說明", [article(1)])[1] == [article(1)]
+    assert synthesis.keep_cited("說明", [article(1), article(2)])[1] == []
+
+
+def test_full_text_replaces_the_summary_in_the_prompt():
+    prompt = synthesis.build_grounded_prompt("q", [article(1)], full_text="The whole text")
+    assert "全文：\nThe whole text" in prompt
+    assert "摘要：S" not in prompt

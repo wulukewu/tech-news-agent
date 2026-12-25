@@ -11,13 +11,13 @@ import {
   Lightbulb,
   Loader2,
   Share2,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { TechDepth } from '@/components/TechDepth';
+import { ArticleGuide } from '@/components/article-card/ArticleGuide';
 import { useSwipeActions } from '@/components/article-card/useSwipeActions';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAddToReadingList, useUpdateReadingListStatus } from '@/lib/hooks/useReadingList';
@@ -28,11 +28,11 @@ import type { Article } from '@/types/article';
 
 interface ArticleCardProps {
   article: Article;
-  /** Show analysis button (for Deep Dive Analysis) */
+  /** Show the AI reading guide */
   showAnalysisButton?: boolean;
   /** Show reading list button */
   showReadingListButton?: boolean;
-  /** Callback when analysis is requested */
+  /** Ask a question about the article */
   onAnalyze?: (articleId: string) => void;
   /** Callback when article is added to reading list */
   onAddToReadingList?: (articleId: string) => void;
@@ -137,6 +137,7 @@ export function ArticleCard({
   const isGrid = layout === 'mobile';
   const iconOnly = isCompact || isGrid;
   const summary = article.aiSummary;
+  const verdict = article.readingGuide?.verdict;
   const canExpand = !!summary && summary.length > SUMMARY_TOGGLE_LENGTH;
 
   const meta = (
@@ -227,19 +228,6 @@ export function ArticleCard({
         )}
         {!iconOnly && <span>{isRead ? t('buttons.read') : t('buttons.mark-as-read')}</span>}
       </Button>
-      {showAnalysisButton && (
-        <Button
-          variant="ghost"
-          size={iconOnly ? 'icon' : 'sm'}
-          onClick={() => onAnalyze?.(article.id)}
-          title={iconOnly ? t('article-card.deep-dive-label') : undefined}
-          aria-label={t('article-card.deep-dive-aria')}
-          className="min-h-[44px] min-w-[44px] gap-1.5 px-2 text-primary"
-        >
-          <Sparkles className="h-4 w-4" />
-          {!iconOnly && <span>{t('article-card.deep-dive-label')}</span>}
-        </Button>
-      )}
       {isList && (
         <Button
           variant="ghost"
@@ -337,7 +325,11 @@ export function ArticleCard({
             {title}
             {note && <p className="text-sm text-primary">{note}</p>}
 
-            {!isCompact && article.actionableTakeaway && (
+            {!isCompact && verdict && (
+              <p className={cn('leading-relaxed', isLead ? 'text-base' : 'text-sm')}>{verdict}</p>
+            )}
+
+            {!isCompact && !verdict && article.actionableTakeaway && (
               <div className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
                 <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                 <p>
@@ -347,7 +339,7 @@ export function ArticleCard({
               </div>
             )}
 
-            {!isCompact && summary && (
+            {!isCompact && !verdict && summary && (
               <div className="text-sm text-muted-foreground">
                 <p
                   className={cn(
@@ -357,7 +349,7 @@ export function ArticleCard({
                 >
                   {summary}
                 </p>
-                {canExpand && (
+                {canExpand && !showAnalysisButton && (
                   <button
                     type="button"
                     onClick={() => setIsExpanded(!isExpanded)}
@@ -368,6 +360,10 @@ export function ArticleCard({
                   </button>
                 )}
               </div>
+            )}
+
+            {!isCompact && showAnalysisButton && (
+              <ArticleGuide article={article} onAsk={onAnalyze && (() => onAnalyze(article.id))} />
             )}
 
             <div className={cn('flex flex-col gap-2', !isCompact && 'mt-auto pt-1')}>

@@ -3,8 +3,10 @@
 import React, { useState } from 'react';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
+import { ArticleGuide, GuideBody } from '@/components/article-card/ArticleGuide';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import type { ReadingGuide } from '@/types/article';
 import {
   BookOpen,
   Copy,
@@ -22,6 +24,7 @@ export interface DrawerArticle {
   title: string;
   url: string;
   summary: string | null;
+  readingGuide?: ReadingGuide | null;
   category: string;
   tinkeringIndex?: number;
   readingTime?: number;
@@ -52,6 +55,8 @@ export function ReferenceDrawer({
 
   // Active article based on selected id or fallback to first
   const activeArticle = articles.find((a) => a.id === selectedArticleId) || articles[0] || null;
+
+  const guide = activeArticle?.readingGuide?.verdict ? activeArticle.readingGuide : null;
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -207,8 +212,16 @@ export function ReferenceDrawer({
                   </a>
                 </div>
 
+                {guide && (
+                  <div className="space-y-4 text-sm">
+                    <GuideBody guide={guide} />
+                  </div>
+                )}
+
+                {!guide && <ArticleGuide key={activeArticle.id} article={activeArticle} />}
+
                 {/* AI Summary Section */}
-                {activeArticle.summary && (
+                {!guide && activeArticle.summary && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
                       <span>{t('chat.article-summary')}</span>
@@ -234,7 +247,7 @@ export function ReferenceDrawer({
                 )}
 
                 {/* 1-sec technical takeaway */}
-                {activeArticle.actionableTakeaway && (
+                {!guide && activeArticle.actionableTakeaway && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
                       <span>{t('chat.article-takeaway')}</span>

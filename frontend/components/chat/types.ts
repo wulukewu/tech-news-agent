@@ -36,3 +36,10 @@ export const EXAMPLE_QUERY_KEYS = [
   'chat.example-typescript',
   'chat.example-containers',
 ] as const;
+
+export const ARTICLE_QUERY_KEYS = [
+  'chat.article-ask-points',
+  'chat.article-ask-before',
+  'chat.article-ask-me',
+  'chat.article-ask-limits',
+] as const;

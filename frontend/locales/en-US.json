@@ -946,7 +946,6 @@
     "close-panel": "Close panel",
     "update-failed": "Update failed. Please try again.",
     "export-failed": "Export failed. Please try again.",
-    "analyze-article": "Give me an in-depth analysis of this article: {title}",
     "example-ai": "What are the recent articles about AI?",
     "example-system-design": "Any in-depth articles on system design?",
     "example-typescript": "What is new in TypeScript lately?",
@@ -964,7 +963,12 @@
     "delete-failed": "Could not delete the conversation. Try again.",
     "more-actions": "More actions for \"{title}\"",
     "all-platforms": "All platforms",
-    "ai-busy": "The free AI quota is used up. It should be back in about {minutes} minutes. Your question is still in the box."
+    "ai-busy": "The free AI quota is used up. It should be back in about {minutes} minutes. Your question is still in the box.",
+    "article-empty-desc": "I read the full article before answering, and quote it.",
+    "article-ask-points": "Explain the main points in plain words",
+    "article-ask-before": "What should I know before reading this?",
+    "article-ask-me": "How is this useful for developers?",
+    "article-ask-limits": "What are the limits or downsides?"
   },
   "preferences": {
     "title": "Learning Preferences",
@@ -1230,5 +1234,18 @@
         "body": "The source code is public under the MIT License. Report problems and suggestions as GitHub issues."
       }
     }
+  },
+  "reading-guide": {
+    "title": "AI guide",
+    "reading": "The AI is reading the full text. About 5 to 10 seconds…",
+    "failed": "The article could not be read this time. Try again.",
+    "busy": "The free AI quota is used up. It should be back in about {minutes} minutes.",
+    "ask": "Ask about this article",
+    "prerequisites": "Know first",
+    "section": "Worth reading yourself",
+    "audience": "Who it is for",
+    "full": "Written by AI after reading the full text. It can be wrong.",
+    "partial": "Long article: the AI read excerpts. It can be wrong.",
+    "no-full-text": "The original is behind a paywall or could not be read, so the AI only has the summary."
   }
 }
