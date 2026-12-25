@@ -34,6 +34,9 @@ logger = get_logger(__name__)
 _ARTICLE_TOKENS = 5000
 _GUIDE_TOKENS = 1000
 MAX_POINTS = 4
+# A guide costs about 6000 tokens and the three models share 600 000 a day. The reserve in
+# groq_client counts requests only, so this keeps about half of the tokens for people.
+CATCH_UP_PER_HOUR = 2
 GUIDE_VERSION = 2
 
 _CONTENT_TYPES = ("tutorial", "guide", "reference", "project", "news", "opinion")
@@ -274,7 +277,7 @@ async def read_articles(llm: LLMService, articles: list[ArticleSchema]) -> None:
         )
 
 
-async def read_recent_articles(client: Any, limit: int = 5) -> int:
+async def read_recent_articles(client: Any, limit: int = CATCH_UP_PER_HOUR) -> int:
     """Read articles that have no guide yet, newest first.
 
     Returns how many were read. Stops when the background share of the quota is used up.
