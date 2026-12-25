@@ -97,6 +97,7 @@ export function GuideBody({
   return (
     <>
       {showVerdict && <p className="font-semibold leading-relaxed">{guide.verdict}</p>}
+      {guide.plain && <p className="leading-relaxed">{guide.plain}</p>}
       <ul className="list-disc space-y-1.5 pl-5 leading-relaxed marker:text-primary">
         {guide.points.map((point, index) => (
           <li key={point}>
@@ -150,6 +151,20 @@ export function GuideBody({
       )}
       <p className="text-xs text-muted-foreground">
         {guide.basis === 'partial' ? t('reading-guide.partial') : t('reading-guide.full')}
+        {guide.linked_url && (
+          <>
+            {' '}
+            {t('reading-guide.linked')}{' '}
+            <a
+              href={guide.linked_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="break-all underline hover:text-foreground"
+            >
+              {new URL(guide.linked_url).hostname}
+            </a>
+          </>
+        )}
       </p>
     </>
   );

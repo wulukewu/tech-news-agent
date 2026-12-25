@@ -530,3 +530,25 @@ class TestKeywordSubstringRanking:
         assert outcome.mode == "keyword"
         top_ids = [a.article_id for a in outcome.articles[:2]]
         assert "rust1" in top_ids, f"rust article must rank first-ish; got {top_ids}"
+
+
+async def test_plain_words_are_asked_for_and_the_only_article_is_the_source():
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+
+    choice = MagicMock(finish_reason="stop")
+    choice.message.content = "這像是一台自動包裝機。"
+    call = AsyncMock(return_value=MagicMock(choices=[choice]))
+    service = MagicMock()
+
+    async def run(fn, context=""):
+        return await fn()
+
+    service._call_groq = run
+    service.client.chat.completions.create = call
+    answer = await synthesize_grounded_answer(
+        "用白話講這篇的重點", [make_article(1)], llm_service=service, full_text="Some text."
+    )
+    assert answer == "這像是一台自動包裝機。 [1]"
+    assert "不懂這個領域的人" in call.await_args.kwargs["messages"][-1]["content"]

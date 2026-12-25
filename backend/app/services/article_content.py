@@ -1,7 +1,7 @@
 """Get the readable text of an article from its web page."""
 
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup, Tag
@@ -17,6 +17,23 @@ MIN_CONTENT_CHARS = 800
 MAX_CONTENT_CHARS = 60_000
 _PAYWALL = re.compile(r"class=[\"'][^\"']*paywall", re.IGNORECASE)
 _PAYWALL_TEASER_CHARS = 4000
+# Shorter posts mostly point to something else, which is what the reader is after.
+_LINK_POST_CHARS = 1500
+_MIN_LINK_POST_CHARS = 200
+# With more links than this it is a list of news, not a post about one thing.
+_MAX_LINKS = 8
+# Need a login, have no text, or are only background
+_SKIPPED_HOSTS = (
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "facebook.com",
+    "youtube.com",
+    "youtu.be",
+    "wikipedia.org",
+    "gist.github.com",
+)
+_LINKED = "## 連結的原文："
 _MAX_PAGE_BYTES = 4_000_000
 _MAX_REDIRECTS = 5
 _BLOCKS = ("h1", "h2", "h3", "h4", "p", "li", "pre", "blockquote", "td")
@@ -33,24 +50,53 @@ class PageUnreachableError(Exception):
 async def fetch_content(url: str) -> str | None:
     """The article as text, one block per line and headings marked with "## ".
 
-    None when the page has no readable article. Raises PageUnreachableError when it
+    A short post that points to something else is followed by the text it points to.
+    None when there is no readable article. Raises PageUnreachableError when the page
     could not be loaded for now.
     """
+    html = await _load(url)
+    if not html:
+        return None
+    root = _article_root(html, url)
+    text = _to_text(root)
+    # Only the opening is shown, which reads like a whole article to the model.
+    if len(text) < _PAYWALL_TEASER_CHARS and _PAYWALL.search(html):
+        return None
+    if len(text) >= _LINK_POST_CHARS:
+        return text
+    links = _outside_links(root, url)
+    if 0 < len(links) <= _MAX_LINKS:
+        for link in [link for link in links if not _is_skipped(link)][:2]:
+            try:
+                linked = await _load(link)
+            except PageUnreachableError:
+                continue
+            linked_text = _to_text(_article_root(linked, link)) if linked else ""
+            if len(linked_text) >= MIN_CONTENT_CHARS and not (
+                len(linked_text) < _PAYWALL_TEASER_CHARS and _PAYWALL.search(linked or "")
+            ):
+                return f"{text}\n{_LINKED}{link}\n{linked_text}"[:MAX_CONTENT_CHARS]
+        # The post itself is all there is, e.g. a quote with its source.
+        if len(text) >= _MIN_LINK_POST_CHARS:
+            return text
+    return text if len(text) >= MIN_CONTENT_CHARS else None
+
+
+def linked_url(content: str) -> str | None:
+    """Address of the page that was read along with a short post."""
+    match = re.search(rf"^{re.escape(_LINKED)}(\S+)$", content, flags=re.MULTILINE)
+    return match[1] if match else None
+
+
+async def _load(url: str) -> str | None:
     try:
-        html = await _download(url)
+        return await _download(url)
     except Exception as exc:
         status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
         if isinstance(exc, httpx.TransportError) or status == 429 or (status or 0) >= 500:
             raise PageUnreachableError(url) from exc
         logger.info("Article page could not be loaded", url=url, error=str(exc))
         return None
-    if not html:
-        return None
-    text = extract_text(html)
-    # Only the opening is shown, which reads like a whole article to the model.
-    if len(text) < _PAYWALL_TEASER_CHARS and _PAYWALL.search(html):
-        return None
-    return text if len(text) >= MIN_CONTENT_CHARS else None
 
 
 async def _download(url: str) -> str | None:
@@ -75,19 +121,29 @@ async def _download(url: str) -> str | None:
     return None
 
 
-def extract_text(html: str) -> str:
+def extract_text(html: str, url: str = "") -> str:
+    return _to_text(_article_root(html, url))
+
+
+def _article_root(html: str, url: str) -> Tag:
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(_NOISE_TAGS):
         tag.decompose()
     for tag in soup.find_all(attrs={"class": True}):
         if not tag.decomposed and _is_noise(tag):
             tag.decompose()
+    for tag in soup.find_all(["ul", "ol"]):
+        if not tag.decomposed and _is_site_menu(tag, url):
+            tag.decompose()
 
     candidates = [*soup.find_all("article"), *soup.find_all("main"), *soup.find_all(role="main")]
     root = max(candidates, key=lambda tag: len(tag.get_text()), default=None)
-    if root is None or len(root.get_text(strip=True)) < MIN_CONTENT_CHARS:
+    if root is None or len(root.get_text(strip=True)) < _MIN_LINK_POST_CHARS:
         root = soup.body or soup
+    return root
 
+
+def _to_text(root: Tag) -> str:
     lines: list[str] = []
     for tag in root.find_all(_BLOCKS):
         if tag.find_parent(_BLOCKS):
@@ -97,9 +153,46 @@ def extract_text(html: str) -> str:
             text = " ".join(text.split())
         if not text or (lines and lines[-1].endswith(text)):
             continue
-        prefix = "## " if tag.name in ("h1", "h2", "h3", "h4") else "- " if tag.name == "li" else ""
-        lines.append(prefix + text)
+        is_heading = tag.name in ("h1", "h2", "h3", "h4")
+        if is_heading and len(lines) > 1 and lines[-1].startswith("## "):
+            lines.pop()  # nothing was left under it
+        lines.append(("## " if is_heading else "- " if tag.name == "li" else "") + text)
+    if len(lines) > 1 and lines[-1].startswith("## "):
+        lines.pop()
     return "\n".join(lines)[:MAX_CONTENT_CHARS]
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _outside_links(root: Tag, url: str) -> list[str]:
+    """Links in the text to other sites, in order."""
+    found: dict[str, None] = {}
+    for block in root.find_all(_BLOCKS):
+        for anchor in block.find_all("a", href=True):
+            link = urljoin(url, str(anchor["href"])).split("#")[0]
+            if link.startswith("http") and _host(link) != _host(url):
+                found[link] = None
+    return list(found)
+
+
+def _is_skipped(link: str) -> bool:
+    host = _host(link)
+    return any(host == name or host.endswith(f".{name}") for name in _SKIPPED_HOSTS)
+
+
+def _is_site_menu(tag: Tag, url: str) -> bool:
+    """A list of links within the site: recent posts, archives, related pages."""
+    items = tag.find_all("li")
+    if len(items) < 3:
+        return False
+    inside = sum(
+        len(a.get_text(strip=True))
+        for a in tag.find_all("a", href=True)
+        if _host(urljoin(url, str(a["href"]))) == _host(url)
+    )
+    return inside >= 0.5 * len(tag.get_text(strip=True))
 
 
 def _is_noise(tag: Tag) -> bool:
@@ -111,7 +204,11 @@ def _is_noise(tag: Tag) -> bool:
 
 
 def headings(content: str) -> list[str]:
-    return [line[3:] for line in content.split("\n") if line.startswith("## ")]
+    return [
+        line[3:]
+        for line in content.split("\n")
+        if line.startswith("## ") and not line.startswith(_LINKED)
+    ]
 
 
 def estimate_tokens(text: str) -> int:

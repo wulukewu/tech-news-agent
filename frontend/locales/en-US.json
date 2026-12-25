@@ -1251,7 +1251,8 @@
     "full": "Written by AI after reading the full text. It can be wrong.",
     "partial": "Long article: the AI read excerpts. It can be wrong.",
     "no-full-text": "The original is behind a paywall or could not be read, so the AI only has the summary.",
-    "original": "Original"
+    "original": "Original",
+    "linked": "This is a short post, so the AI also read the page it links to:"
   },
   "today": {
     "title": "Today",
