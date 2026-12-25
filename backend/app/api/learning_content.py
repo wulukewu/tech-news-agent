@@ -133,7 +133,7 @@ async def get_educational_articles(
 ):
     """Get articles classified as educational content."""
     try:
-        from .content_classification_service import ContentType
+        from ..services.content_classification_service import ContentType
 
         content_type_enums = [ContentType(ct) for ct in content_types]
 
