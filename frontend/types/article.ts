@@ -12,6 +12,8 @@ export interface ReadingGuide {
   basis: 'full' | 'partial' | 'summary';
   verdict: string;
   points: string[];
+  /** The sentence of the article behind each point; missing in older guides */
+  quotes?: string[];
   prerequisites: { term: string; meaning: string }[];
   audience: string | null;
   /** Heading of the section most worth reading in the original */
@@ -102,7 +104,11 @@ export interface ArticleFilters {
 
 /** An article chosen for the user, with the reason when there is a personal one */
 export interface TodayPick extends Article {
-  reason: { kind: 'goal' | 'saved'; value: string; count: number | null } | null;
+  reason: {
+    kind: 'stack' | 'goal' | 'saved' | 'security' | 'release';
+    value: string;
+    count: number | null;
+  } | null;
 }
 
 export interface TodayPicks {

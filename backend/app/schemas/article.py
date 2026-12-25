@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer, field_validator
 
 
 class RSSSource(BaseModel):
@@ -28,6 +29,18 @@ class AIAnalysis(BaseModel):
         default=None,
         description="Content type: tutorial, guide, news, reference, project, opinion",
     )
+
+
+# Summaries written from a title alone give themselves away by hedging.
+_GUESS = re.compile(
+    r"可能(會|是|在|將|探討|涉及|包含|介紹|著重|討論|提供|缺乏|與|不足|需要尋找)|似乎|推測|猜測|根據標題|從標題"
+    r"|(文章|內容|摘要)(可能|並未提供|沒有提供|未提供)|由於(缺乏|沒有|未提供)|無法(確定|得知|判斷)"
+)
+
+
+def without_guesses(summary: str | None) -> str | None:
+    """The summary, or None when the model was guessing what the article says."""
+    return None if summary and _GUESS.search(summary) else summary
 
 
 class ArticleSchema(BaseModel):
@@ -143,6 +156,12 @@ class ArticleResponse(BaseModel):
     actionable_takeaway: str | None = Field(
         None, description="1秒核心技術精華", serialization_alias="actionableTakeaway"
     )
+
+    @field_validator("ai_summary", "actionable_takeaway")
+    @classmethod
+    def _no_guesses(cls, value: str | None) -> str | None:
+        return without_guesses(value)
+
     reading_guide: dict | None = Field(
         None, description="AI 導讀", serialization_alias="readingGuide"
     )

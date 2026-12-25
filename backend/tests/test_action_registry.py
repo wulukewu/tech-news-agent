@@ -15,6 +15,7 @@ Guarantees under test:
 """
 
 import time
+from types import SimpleNamespace
 from typing import Any, Dict
 from typing import get_args as _typing_get_args
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -364,3 +365,33 @@ async def test_search_answers_the_original_question_not_the_translated_query():
 
     question = synthesize.await_args.args[0]
     assert question == "Rust 最近有什麼新功能？"
+
+
+@pytest.mark.asyncio
+async def test_own_stack_question_is_answered_with_facts_and_no_model():
+    from datetime import date
+
+    from app.services.stack_service import StackAlert, StackArticle, StackItem
+
+    alert = StackAlert(kind="eol", label="8", date=date(2026, 8, 31), url="https://e")
+    article = StackArticle(id="a1", title="T", url="https://x", point="重點")
+    items = [
+        StackItem(name="Proxmox VE 8", known=True, alerts=[alert], articles=[article]),
+        StackItem(name="mystery"),
+    ]
+    found = SimpleNamespace(article_id="a1", title="T")
+    ctx = MagicMock(query="最近有什麼會影響我的環境？", article_id=None, previous=None, user_id="u1")
+    with (
+        patch("app.services.stack_service.get_stack", AsyncMock(return_value=items)),
+        patch("app.api._qa_helpers._articles_by_id", AsyncMock(return_value=[found])),
+        patch("app.qa_agent.grounded_synthesis.synthesize_grounded_answer") as model,
+    ):
+        result = await run_search(ctx)
+    model.assert_not_called()
+    assert "**Proxmox VE 8** [已在 2026-08-31 停止支援" in result.answer
+    assert "- 重點 [1]" in result.answer
+    assert "查不到版本資料：mystery" in result.answer
+    assert result.articles == [found]
+
+    with patch("app.services.stack_service.get_stack", AsyncMock(return_value=[])):
+        assert "還不知道你在用什麼" in (await run_search(ctx)).answer

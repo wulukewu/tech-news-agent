@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookMarked, Brain, Home, MessageSquare, Newspaper } from 'lucide-react';
+import { BookMarked, Home, MessageSquare, Newspaper } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { cn } from '@/lib/utils';
 
@@ -10,12 +10,6 @@ const ITEMS = [
   { href: '/app/today', labelKey: 'nav.today', icon: Home },
   { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
   { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
-  {
-    href: '/app/learning',
-    labelKey: 'nav.learning',
-    icon: Brain,
-    also: '/app/knowledge-graph',
-  },
   { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
 ] as const;
 
@@ -37,9 +31,9 @@ export function BottomNav() {
       aria-label={t('nav.bottom-menu')}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
     >
-      <ul className="mx-auto grid max-w-lg grid-cols-5">
+      <ul className="mx-auto grid max-w-lg grid-cols-4">
         {ITEMS.map((item) => {
-          const active = under(item.href) || ('also' in item && under(item.also));
+          const active = under(item.href);
           const Icon = item.icon;
           return (
             <li key={item.href} className="min-w-0">

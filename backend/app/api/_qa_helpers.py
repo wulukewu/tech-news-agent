@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from app.schemas.article import without_guesses
 from app.services.supabase_service import SupabaseService
 
 if TYPE_CHECKING:
@@ -229,7 +230,7 @@ class ArticleSearchOutcome:
 
 
 def _to_article(row: Dict[str, Any], relevance: float = 0.0) -> ArticleSummaryResponse:
-    summary = row.get("ai_summary") or ""
+    summary = without_guesses(row.get("ai_summary")) or ""
     return ArticleSummaryResponse(
         article_id=str(row["id"]),
         title=row.get("title") or "",
@@ -264,6 +265,19 @@ async def _find_article(column: str, value: str) -> Optional[ArticleSummaryRespo
     except Exception as e:
         logger.warning("Article lookup failed: %s", e)
         return None
+
+
+async def _articles_by_id(ids: List[str]) -> List[ArticleSummaryResponse]:
+    """These articles, in the order asked for."""
+    rows = (
+        _get_supabase()
+        .client.table("articles")
+        .select("id, title, url, ai_summary, published_at, category")
+        .in_("id", ids)
+        .execute()
+    ).data
+    by_id = {row["id"]: row for row in rows}
+    return [_to_article(by_id[i]) for i in ids if i in by_id]
 
 
 async def _recent_subscribed_articles(
@@ -646,7 +660,7 @@ async def _process_query_with_intent(
     import time
 
     from app.qa_agent.agent_dispatcher import QAAgentDispatcher
-    from app.qa_agent.query_routing import needs_dispatcher
+    from app.qa_agent.query_routing import about_own_stack, needs_dispatcher
 
     start_time = time.time()
     supabase = _get_supabase()
@@ -698,7 +712,7 @@ async def _process_query_with_intent(
         logger.warning(f"Failed to fetch conversation history for {conversation_id}: {e}")
 
     # 3. Only ask the dispatcher when the message may be more than a question
-    if article_id is None and needs_dispatcher(query):
+    if article_id is None and needs_dispatcher(query) and not about_own_stack(query):
         dispatch_result = await QAAgentDispatcher(supabase_service=supabase).dispatch(
             user_id=user_id,
             discord_id=discord_id,

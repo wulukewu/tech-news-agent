@@ -4,8 +4,10 @@ import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
 import TodayPage from '@/app/app/today/page';
 import { fetchToday } from '@/lib/api/articles';
 import { batchUnsubscribe, fetchFeeds } from '@/lib/api/feeds';
+import { fetchStack, saveStack } from '@/lib/api/stack';
 import type { TodayPick } from '@/types/article';
 import type { Feed } from '@/types/feed';
+import type { StackItem } from '@/types/stack';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -14,6 +16,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/api/articles', () => ({ fetchToday: vi.fn(), fetchReadingGuide: vi.fn() }));
+vi.mock('@/lib/api/stack', () => ({
+  fetchStack: vi.fn(),
+  saveStack: vi.fn(),
+  fetchStackNames: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('@/lib/api/feeds', () => ({ fetchFeeds: vi.fn(), batchUnsubscribe: vi.fn() }));
 
 const pick = (id: string, extra: Partial<TodayPick> = {}): TodayPick => ({
@@ -38,11 +45,29 @@ const FEEDS = [
   feed('mine', 'My own category'),
 ];
 
+const K3S: StackItem = {
+  name: 'k3s',
+  known: true,
+  latest: 'v1.37',
+  alerts: [],
+  articles: [],
+};
+const PROXMOX: StackItem = {
+  name: 'Proxmox VE 8',
+  known: true,
+  latest: '9.3',
+  alerts: [
+    { kind: 'eol', label: '8', date: '2026-08-31', url: 'https://example.com/eol', major: false },
+  ],
+  articles: [],
+};
+
 describe('TodayPage', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
     vi.mocked(fetchFeeds).mockResolvedValue(FEEDS);
+    vi.mocked(fetchStack).mockResolvedValue([K3S]);
     vi.mocked(fetchToday).mockResolvedValue({
       articles: [
         pick('1', { reason: { kind: 'goal', value: 'Rust', count: null } }),
@@ -50,7 +75,7 @@ describe('TodayPage', () => {
         pick('3'),
       ],
       total: 9,
-      days: 1,
+      days: 2,
     });
   });
 
@@ -59,7 +84,7 @@ describe('TodayPage', () => {
     expect(await screen.findByText('Article 1')).toBeInTheDocument();
     expect(screen.getByText('Related to your learning goal: Rust')).toBeInTheDocument();
     expect(screen.getByText('You have saved 4 articles like this')).toBeInTheDocument();
-    expect(screen.getByText(/9 new articles in the past 24 hours/)).toBeInTheDocument();
+    expect(screen.getByText(/9 new articles in the past 2 days/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Want more? 6 other articles' })).toHaveAttribute(
       'href',
       '/app/articles'
@@ -97,5 +122,52 @@ describe('TodayPage', () => {
     render(<TodayPage />);
     await screen.findByText('Article 1');
     expect(screen.queryByText('What do you want to read about?')).not.toBeInTheDocument();
+  });
+
+  it('asks what people run before anything else, and only once', async () => {
+    vi.mocked(fetchStack).mockResolvedValue([]);
+    const { unmount } = render(<TodayPage />);
+    expect(await screen.findByText('What do you use?')).toBeInTheDocument();
+    expect(screen.queryByText('What do you want to read about?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(await screen.findByText('What do you want to read about?')).toBeInTheDocument();
+    unmount();
+    render(<TodayPage />);
+    expect(
+      await screen.findByRole('button', { name: 'Add what you use to see what affects you' })
+    ).toBeInTheDocument();
+  });
+
+  it('saves what was typed, also without pressing Add', async () => {
+    vi.mocked(fetchStack).mockResolvedValue([]);
+    vi.mocked(saveStack).mockResolvedValue([PROXMOX]);
+    render(<TodayPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Docker' }));
+    fireEvent.change(screen.getByLabelText('Add a technology'), {
+      target: { value: 'Proxmox VE 8, docker、k3s' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(vi.mocked(saveStack).mock.calls[0][0]).toEqual(['Docker', 'Proxmox VE 8', 'k3s'])
+    );
+    expect(await screen.findByRole('link', { name: /Proxmox VE 8/ })).toHaveAttribute(
+      'href',
+      'https://example.com/eol'
+    );
+  });
+
+  it('says plainly when nothing changed', async () => {
+    render(<TodayPage />);
+    expect(await screen.findByText(/No support deadlines/)).toBeInTheDocument();
+    expect(screen.getByText('Latest versions: k3s (v1.37)')).toBeInTheDocument();
+  });
+
+  it('tells the server which picks were shown on an earlier day', async () => {
+    localStorage.setItem('today-shown', JSON.stringify({ old: '2020-01-01' }));
+    render(<TodayPage />);
+    await screen.findByText('Article 1');
+    expect(fetchToday).toHaveBeenCalledWith(['old']);
+    const shown = JSON.parse(localStorage.getItem('today-shown') ?? '{}');
+    expect(Object.keys(shown).sort()).toEqual(['1', '2', '3']);
   });
 });

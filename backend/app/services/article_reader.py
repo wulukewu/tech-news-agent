@@ -8,7 +8,6 @@ when they are fetched; older ones the first time somebody asks.
 import asyncio
 import json
 import re
-from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from openai import APIConnectionError, APITimeoutError, RateLimitError
@@ -32,7 +31,7 @@ logger = get_logger(__name__)
 
 # A request may use 8000 tokens a minute, counting the prompt and the reply.
 _ARTICLE_TOKENS = 5000
-_GUIDE_TOKENS = 900
+_GUIDE_TOKENS = 1000
 
 _CONTENT_TYPES = ("tutorial", "guide", "reference", "project", "news", "opinion")
 
@@ -43,17 +42,18 @@ _SYSTEM_PROMPT = """你替沒有時間的人讀技術文章。讀完後，讓他
 
 只輸出一個 JSON 物件：
 {
-  "verdict": "一句話結論，40 字以內。直接說結論，不要用「本文」「這篇文章」開頭",
-  "points": ["三個重點，每個 50 字以內，盡量帶數字、名稱或做法"],
+  "verdict": "一句話結論，40 字以內，像跟不同領域的同事轉述：誰做了什麼、結果或影響是什麼。少用術語，不要用「本文」「這篇文章」開頭",
+  "points": [{"text": "重點，50 字以內，盡量帶數字、名稱或做法", "quote": "支持這個重點的原文句子，逐字照抄，不翻譯，取最短的一句"}],
   "prerequisites": [{"term": "讀之前要懂的名詞", "meaning": "白話解釋，25 字以內"}],
   "audience": "誰會用得到，25 字以內",
   "section": "最值得親自讀的一節，照抄文中以 ## 開頭的標題（不含 ##）；沒有就填 null",
-  "section_reason": "為什麼值得讀那一節，30 字以內；沒有就填 null",
+  "section_reason": "那一節寫了什麼，30 字以內；沒有就填 null",
   "content_type": "tutorial|guide|reference|project|news|opinion",
   "practical_complexity": 1 到 5 的整數，1=沒有實作，3=有完整程式碼或設定，5=要深入底層才做得出來,
   "theoretical_depth": 1 到 5 的整數，1=新聞或產品消息，3=架構或效能分析，5=論文等級的理論,
   "actionability": 1 到 5 的整數，1=與開發無關，3=實用工具或做法，5=直接解決重大問題
 }
+points 給三個，只寫 quote 明說的事，不要推論影響或加上原文沒有的程度、數字、複雜度。
 prerequisites 最多 3 個，只列初學者會卡住的；一般人都懂就給空陣列。"""
 
 
@@ -67,6 +67,8 @@ class ReadingGuide(BaseModel):
     basis: Literal["full", "partial", "summary"] = "full"
     verdict: str = ""
     points: list[str] = Field(default_factory=list)
+    # The sentence of the article behind each point; empty in guides from before this
+    quotes: list[str] = Field(default_factory=list)
     prerequisites: list[Prerequisite] = Field(default_factory=list)
     audience: str | None = None
     section: str | None = None
@@ -89,20 +91,49 @@ def _tidy(text: str) -> str:
     return re.sub(r"[，,、；]?\s*(非常|十分)?(值得(關注|一讀|參考)|具有?重要意義)", "", text).strip()
 
 
+def _find_sentence(quote: str, content: str) -> str | None:
+    """The sentence of the article that a model quoted, allowing for small slips."""
+    wanted = set(re.findall(r"\w+", quote.lower()))
+    if len(wanted) < 3:
+        return None
+    best, best_score = None, 0.0
+    for sentence in re.split(r"(?<=[.!?。！？])\s+|\n", content):
+        words = set(re.findall(r"\w+", sentence.lower()))
+        if not words:
+            continue
+        score = len(wanted & words) / len(wanted | words)
+        # A short quote out of a long sentence
+        if len(wanted) >= 6 and wanted <= words:
+            score = max(score, 0.8)
+        if score > best_score:
+            best, best_score = sentence, score
+    return best.strip(" -#")[:400] if best and best_score >= 0.6 else None
+
+
 def _figures_exist(point: str, content: str) -> bool:
-    """Percentages and decimals are copied, never converted, so they must be in the text."""
-    return all(n in content for n in re.findall(r"\d+\.\d+|\d+(?=\s*%)", point))
+    """Percentages, decimals and O(n) are copied, never derived, so they must be in the text."""
+    return all(n in content for n in re.findall(r"O\([^)]*\)|\d+\.\d+|\d+(?=\s*%)", point))
 
 
 def _parse(raw: str, content: str, partial: bool) -> _Reading:
     data = json.loads(re.sub(r"^```\w*|```$", "", raw.strip()))
+    points = data.pop("points", None) or []
+    data.pop("quotes", None)
     guide = ReadingGuide.model_validate(data)
+    # Only what the article says: every point needs its sentence, and its figures.
+    for point in points[:3]:
+        text, quote = (
+            (point.get("text"), point.get("quote")) if isinstance(point, dict) else ("", "")
+        )
+        sentence = _find_sentence(str(quote or ""), content)
+        if text and sentence and _figures_exist(text, content):
+            guide.points.append(_tidy(text))
+            guide.quotes.append(sentence)
     if not guide.verdict or not guide.points:
-        raise ValueError("The guide has no verdict or points")
+        raise ValueError("The guide has no verdict or no point found in the article")
     guide.basis = "partial" if partial else "full"
     guide.verdict = _tidy(guide.verdict)
-    guide.points = [_tidy(p) for p in guide.points if _figures_exist(p, content)]
-    if not guide.points or not _figures_exist(guide.verdict, content):
+    if not _figures_exist(guide.verdict, content):
         raise ValueError("The guide has figures that are not in the article")
 
     # Only point at a section that exists.
@@ -198,7 +229,7 @@ async def read_articles(llm: LLMService, articles: list[ArticleSchema]) -> None:
 
 
 async def read_recent_articles(client: Any, limit: int = 5) -> int:
-    """Read articles of the past week that have no guide yet, newest first.
+    """Read articles that have no guide yet, newest first.
 
     Returns how many were read. Stops when the background share of the quota is used up.
     """
@@ -207,8 +238,7 @@ async def read_recent_articles(client: Any, limit: int = 5) -> int:
         client.table("articles")
         .select("id")
         .is_("reading_guide", "null")
-        .gte("published_at", (datetime.now(UTC) - timedelta(days=7)).isoformat())
-        .order("published_at", desc=True)
+        .order("published_at", desc=True, nullsfirst=False)
         .limit(limit * 4)  # some pages cannot be read, which costs no quota
         .execute()
     ).data
@@ -251,7 +281,8 @@ async def get_content(client: Any, article_id: str) -> str | None:
 
 
 async def get_guide(client: Any, article_id: str) -> ReadingGuide | None:
-    """The guide to an article, made on first request. None when there is no such article.
+    """The guide to an article, made on first request and again when it is from before
+    points carried their sentence. None when there is no such article.
 
     Raises AIBusyError when no model can read it now.
     """
@@ -274,8 +305,9 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
     ).data
     if not rows:
         return None
-    if rows[0].get("reading_guide"):
-        return ReadingGuide.model_validate(rows[0]["reading_guide"])
+    stored = rows[0].get("reading_guide") and ReadingGuide.model_validate(rows[0]["reading_guide"])
+    if stored and (stored.quotes or stored.basis == "summary"):
+        return stored
 
     try:
         content = await get_content(client, article_id)
@@ -286,13 +318,27 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
             await background_pacer.wait()
         else:
             background_pacer.note_interactive()
-        reading = await _read(LLMService(), rows[0]["title"], content)
+        try:
+            reading = await _read(LLMService(), rows[0]["title"], content)
+        except AIBusyError:
+            if stored:
+                return stored
+            raise
+        if reading is None and stored:
+            return stored
         if reading is None:
             raise AIBusyError()
         guide = reading.guide
+        # Replaces what was written from the title and a teaser.
+        update = {
+            "ai_summary": _as_summary(guide),
+            "actionable_takeaway": guide.verdict,
+            "tinkering_index": reading.depth,
+            "content_type": reading.content_type,
+        }
     else:
-        guide = ReadingGuide(basis="summary")
-    client.table("articles").update({"reading_guide": guide.model_dump()}).eq(
+        guide, update = ReadingGuide(basis="summary"), {}
+    client.table("articles").update({"reading_guide": guide.model_dump(), **update}).eq(
         "id", article_id
     ).execute()
     return guide
