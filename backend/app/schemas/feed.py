@@ -27,6 +27,9 @@ class FeedResponse(BaseModel):
     last_updated: str | None = Field(
         default=None, description="ISO timestamp of last successful fetch"
     )
+    latest_article_at: str | None = Field(
+        default=None, description="ISO timestamp of the newest article from this feed"
+    )
     notification_enabled: bool = Field(
         default=True, description="Whether DM notifications are enabled for this feed"
     )
