@@ -188,7 +188,12 @@ async def run_search(ctx: ActionContext) -> ActionResult:
         recommendations = ["使用 /add_feed 訂閱更多 RSS 來源", "試試不同的關鍵字"]
     else:
         # RAG synthesis: let the LLM answer from the retrieved content only.
-        answer = await synthesize_grounded_answer(search_query, articles)
+        # Answer the user's own words: the search query is often translated to
+        # English, which made Chinese questions get English answers.
+        question = ctx.query
+        if search_query != ctx.query:
+            question += f"\n(search terms: {search_query})"
+        answer = await synthesize_grounded_answer(question, articles)
         if answer:
             insights = [answer]
         else:

@@ -176,7 +176,7 @@ export default function RemindersPage() {
                       href={action_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-primary hover:underline"
+                      className="hover:text-primary hover:underline"
                     >
                       {title}
                     </a>

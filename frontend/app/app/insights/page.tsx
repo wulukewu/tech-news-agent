@@ -44,6 +44,31 @@ const DOMAINS = [
   'other',
 ];
 
+const ACRONYMS = new Set([
+  'ai',
+  'ml',
+  'llm',
+  'llms',
+  'api',
+  'aws',
+  'css',
+  'sql',
+  'ui',
+  'ux',
+  'gpu',
+  'rag',
+  'nlp',
+]);
+
+// Topics are stored title-cased, which turns "AI_ML" into "Ai_Ml".
+function topicName(name: string): string {
+  return name
+    .replace(/_/g, ' ')
+    .split(' ')
+    .map((word) => (ACRONYMS.has(word.toLowerCase()) ? word.toUpperCase() : word))
+    .join(' ');
+}
+
 function useFormatDate() {
   const { locale } = useI18n();
   return (iso: string, pattern = 'PP') =>
@@ -67,11 +92,11 @@ function SummaryCard({ report }: { report: InsightReport }) {
   const { t, locale } = useI18n();
   const formatDate = useFormatDate();
   const separator = locale === 'zh-TW' ? '、' : ', ';
-  const themes = report.clusters.slice(0, 3).map((c) => c.name);
+  const themes = report.clusters.slice(0, 3).map((c) => topicName(c.name));
   const rising = report.trends
     .filter((trend) => trend.direction === 'rising')
     .slice(0, 3)
-    .map((trend) => trend.name);
+    .map((trend) => topicName(trend.name));
 
   return (
     <section className="rounded-xl border bg-card p-5 shadow-sm">
@@ -121,7 +146,9 @@ function TrendsSection({ trends }: { trends: TrendItem[] }) {
           <li key={trend.name} className="rounded-lg border bg-card px-4 py-3">
             <div className="flex items-center gap-3">
               <TrendIcon direction={trend.direction} />
-              <span className="flex-1 min-w-0 truncate text-sm font-medium">{trend.name}</span>
+              <span className="flex-1 min-w-0 truncate text-sm font-medium">
+                {topicName(trend.name)}
+              </span>
               <span className="text-xs text-muted-foreground shrink-0">
                 {domainLabel(trend.domain)} ·{' '}
                 {t('insights.mentions', { count: trend.current_count })}
@@ -162,7 +189,7 @@ function ClusterCard({ cluster }: { cluster: ClusterItem }) {
         aria-expanded={expanded}
       >
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-semibold break-words">{cluster.name}</span>
+          <span className="font-semibold break-words">{topicName(cluster.name)}</span>
           <span className="text-xs bg-primary/10 text-primary rounded-full px-2 py-0.5">
             {t('insights.articles-count', { count: cluster.article_count })}
           </span>

@@ -65,10 +65,13 @@ const navItems: (NavLink | NavGroup)[] = [
 ];
 
 const desktopItemClass =
-  'flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'relative flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-const activeClass = 'bg-primary text-primary-foreground';
+const activeClass = 'bg-accent font-semibold text-primary';
 const idleClass = 'text-foreground hover:bg-muted';
+const desktopActiveClass =
+  'font-semibold text-foreground after:absolute after:inset-x-3 after:bottom-1 after:h-[3px] after:rounded-full after:bg-signal-gradient';
+const desktopIdleClass = 'text-muted-foreground hover:bg-muted hover:text-foreground';
 
 export function Navigation() {
   const { logout } = useAuth();
@@ -144,7 +147,9 @@ export function Navigation() {
                   <DropdownMenuTrigger
                     className={cn(
                       desktopItemClass,
-                      item.children.some((child) => isActive(child.href)) ? activeClass : idleClass
+                      item.children.some((child) => isActive(child.href))
+                        ? desktopActiveClass
+                        : desktopIdleClass
                     )}
                   >
                     {t(item.labelKey)}
@@ -166,7 +171,10 @@ export function Navigation() {
                   key={item.href}
                   href={item.href}
                   aria-current={isActive(item.href) ? 'page' : undefined}
-                  className={cn(desktopItemClass, isActive(item.href) ? activeClass : idleClass)}
+                  className={cn(
+                    desktopItemClass,
+                    isActive(item.href) ? desktopActiveClass : desktopIdleClass
+                  )}
                 >
                   {t(item.labelKey)}
                 </Link>

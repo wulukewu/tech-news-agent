@@ -59,9 +59,7 @@ export default function AppearancePage() {
                 onClick={() => setTheme(id)}
                 className={cn(
                   'flex w-full items-center gap-3 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                  isSelected
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'bg-card hover:bg-muted'
+                  isSelected ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted'
                 )}
               >
                 <Icon className="h-5 w-5 flex-shrink-0" aria-hidden="true" />

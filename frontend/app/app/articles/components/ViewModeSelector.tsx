@@ -36,10 +36,7 @@ export function ViewModeSelector({ value, onChange }: ViewModeSelectorProps) {
           variant="ghost"
           size="sm"
           onClick={() => onChange(mode.value)}
-          className={cn(
-            'h-11 w-11 px-0',
-            value === mode.value && 'bg-primary text-primary-foreground shadow-sm'
-          )}
+          className={cn('h-11 w-11 px-0', value === mode.value && 'bg-accent text-primary')}
           aria-label={mode.label}
           aria-pressed={value === mode.value}
         >
