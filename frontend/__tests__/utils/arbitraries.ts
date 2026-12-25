@@ -5,7 +5,6 @@
 
 import React from 'react';
 import fc from 'fast-check';
-import type { NavigationItem, BreadcrumbItem } from '@/components/layout';
 
 // Basic primitives
 export const nonEmptyString = fc.string({ minLength: 1, maxLength: 100 });
@@ -26,47 +25,7 @@ export const safeIsoDate = fc
   });
 
 // UI-specific arbitraries
-export const badgeArbitrary = fc.oneof(
-  fc.string({ maxLength: 10 }),
-  fc.integer({ min: 0, max: 999 })
-);
-
-export const navigationItemArbitrary: fc.Arbitrary<NavigationItem> = fc.record({
-  href: webPath,
-  label: shortString,
-  icon: fc.constant(({ className }: { className?: string }) =>
-    React.createElement('div', { 'data-testid': 'mock-icon', className })
-  ),
-  badge: fc.option(badgeArbitrary),
-  disabled: fc.boolean(),
-  shortcut: fc.option(fc.string({ minLength: 1, maxLength: 1 })),
-});
-
-export const breadcrumbItemArbitrary: fc.Arbitrary<BreadcrumbItem> = fc.record({
-  label: shortString,
-  href: fc.option(webPath),
-  current: fc.boolean(),
-});
-
 // Layout-specific arbitraries
-export const layoutPropsArbitrary = fc.record({
-  className: fc.option(className),
-  sidebarCollapsed: fc.boolean(),
-});
-
-export const dashboardLayoutPropsArbitrary = fc.record({
-  title: nonEmptyString,
-  description: fc.option(longString),
-  className: fc.option(className),
-});
-
-export const headerPropsArbitrary = fc.record({
-  showSearch: fc.boolean(),
-  showNotifications: fc.boolean(),
-  showUserMenu: fc.boolean(),
-  searchPlaceholder: fc.option(shortString),
-});
-
 // Viewport and responsive arbitraries
 export const viewportArbitrary = fc.record({
   width: fc.integer({ min: 320, max: 2560 }),
@@ -220,14 +179,6 @@ export const analysisApiResponseArbitrary = fc.record({
 export const articleIdArbitrary = fc.uuid();
 
 // Utility functions for test data
-export function createMockNavigationItems(count: number = 5): NavigationItem[] {
-  return fc.sample(navigationItemArbitrary, count);
-}
-
-export function createMockBreadcrumbItems(count: number = 3): BreadcrumbItem[] {
-  return fc.sample(breadcrumbItemArbitrary, count);
-}
-
 export function createMockArticles(count: number = 10) {
   return fc.sample(articleArbitrary, count);
 }

@@ -9,11 +9,16 @@ import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
 import { BookmarkPlus, Star, Clock, Zap, Send, History } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { format } from 'date-fns';
+import { zhTW, enUS } from 'date-fns/locale';
+import Link from 'next/link';
+import { apiClient } from '@/lib/api/client';
+import { SettingsHeader } from '@/components/layout';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/contexts/I18nContext';
 import {
   getReminderSettings,
   updateReminderSettings,
-  getReminderStats,
   testReminder,
   type ReminderSettings,
   type ReminderStats,
@@ -35,7 +40,7 @@ export default function RemindersSettingsPage() {
 
   const { data: stats } = useQuery({
     queryKey: ['reminder-stats'],
-    queryFn: getReminderStats,
+    queryFn: async () => (await apiClient.get<ReminderStats>('/api/reminders/stats')).data,
     enabled: !!settings?.reminder_enabled,
   });
 
@@ -46,13 +51,13 @@ export default function RemindersSettingsPage() {
       // Clear local state after successful update
       setLocalCooldown(null);
       setLocalSimilarity(null);
-      toast.success('Settings saved');
+      toast.success(t('success.settings-saved'));
     },
     onError: (e: any) => {
       // Reset local state on error
       setLocalCooldown(null);
       setLocalSimilarity(null);
-      toast.error(e?.response?.data?.detail || 'Failed to save settings');
+      toast.error(e?.response?.data?.detail || t('errors.server-error'));
     },
   });
 
@@ -67,7 +72,7 @@ export default function RemindersSettingsPage() {
       const result = await testReminder();
       toast.success(result.message);
     } catch (error: any) {
-      toast.error(error?.response?.data?.detail || 'Failed to send test reminder');
+      toast.error(error?.response?.data?.detail || t('errors.server-error'));
     } finally {
       setIsTestingReminder(false);
     }
@@ -75,7 +80,13 @@ export default function RemindersSettingsPage() {
 
   if (isLoading || !settings) {
     return (
-      <div className="h-40 flex items-center justify-center text-muted-foreground">Loading...</div>
+      <div className="space-y-6">
+        <SettingsHeader
+          title={t('pages.reminders.title')}
+          description={t('pages.reminders.description')}
+        />
+        <Skeleton className="h-40 rounded-lg" />
+      </div>
     );
   }
 
@@ -83,11 +94,11 @@ export default function RemindersSettingsPage() {
   const displaySimilarity = localSimilarity ?? Math.round(settings.reminder_min_similarity * 100);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold">{t('pages.reminders.title')}</h2>
-        <p className="text-sm text-muted-foreground mt-1">{t('pages.reminders.description')}</p>
-      </div>
+    <div className="space-y-6">
+      <SettingsHeader
+        title={t('pages.reminders.title')}
+        description={t('pages.reminders.description')}
+      />
 
       {/* Statistics Card */}
       {settings?.reminder_enabled && stats && (
@@ -115,36 +126,33 @@ export default function RemindersSettingsPage() {
             {stats.last_reminder_at && (
               <p className="text-xs text-muted-foreground mt-3">
                 {t('pages.reminders.stats-extra.last-reminder', {
-                  time: new Date(stats.last_reminder_at).toLocaleString(
-                    locale === 'zh-TW' ? 'zh-TW' : 'en-US'
-                  ),
+                  time: format(new Date(stats.last_reminder_at), 'PPp', {
+                    locale: locale === 'zh-TW' ? zhTW : enUS,
+                  }),
                 })}
                 {stats.last_reminder_type === 'add'
                   ? t('pages.reminders.stats-extra.trigger-add-inline')
                   : t('pages.reminders.stats-extra.trigger-rate-inline')}
               </p>
             )}
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleTestReminder}
                 disabled={isTestingReminder}
-                className="flex-1"
+                className="min-h-[44px] flex-1"
               >
                 <Send className="w-4 h-4 mr-2" />
                 {isTestingReminder
                   ? t('pages.reminders.stats-extra.testing')
                   : t('pages.reminders.stats-extra.test-reminder')}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => (window.location.href = '/app/settings/reminders/history')}
-                className="flex-1"
-              >
-                <History className="w-4 h-4 mr-2" />
-                {t('pages.reminders.stats-extra.view-history')}
+              <Button variant="outline" size="sm" asChild className="min-h-[44px] flex-1">
+                <Link href="/app/settings/reminders/history">
+                  <History className="w-4 h-4 mr-2" />
+                  {t('pages.reminders.stats-extra.view-history')}
+                </Link>
               </Button>
             </div>
           </CardContent>
@@ -164,6 +172,7 @@ export default function RemindersSettingsPage() {
             </div>
             <Switch
               checked={settings.reminder_enabled}
+              aria-label={t('pages.reminders.enable')}
               onCheckedChange={(v) => update({ reminder_enabled: v })}
               disabled={mutation.isPending}
             />
@@ -188,6 +197,7 @@ export default function RemindersSettingsPage() {
             </div>
             <Switch
               checked={settings.reminder_on_add}
+              aria-label={t('pages.reminders.on-add')}
               onCheckedChange={(v) => update({ reminder_on_add: v })}
               disabled={mutation.isPending}
             />
@@ -203,6 +213,7 @@ export default function RemindersSettingsPage() {
             </div>
             <Switch
               checked={settings.reminder_on_rate}
+              aria-label={t('pages.reminders.on-rate')}
               onCheckedChange={(v) => update({ reminder_on_rate: v })}
               disabled={mutation.isPending}
             />
@@ -264,11 +275,11 @@ export default function RemindersSettingsPage() {
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        {t('pages.reminders.dm-note', { link: '' }).split('{link}')[0]}
-        <a href="/app/settings/notifications" className="underline">
+        {t('pages.reminders.dm-note-before')}
+        <Link href="/app/settings/notifications" className="underline">
           {t('pages.reminders.dm-note-link')}
-        </a>
-        {t('pages.reminders.dm-note', { link: '' }).split('{link}')[1]}
+        </Link>
+        {t('pages.reminders.dm-note-after')}
       </p>
     </div>
   );

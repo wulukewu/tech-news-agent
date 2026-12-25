@@ -16,14 +16,16 @@ import {
   updateProactiveFrequency,
   ProactiveFrequency,
 } from '@/lib/api/notifications';
+import { useI18n } from '@/contexts/I18nContext';
 
-const FREQUENCY_LABELS: Record<ProactiveFrequency, string> = {
-  daily: '每天',
-  every_two_days: '每兩天',
-  weekly: '每週',
-};
+const FREQUENCY_KEYS = {
+  daily: 'settings.notifications.proactive-daily',
+  every_two_days: 'settings.notifications.proactive-every-two-days',
+  weekly: 'settings.notifications.proactive-weekly',
+} as const;
 
 export function ProactiveFrequencySettings() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -35,9 +37,9 @@ export function ProactiveFrequencySettings() {
     mutationFn: updateProactiveFrequency,
     onSuccess: (updated) => {
       queryClient.setQueryData(['proactiveFrequency'], updated);
-      toast.success('已更新個人化推薦頻率');
+      toast.success(t('success.settings-saved'));
     },
-    onError: () => toast.error('更新失敗，請稍後再試'),
+    onError: () => toast.error(t('errors.server-error')),
   });
 
   return (
@@ -46,10 +48,8 @@ export function ProactiveFrequencySettings() {
         <div className="flex items-center gap-3">
           <Sparkles className="h-5 w-5 text-muted-foreground" />
           <div>
-            <CardTitle>個人化推薦頻率</CardTitle>
-            <CardDescription>
-              每次系統抓完新文章後，AI 會主動推薦最相關的文章給你。設定收到推薦 DM 的頻率。
-            </CardDescription>
+            <CardTitle>{t('settings.notifications.proactive-title')}</CardTitle>
+            <CardDescription>{t('settings.notifications.proactive-desc')}</CardDescription>
           </div>
         </div>
       </CardHeader>
@@ -59,13 +59,16 @@ export function ProactiveFrequencySettings() {
           onValueChange={(v) => mutation.mutate(v as ProactiveFrequency)}
           disabled={isLoading || mutation.isPending}
         >
-          <SelectTrigger className="w-48">
+          <SelectTrigger
+            className="h-11 w-48"
+            aria-label={t('settings.notifications.proactive-title')}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(Object.keys(FREQUENCY_LABELS) as ProactiveFrequency[]).map((freq) => (
+            {(Object.keys(FREQUENCY_KEYS) as ProactiveFrequency[]).map((freq) => (
               <SelectItem key={freq} value={freq}>
-                {FREQUENCY_LABELS[freq]}
+                {t(FREQUENCY_KEYS[freq])}
               </SelectItem>
             ))}
           </SelectContent>

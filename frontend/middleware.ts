@@ -1,28 +1,40 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+const REDIRECTS: Record<string, string> = {
+  '/app/settings': '/app/settings/notifications',
+  '/app/setting': '/app/settings/notifications',
+  '/app/profile': '/app/settings/account',
+  '/app/preferences': '/app/settings/preferences',
+  '/app/system-status': '/app/settings/system-status',
+  '/app/analytics': '/app/settings/account',
+  '/app/settings/analytics': '/app/settings/account',
+};
+
 export function middleware(request: NextRequest) {
-  const pathname = request.nextUrl.pathname;
+  let pathname = request.nextUrl.pathname;
 
-  // 重定向 /app/settings 到 /app/settings/notifications
-  if (pathname === '/app/settings') {
-    return NextResponse.redirect(new URL('/app/settings/notifications', request.url));
-  }
-
-  // 重定向 /app/setting (單數) 到 /app/settings/notifications
-  if (pathname === '/app/setting') {
-    return NextResponse.redirect(new URL('/app/settings/notifications', request.url));
-  }
-
-  // 重定向舊的 /dashboard/* 路徑到 /app/*
   if (pathname.startsWith('/dashboard')) {
-    const newPath = pathname.replace('/dashboard', '/app');
-    return NextResponse.redirect(new URL(newPath, request.url));
+    pathname = pathname.replace('/dashboard', '/app');
   }
 
-  return NextResponse.next();
+  const target = REDIRECTS[pathname] ?? pathname;
+  if (target === request.nextUrl.pathname) return NextResponse.next();
+
+  const url = request.nextUrl.clone();
+  url.pathname = target;
+  return NextResponse.redirect(url);
 }
 
 export const config = {
-  matcher: ['/app/settings', '/app/setting', '/dashboard/:path*'],
+  matcher: [
+    '/app/settings',
+    '/app/setting',
+    '/app/profile',
+    '/app/preferences',
+    '/app/system-status',
+    '/app/analytics',
+    '/app/settings/analytics',
+    '/dashboard/:path*',
+  ],
 };

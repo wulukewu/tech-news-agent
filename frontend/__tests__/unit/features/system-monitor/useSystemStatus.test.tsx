@@ -15,13 +15,14 @@ import type { SystemStatus } from '@/features/system-monitor/types';
 
 // Mock the API module
 vi.mock('@/features/system-monitor/services/api');
+vi.mock('@/contexts/I18nContext', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 describe('useSystemStatus Hook', () => {
   let queryClient: QueryClient;
 
   const mockSystemStatus: SystemStatus = {
     scheduler: {
-      isRunning: false,
+      isEnabled: true,
       lastExecutionTime: new Date('2024-01-01T12:00:00Z'),
       nextExecutionTime: new Date('2024-01-01T13:00:00Z'),
       articlesProcessed: 15,
@@ -36,27 +37,8 @@ describe('useSystemStatus Hook', () => {
         responseTime: 50,
         lastChecked: new Date('2024-01-01T12:00:00Z'),
       },
-      api: {
-        averageResponseTime: 100,
-        p95ResponseTime: 200,
-        p99ResponseTime: 300,
-        lastChecked: new Date('2024-01-01T12:00:00Z'),
-      },
-      errors: {
-        rate: 0.5,
-        total24h: 10,
-        lastError: null,
-      },
-    },
-    feeds: [],
-    statistics: {
       totalArticles24h: 100,
-      successRate: 95,
-      averageProcessingTime: 500,
-      totalFetches24h: 20,
-      failedFetches24h: 1,
     },
-    lastUpdated: new Date('2024-01-01T12:00:00Z'),
   };
 
   beforeEach(() => {

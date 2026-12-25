@@ -204,7 +204,7 @@ export interface ReminderHistoryItem {
   clicked_at: string | null;
   user_feedback: string | null;
   trigger_article: { title: string };
-  recommended_article: { title: string; url: string };
+  recommended_article: { id?: string; title: string; url: string };
 }
 
 export async function testReminder(): Promise<{ message: string }> {
