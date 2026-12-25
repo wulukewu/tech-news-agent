@@ -149,56 +149,61 @@ class StructuredLogger:
         # Prevent propagation to root logger
         self.logger.propagate = False
 
-    def _log(self, level: int, message: str, **extra_fields):
+    # ``*args`` keeps stdlib %-style calls (``logger.warning("x: %s", exc)``)
+    # working. Rejecting them turned log lines inside except blocks into
+    # TypeErrors that replaced the error being handled.
+    def _log(self, level: int, message: str, *args: Any, **extra_fields):
         """Internal method to log with extra fields."""
         # Create a log record with extra fields
         if extra_fields:
             extra = {"extra_fields": extra_fields}
-            self.logger.log(level, message, extra=extra)
+            self.logger.log(level, message, *args, extra=extra)
         else:
-            self.logger.log(level, message)
+            self.logger.log(level, message, *args)
 
-    def debug(self, message: str, **extra_fields):
+    def debug(self, message: str, *args: Any, **extra_fields):
         """Log debug message."""
-        self._log(logging.DEBUG, message, **extra_fields)
+        self._log(logging.DEBUG, message, *args, **extra_fields)
 
-    def info(self, message: str, **extra_fields):
+    def info(self, message: str, *args: Any, **extra_fields):
         """Log info message."""
-        self._log(logging.INFO, message, **extra_fields)
+        self._log(logging.INFO, message, *args, **extra_fields)
 
-    def warning(self, message: str, **extra_fields):
+    def warning(self, message: str, *args: Any, **extra_fields):
         """Log warning message."""
-        self._log(logging.WARNING, message, **extra_fields)
+        self._log(logging.WARNING, message, *args, **extra_fields)
 
-    def error(self, message: str, exc_info: bool = False, **extra_fields):
+    def error(self, message: str, *args: Any, exc_info: bool = False, **extra_fields):
         """
         Log error message.
 
         Args:
             message: Error message
+            *args: Optional %-style arguments for ``message``
             exc_info: Include exception traceback (default: False)
             **extra_fields: Additional fields to include in log
         """
         if exc_info:
             extra = {"extra_fields": extra_fields} if extra_fields else {}
-            self.logger.error(message, exc_info=True, extra=extra)
+            self.logger.error(message, *args, exc_info=True, extra=extra)
         else:
-            self._log(logging.ERROR, message, **extra_fields)
+            self._log(logging.ERROR, message, *args, **extra_fields)
 
-    def critical(self, message: str, exc_info: bool = False, **extra_fields):
+    def critical(self, message: str, *args: Any, exc_info: bool = False, **extra_fields):
         """
         Log critical message.
 
         Args:
             message: Critical message
+            *args: Optional %-style arguments for ``message``
             exc_info: Include exception traceback (default: False)
             **extra_fields: Additional fields to include in log
         """
         if exc_info:
             extra = {"extra_fields": extra_fields} if extra_fields else {}
-            self.logger.critical(message, exc_info=True, extra=extra)
+            self.logger.critical(message, *args, exc_info=True, extra=extra)
         else:
-            self._log(logging.CRITICAL, message, **extra_fields)
+            self._log(logging.CRITICAL, message, *args, **extra_fields)
 
     def set_level(self, level: int):
         """
