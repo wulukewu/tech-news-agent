@@ -149,6 +149,7 @@ function ReadingListContent() {
               {isSelecting && (
                 <label className="flex h-11 w-11 shrink-0 items-center justify-center">
                   <Checkbox
+                    className="h-5 w-5 min-h-0 min-w-0"
                     checked={selected.has(item.articleId)}
                     onCheckedChange={() => toggle(item.articleId)}
                     aria-label={t('reading-list-page.select-item', { title: item.title })}

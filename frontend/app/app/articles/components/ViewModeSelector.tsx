@@ -37,7 +37,7 @@ export function ViewModeSelector({ value, onChange }: ViewModeSelectorProps) {
           size="sm"
           onClick={() => onChange(mode.value)}
           className={cn(
-            'h-9 w-11 px-0',
+            'h-11 w-11 px-0',
             value === mode.value && 'bg-primary text-primary-foreground shadow-sm'
           )}
           aria-label={mode.label}

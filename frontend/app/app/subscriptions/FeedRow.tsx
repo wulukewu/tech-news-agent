@@ -35,6 +35,7 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
       >
         <Checkbox
           id={feed.id}
+          className="h-5 w-5 min-h-0 min-w-0"
           checked={feed.is_subscribed}
           onCheckedChange={onToggle}
           disabled={busy}

@@ -1023,7 +1023,7 @@
     "no-subs-desc": "訂閱幾個來源後，文章會出現在這裡。",
     "no-new-title": "訂閱的來源目前沒有文章",
     "no-new-desc": "你訂閱了 {count} 個來源，目前還沒有抓到文章。",
-    "no-new-desc-fetched": "你訂閱了 {count} 個來源，最近一次抓取是{time}。",
+    "no-new-desc-fetched": "你訂閱了 {count} 個來源，最近一次抓取是 {time}。",
     "check-feeds": "查看來源抓取狀態"
   },
   "statistics": {

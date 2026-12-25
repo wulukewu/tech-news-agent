@@ -174,7 +174,7 @@ export function ArticleCard({
   );
 
   const actions = !hideActions && (
-    <div className={cn('flex flex-wrap items-center gap-2', isCompact && 'shrink-0 gap-1')}>
+    <div className={cn('flex flex-wrap items-center gap-1', isCompact && 'shrink-0 justify-end')}>
       {showReadingListButton && (
         <Button
           variant="outline"
@@ -186,7 +186,7 @@ export function ArticleCard({
               ? t('article-card.added-to-reading-list-aria')
               : t('article-card.add-to-reading-list-aria')
           }
-          className="min-h-[44px] min-w-[44px] gap-1.5"
+          className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
         >
           {addToReadingList.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -204,7 +204,7 @@ export function ArticleCard({
         onClick={markAsRead}
         disabled={updateStatus.isPending || isRead}
         aria-label={t('article-card.mark-as-read-aria')}
-        className="min-h-[44px] min-w-[44px] gap-1.5"
+        className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
       >
         {updateStatus.isPending ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -219,7 +219,7 @@ export function ArticleCard({
           size={isCompact ? 'icon' : 'sm'}
           onClick={() => onAnalyze?.(article.id)}
           aria-label={t('article-card.deep-dive-aria')}
-          className="min-h-[44px] min-w-[44px] gap-1.5 text-primary"
+          className="min-h-[44px] min-w-[44px] gap-1.5 px-2 text-primary"
         >
           <Sparkles className="h-4 w-4" />
           {!isCompact && <span>{t('article-card.deep-dive-label')}</span>}
@@ -263,7 +263,7 @@ export function ArticleCard({
         <Card
           className={cn(
             'relative flex h-full overflow-hidden transition-shadow hover:shadow-md',
-            isCompact ? 'flex-row items-center gap-3 p-3' : 'flex-col',
+            isCompact ? 'flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3' : 'flex-col',
             isList && 'sm:flex-row',
             isRead && 'bg-muted/40'
           )}
@@ -291,7 +291,7 @@ export function ArticleCard({
             </div>
           )}
 
-          <div className={cn('flex min-w-0 flex-1 flex-col gap-2', !isCompact && 'p-4')}>
+          <div className={cn('flex min-w-0 flex-1 flex-col gap-2', !isCompact && 'p-3 sm:p-4')}>
             <div className="flex items-start justify-between gap-2">
               {meta}
               {onDismiss && (
@@ -329,7 +329,7 @@ export function ArticleCard({
                     type="button"
                     onClick={() => setIsExpanded(!isExpanded)}
                     aria-expanded={isExpanded}
-                    className="min-h-[32px] text-xs font-semibold text-primary hover:underline"
+                    className="min-h-[44px] text-xs font-semibold text-primary hover:underline"
                   >
                     {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
                   </button>

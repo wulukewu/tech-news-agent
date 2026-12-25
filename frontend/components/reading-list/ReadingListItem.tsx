@@ -130,7 +130,7 @@ export function ReadingListItem({
             type="button"
             onClick={() => setIsExpanded(!isExpanded)}
             aria-expanded={isExpanded}
-            className="min-h-[32px] text-xs font-semibold text-primary hover:underline"
+            className="min-h-[44px] text-xs font-semibold text-primary hover:underline"
           >
             {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
           </button>
