@@ -16,6 +16,7 @@ import re
 import discord
 from discord.ext import commands
 
+from app.core.ai_busy import AIBusyError
 from app.repositories.conversation import ConversationRepository
 from app.repositories.message import MessageRepository
 from app.services.supabase_service import SupabaseService
@@ -177,6 +178,8 @@ class DMConversationListener(commands.Cog):
                 except Exception as e:
                     logger.warning(f"Failed to save DM messages to DB: {e}")
 
+            except AIBusyError as exc:
+                await message.reply(exc.message, mention_author=False)
             except Exception as exc:
                 logger.error("Failed to process DM conversation: %s", exc)
                 reply = "抱歉，查詢時發生錯誤，請稍後再試。"

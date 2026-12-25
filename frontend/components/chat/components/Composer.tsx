@@ -3,6 +3,7 @@
 import React from 'react';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
+import type { SendFailure } from '../types';
 import { Input } from '@/components/ui/input';
 import { AlertCircle, Loader2, RotateCcw, Send, X } from 'lucide-react';
 
@@ -19,7 +20,7 @@ export function Composer({
   onChange: (v: string) => void;
   onSend: () => void;
   sending: boolean;
-  failed: boolean;
+  failed: SendFailure | null;
   onDismissError: () => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
 }) {
@@ -32,7 +33,11 @@ export function Composer({
           className="mb-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 pl-3 text-sm text-destructive"
         >
           <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 py-2">{t('chat.send-failed')}</span>
+          <span className="min-w-0 flex-1 py-2">
+            {failed.retryMinutes
+              ? t('chat.ai-busy', { minutes: failed.retryMinutes })
+              : t('chat.send-failed')}
+          </span>
           <Button
             type="button"
             variant="ghost"

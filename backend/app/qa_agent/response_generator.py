@@ -20,6 +20,7 @@ from openai import APIConnectionError, APITimeoutError, AsyncOpenAI, RateLimitEr
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.core.config import get_settings
+from app.core.groq_client import groq_http_client
 from app.core.model_config import smart_model
 
 from .models import (
@@ -66,7 +67,10 @@ class ResponseGenerator(SummariesMixin, RecommendationsMixin, ResponseFallbacksM
             api_key = "gsk_test-key"
 
         self.client = AsyncOpenAI(
-            base_url="https://api.groq.com/openai/v1", api_key=api_key, timeout=30.0
+            base_url="https://api.groq.com/openai/v1",
+            api_key=api_key,
+            timeout=30.0,
+            http_client=groq_http_client(),
         )
         self.model = smart_model()
         self.max_articles = 5  # Requirement 3.2: Display max 5 articles

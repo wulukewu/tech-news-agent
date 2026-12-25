@@ -423,7 +423,11 @@ class TestInsufficiencyRefusalPassthrough:
         from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
 
         resp = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="索引中的文章不足以回答此問題。"))]
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="索引中的文章不足以回答此問題。"), finish_reason="stop"
+                )
+            ]
         )
 
         class _Svc:
@@ -449,7 +453,11 @@ class TestInsufficiencyRefusalPassthrough:
         from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
 
         resp = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="這是一段沒有引用也沒有拒答意圖的自由發揮。"))]
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="這是一段沒有引用也沒有拒答意圖的自由發揮。"), finish_reason="stop"
+                )
+            ]
         )
 
         class _Svc:

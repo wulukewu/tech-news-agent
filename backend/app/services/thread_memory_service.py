@@ -19,6 +19,8 @@ DEFAULT_RECENT_MESSAGE_COUNT = 8
 DEFAULT_SYSTEM_PROMPT = (
     "你是 Tech News Agent 的技術助理。請根據提供的摘要記憶、相關文章脈絡與最近對話，"
     "給出準確、可行、可追溯到脈絡的回答。若資訊不足，請明確說明。"
+    "你手上只有文章的標題與摘要，摘要沒寫的細節要說「摘要沒有提到」，不可編造。"
+    "術語或基本概念若文章沒有解釋，用你的知識回答，並在該段開頭標明「（一般知識）」。"
     "引用文章時，在句尾以 [n] 標記，n 只能是本次「相關文章」中的編號；"
     "不要自行列出來源清單，系統會附上。"
 )
@@ -270,7 +272,7 @@ class ThreadMemoryService:
                 "articles": [],
             }
 
-        outcome = await _search_articles_by_query(query)
+        outcome = await _search_articles_by_query(query, user_id=user_id)
         articles = outcome.articles
         payload = await self.build_prompt_payload(conversation.id, thread_id, articles)
         answer = await self.llm_service.generate_thread_answer(

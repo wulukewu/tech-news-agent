@@ -12,9 +12,11 @@ from tenacity import (
     wait_exponential,
 )
 
+from app.core.ai_busy import AIBusyError
 from app.core.config import settings
 from app.core.exceptions import LLMServiceError
-from app.core.groq_pacing import background_pacer
+from app.core.groq_client import groq_http_client
+from app.core.groq_pacing import background_pacer, mark_background
 from app.core.model_config import fast_model, smart_model
 from app.schemas.article import AIAnalysis, ArticleSchema
 
@@ -55,6 +57,7 @@ class LLMService:
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=API_TIMEOUT,
+            http_client=groq_http_client(),
         )
         # Centralized model selection (see app/core/model_config.py).
         # Resolved per-instance so tests/env can override without touching code.
@@ -154,6 +157,8 @@ class LLMService:
                     ],
                     response_format={"type": "json_object"},
                     temperature=0.1,
+                    # Without a cap Groq assumes more output than the per-minute limit.
+                    max_tokens=400,
                 )
 
             response = await self._call_groq(
@@ -294,6 +299,7 @@ class LLMService:
             Articles with populated ai_analysis fields (or NULL on failure)
         """
         logger.info(f"Evaluating {len(set_of_articles)} articles.")
+        mark_background()
 
         # Semaphore limits true concurrency to avoid hitting Groq rate limits.
         # Free tier: 6000 TPM, ~500 tokens/article → max 12 articles/min
@@ -755,4 +761,6 @@ class LLMService:
 
         except Exception as e:
             logger.error(f"Failed to generate thread answer: {e}")
+            if isinstance(e, _RETRYABLE_EXCEPTIONS):
+                raise AIBusyError(e) from e
             raise LLMServiceError(f"Thread answer generation error: {e}")

@@ -9,6 +9,7 @@ import discord
 from discord.ext import commands
 
 from app.bot.utils.qa_format import append_sources, chunk_content
+from app.core.ai_busy import AIBusyError
 from app.core.logger import get_logger
 from app.services.supabase_service import SupabaseService
 from app.services.thread_memory_service import ThreadMemoryService
@@ -73,6 +74,8 @@ class ThreadQAListener(commands.Cog):
                         first = False
                     else:
                         await message.channel.send(chunk)
+            except AIBusyError as exc:
+                await message.reply(exc.message, mention_author=False)
             except Exception as exc:
                 logger.error("Thread QA handling failed: %s", exc, exc_info=True)
                 await message.reply("❌ 目前無法處理此問題，請稍後再試。", mention_author=False)

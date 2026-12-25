@@ -606,14 +606,14 @@ describe('LanguageSwitcher Accessibility Tests', () => {
       const englishOption = screen.getByLabelText('Switch to English');
       await user.click(englishOption);
 
+      // The announcement follows once the translations are loaded, in the NEW language
       await waitFor(() => {
         expect(document.documentElement.lang).toBe('en-US');
+        const latest = Array.from(
+          document.querySelectorAll('[role="status"][aria-live="polite"]')
+        ).at(-1);
+        expect(latest).toHaveTextContent('Language changed to English');
       });
-
-      // Check announcement is in English (the NEW language)
-      const announcements = document.querySelectorAll('[role="status"][aria-live="polite"]');
-      const latestAnnouncement = announcements[announcements.length - 1];
-      expect(latestAnnouncement.textContent).toBe('Language changed to English');
     });
 
     it.skip('should have proper screen reader accessibility attributes', async () => {

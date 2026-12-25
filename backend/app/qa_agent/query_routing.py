@@ -1,0 +1,64 @@
+"""Decide, without asking a model, what kind of message this is.
+
+Most messages are questions. Sending each one to a model first, only to learn
+that it is a question, used half of the daily allowance.
+"""
+
+import re
+
+# Anything that may be a setting, a stated preference, small talk or a question
+# about this app goes to the dispatcher model, which knows the available actions.
+_NEEDS_DISPATCHER = re.compile(
+    r"訂閱|通知|推播|推送|提醒|時區|勿擾|取消|關閉|開啟|設定"
+    r"|我(不)?喜歡|我(比較)?偏好|我(不)?想(多|少)?看|感興趣|沒興趣|希望(多|少)|記住|記得我"
+    r"|你(是誰|能|可以|會)|妳(是誰|能|可以|會)|功能|怎麼用|謝謝|感謝|哈哈|早安|晚安|你好|您好|嗨|哈囉"
+    r"|\b(un)?subscri|\bnotif|\btime ?zone\b|\bi (dis)?like\b|\bi prefer\b|\binterested in\b"
+    r"|\bwho are you\b|\bwhat can you\b|\bhelp\b|\bthanks?\b|^\s*(hi|hello|hey)\b",
+    re.IGNORECASE,
+)
+
+_REFERS_BACK = re.compile(
+    r"第\s*[一二三四五六七八九十\d]+\s*(篇|個|則|點|項|條)"
+    r"|[這那](一)?(篇|幾篇|些文章|個研究|項研究)|上(一)?篇|剛剛|剛才|上面|前面(提到|說)|前者|後者"
+    r"|(講|說|解釋|介紹)?(更)?詳細(一)?(點|些)|多說(一)?(點|些)|繼續(說|講)?$|舉(個)?例"
+    r"|\b(first|second|third|fourth|fifth|last) (one|article|item|story)\b"
+    r"|\b(this|that|the) (article|post|paper|study)\b|\btell me more\b|\bmore detail|\bgo on\b",
+    re.IGNORECASE,
+)
+
+_RECENT = re.compile(r"最近|最新|今天|今日|昨天|本週|這週|近期|\b(recent|latest|today|this week|new)\b", re.I)
+_FILLER = re.compile(
+    r"最近|最新|今天|今日|昨天|本週|這週|近期|我的?|訂閱|來源|有(什麼|哪些|沒有)?|什麼|哪些|哪|值得|注意|關注|看|讀"
+    r"|文章|新聞|消息|資訊|重點|重要|整理|摘要|總結|幫|給|請|告訴|一下|推薦|挑|選|篇|幾|的|了|嗎|呢|和|與|是|在|出"
+    r"|[一二三四五六七八九十\d]+|[^\w]|_"
+    r"|\b(what|whats|is|are|the|my|me|in|from|recent|latest|today|this|week|new|news|articles?|feeds?|sources?"
+    r"|subscriptions?|summari[sz]e|any|for|of|show|give|top|read|worth|should|i|important|happening|s)\b",
+    re.IGNORECASE,
+)
+
+# Written by the web app's "deep analysis" button and quick prompts
+_NAMED_ARTICLE = re.compile(r"《(.+)》|(?:這篇文章|this article)\s*[:：]\s*(.+)$", re.IGNORECASE)
+
+
+def named_article(query: str) -> str | None:
+    """The title, when the message names one article."""
+    match = _NAMED_ARTICLE.search(query)
+    return (match[1] or match[2]).strip() if match else None
+
+
+def is_overview(query: str) -> bool:
+    """Asks what is new in general, e.g. "我訂閱的來源最近有什麼重點？"."""
+    return bool(_RECENT.search(query) or "訂閱" in query) and len(_FILLER.sub("", query)) <= 2
+
+
+def refers_back(query: str) -> bool:
+    """Points at something in the previous answer, or is too short to stand alone."""
+    if named_article(query):
+        return False
+    return bool(_REFERS_BACK.search(query)) or len(query.strip(" ?？!！。")) <= 4
+
+
+def needs_dispatcher(query: str) -> bool:
+    if named_article(query) or is_overview(query):
+        return False
+    return bool(_NEEDS_DISPATCHER.search(query))

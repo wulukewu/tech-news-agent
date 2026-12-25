@@ -4,7 +4,9 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { isAxiosError } from 'axios';
 import { apiClient } from '@/lib/api/client';
+import { parseApiError } from '@/lib/api/errors';
 import { fetchArticle } from '@/lib/api/articles';
 import { toast } from '@/lib/toast';
 import {
@@ -15,7 +17,7 @@ import {
   type ConversationMessage,
 } from '@/lib/api/conversations';
 import { AlertCircle, BookOpen, History, Loader2, Settings } from 'lucide-react';
-import { type QAResponse } from './types';
+import { type QAResponse, type SendFailure } from './types';
 import { SettingsSidebar } from './components/SettingsSidebar';
 import { HistorySidebar } from './components/HistorySidebar';
 import { ReferenceDrawer, type DrawerArticle } from './components/ReferenceDrawer';
@@ -27,6 +29,13 @@ type Panel = 'history' | 'refs' | 'settings';
 
 // Answers involve a search plus an LLM call, which can outlast the default API timeout.
 const ANSWER_TIMEOUT = 90000;
+
+function sendFailure(error: unknown): SendFailure {
+  if (!isAxiosError(error)) return {};
+  const { details } = parseApiError(error);
+  const wait = details?.find((detail) => detail.field === 'retry_after_seconds');
+  return wait ? { retryMinutes: Math.max(1, Math.round(Number(wait.message) / 60)) } : {};
+}
 
 /** Matches the md / xl Tailwind breakpoints below which the side panels become drawers. */
 function useMediaQuery(query: string) {
@@ -88,7 +97,7 @@ export function ChatShell({
   const [loadError, setLoadError] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<SendFailure | null>(null);
   const [exporting, setExporting] = useState(false);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
@@ -182,7 +191,7 @@ export function ChatShell({
     setMessages([]);
     setInput('');
     setSending(false);
-    setFailed(false);
+    setFailed(null);
     setLoadError(false);
     setLoading(Boolean(id));
     setInitialArticle(null);
@@ -245,7 +254,7 @@ export function ChatShell({
     setMessages((prev) => [...prev, optimistic]);
     if (text === input) setInput('');
     setSending(true);
-    setFailed(false);
+    setFailed(null);
 
     let id = activeId;
     try {
@@ -300,7 +309,7 @@ export function ChatShell({
       if (stale()) return;
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       setInput((value) => value || query);
-      setFailed(true);
+      setFailed(sendFailure(err));
     } finally {
       if (!stale()) {
         setSending(false);
@@ -493,7 +502,7 @@ export function ChatShell({
                   onSend={() => send(input)}
                   sending={sending}
                   failed={failed}
-                  onDismissError={() => setFailed(false)}
+                  onDismissError={() => setFailed(null)}
                   inputRef={inputRef}
                 />
               </>

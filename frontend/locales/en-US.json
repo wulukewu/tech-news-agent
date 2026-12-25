@@ -875,7 +875,7 @@
     "article-read-aria": "Read article: {title}",
     "read-minutes": "{minutes} min read",
     "relevance": "Relevance {score}%",
-    "related-articles": "Related Articles ({count})",
+    "related-articles": "Sources ({count})",
     "insights": "Insights",
     "further-reading": "Further Reading",
     "follow-up-aria": "Follow up: {question}",
@@ -963,7 +963,8 @@
     "deleted": "Conversation deleted",
     "delete-failed": "Could not delete the conversation. Try again.",
     "more-actions": "More actions for \"{title}\"",
-    "all-platforms": "All platforms"
+    "all-platforms": "All platforms",
+    "ai-busy": "The free AI quota is used up. It should be back in about {minutes} minutes. Your question is still in the box."
   },
   "preferences": {
     "title": "Learning Preferences",

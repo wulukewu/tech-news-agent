@@ -21,8 +21,13 @@ export interface QAResponse {
   intent?: 'question' | 'preference' | 'other';
   /** Grounded synthesis output; [n] cites articles[n-1]. Optional on older records. */
   answer?: string | null;
-  /** Which search backend produced articles: 'vector' | 'keyword'. */
-  search_mode?: 'vector' | 'keyword' | null;
+  /** How the articles were found. */
+  search_mode?: 'vector' | 'keyword' | 'recent' | 'title' | 'previous' | null;
+}
+
+/** Why a question got no answer; `retryMinutes` when the AI quota is used up. */
+export interface SendFailure {
+  retryMinutes?: number;
 }
 
 export const EXAMPLE_QUERY_KEYS = [

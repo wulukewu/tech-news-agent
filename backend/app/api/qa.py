@@ -23,6 +23,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.api.auth import get_current_user
+from app.core.errors import AppException
 from app.qa_agent.qa_agent_controller import QAAgentController  # noqa: F401 - used by tests
 from app.schemas.responses import SuccessResponse, success_response
 
@@ -183,7 +184,7 @@ async def query(
 
         return success_response(result)
 
-    except HTTPException:
+    except (HTTPException, AppException):
         raise
     except Exception as e:
         logger.error(
@@ -238,7 +239,7 @@ async def create_conversation(
             )
         )
 
-    except HTTPException:
+    except (HTTPException, AppException):
         raise
     except Exception as e:
         logger.error(
@@ -287,7 +288,7 @@ async def continue_conversation(
 
         return success_response(result)
 
-    except HTTPException:
+    except (HTTPException, AppException):
         raise
     except Exception as e:
         logger.error(
@@ -358,7 +359,7 @@ async def get_conversation(
         )
         return success_response(result)
 
-    except HTTPException:
+    except (HTTPException, AppException):
         raise
     except Exception as e:
         logger.error(
@@ -392,7 +393,7 @@ async def delete_conversation(
 
         return success_response({"message": "Conversation deleted successfully"})
 
-    except HTTPException:
+    except (HTTPException, AppException):
         raise
     except Exception as e:
         logger.error(

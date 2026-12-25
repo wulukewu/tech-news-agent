@@ -960,7 +960,7 @@
     "article-read-aria": "閱讀文章：{title}",
     "read-minutes": "{minutes} 分鐘",
     "relevance": "相關度 {score}%",
-    "related-articles": "相關文章 ({count})",
+    "related-articles": "來源（{count}）",
     "insights": "洞察",
     "further-reading": "延伸閱讀",
     "follow-up-aria": "追問：{question}",
@@ -1048,7 +1048,8 @@
     "deleted": "對話已刪除",
     "delete-failed": "刪除失敗，請再試一次。",
     "more-actions": "「{title}」的更多操作",
-    "all-platforms": "所有平台"
+    "all-platforms": "所有平台",
+    "ai-busy": "AI 的免費額度暫時用完了，大約 {minutes} 分鐘後恢復。你的問題還在輸入框。"
   },
   "learning": {
     "title": "學習路徑",

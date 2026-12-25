@@ -240,7 +240,7 @@ class TestExecuteAction:
         ):
             result = await execute_action(make_ctx(decision))
 
-        searcher.assert_awaited_once_with("rust")
+        searcher.assert_awaited_once_with("rust", user_id="user-1")
         synthesizer.assert_awaited_once()
         assert result.articles == fake_articles
         assert result.answer == "grounded answer [1]"
@@ -349,7 +349,10 @@ async def test_search_answers_the_original_question_not_the_translated_query():
         query="Rust 最近有什麼新功能？",
         user_id="u1",
     )
-    outcome = SimpleNamespace(articles=[SimpleNamespace(title="t")], mode="vector")
+    ctx.previous, ctx.user_id = None, "user-1"
+    outcome = SimpleNamespace(
+        articles=[SimpleNamespace(title="t")], mode="vector", outside_subscriptions=False
+    )
     synthesize = AsyncMock(return_value="答案 [1]")
     with (
         patch("app.api._qa_helpers._search_articles_by_query", AsyncMock(return_value=outcome)),
@@ -358,5 +361,4 @@ async def test_search_answers_the_original_question_not_the_translated_query():
         await action_registry.run_search(ctx)
 
     question = synthesize.await_args.args[0]
-    assert question.startswith("Rust 最近有什麼新功能？")
-    assert "Rust new features" in question
+    assert question == "Rust 最近有什麼新功能？"

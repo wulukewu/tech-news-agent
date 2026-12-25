@@ -19,27 +19,40 @@ import logging
 import re
 from typing import Any, List, Optional, Tuple
 
+from openai import APIConnectionError, APITimeoutError, RateLimitError
+
+from app.core.ai_busy import AIBusyError
 from app.core.groq_pacing import background_pacer
 from app.core.model_config import smart_model
 
 logger = logging.getLogger(__name__)
 
-MAX_ARTICLES_IN_PROMPT = 5  # matches the top-k of _search_articles_by_query
+MAX_ARTICLES_IN_PROMPT = 12
 SUMMARY_CHARS_PER_ARTICLE = 400
+# The per-minute output limit is 1000 tokens, and a request asking for more is refused.
+ANSWER_TOKENS = 900
 
-_SYSTEM_PROMPT = (
-    "你是一位嚴謹的技術問答助理。你只能依據使用者問題下方列出的【參考文章】內容回答。\n"
-    "規則：\n"
-    "1. 只使用參考文章中的資訊回答，不得混入外部知識、推測或記憶中的資料。\n"
-    "2. 敘述到某篇文章的內容時，必須在句尾以 [1]、[2] 標記引用來源；編號對應下方"
-    "參考文章清單的序號（[1] 是第一篇）。\n"
-    "3. 若參考文章不足以完整回答問題，直接說明「索引中的文章不足以回答」（可指出缺少哪部分），"
-    "不要編造內容填補。\n"
-    "4. 回答語言必須跟隨使用者問題的語言（繁體中文問題用繁體中文回答，英文問題用英文回答）。\n"
-    "5. 簡潔有條理，以一到三個短段落或條列呈現，總長度不超過約 250 字；不需要打招呼或重複問題。"
-)
+GENERAL_KNOWLEDGE = "【一般知識】"
+GENERAL_KNOWLEDGE_EN = "[General knowledge]"
+
+_SYSTEM_PROMPT = f"""你是替使用者讀技術文章的助理。使用者沒有時間讀原文，你要讓他不用點開就掌握重點。
+
+依據：
+1. 你手上只有每篇文章的標題與摘要，沒有全文。關於文章的敘述只能來自這些內容，並在句尾用 [1]、[2] 標出是哪一篇。
+2. 摘要沒寫到的細節，要說「摘要沒有提到」，不可說文章沒有提到，也不可編造。
+   問到「跟我有什麼關係」時，先寫摘要裡的事實並標編號，再另起一段用「我的推測：」說明可能的關聯，推測不標編號。
+3. 使用者問術語、基本概念或先備知識，而摘要沒有解釋時，用你的知識回答，該段開頭寫「{GENERAL_KNOWLEDGE}」（英文回答時寫「{GENERAL_KNOWLEDGE_EN}」），不要標文章編號。不要因為文章沒寫就拒答。
+4. 使用者說「第二篇」「這篇」時，指的是上一則回答裡的那一篇。看不出是哪篇就直接問他。
+
+寫法：
+- 第一句就回答問題，不要打招呼、不要重複問題。
+- 具體：寫出改了什麼、數字、影響誰。不要寫「具有重要意義」「值得關注」「提升效能」這類沒有資訊的話。
+- 列舉多篇時一篇一點，最多 5 點；與問題無關的文章不要提。
+- 總長 300 字以內，務必寫完最後一句。
+- 用使用者提問的語言；中文一律用台灣的繁體中文。"""
 
 _CITATION_RE = re.compile(r"\[\d{1,2}\]")
+_SENTENCE_END_RE = re.compile(r"[。！？!?](?:\s*\[\d{1,2}\])*|\.(?=\s)|\n")
 
 
 def _as_mapping(article: Any) -> dict:
@@ -65,7 +78,9 @@ def _format_published_at(value: Any) -> str:
     return match.group(1) if match else ""
 
 
-def build_grounded_prompt(query: str, articles: List[Any]) -> Optional[Tuple[str, str]]:
+def build_grounded_prompt(
+    query: str, articles: List[Any], previous: Optional[Tuple[str, str]] = None
+) -> Optional[str]:
     """Build (user_prompt) content blocks with [n]-numbered articles.
 
     Returns None when no article carries usable title or summary text —
@@ -105,82 +120,108 @@ def build_grounded_prompt(query: str, articles: List[Any]) -> Optional[Tuple[str
     # concrete instructions beat self-discipline for language adherence.
     has_cjk = any("\u3400" <= ch <= "\u9fff" for ch in query)
     lang_hint = "本題請使用繁體中文（台灣用語）回答。" if has_cjk else "Answer this question in English."
-    user_prompt = f"使用者問題：{query}\n\n【參考文章】\n" + "\n\n".join(blocks) + f"\n\n{lang_hint}其餘規則照系統說明。"
-    return user_prompt
+    parts = []
+    if previous:
+        question, reply = previous
+        parts.append(f"【上一輪】\n使用者：{question[:300]}\n你的回答：{reply[:1200]}")
+    parts.append("【參考文章】\n" + "\n\n".join(blocks))
+    # Repeated last because the fallback models otherwise invent details and cite them.
+    parts.append(
+        f"使用者問題：{query}\n{lang_hint}" "每一句標了 [n] 的話，都必須能在第 n 篇的摘要裡找到原句；找不到就刪掉那句，或改寫成「我的推測：」。"
+    )
+    return "\n\n".join(parts)
 
 
-def _clean_answer(text: Optional[str]) -> Optional[str]:
+def _clean_answer(text: Optional[str], cut_off: bool = False) -> Optional[str]:
     if not text:
         return None
-    cleaned = text.strip()
-    # Strip markdown fences the model may add despite instructions.
+    # Some models cite as 【1】 or 【1†source】 instead of [1].
+    cleaned = re.sub(r"[【［](\d{1,2})[^】］\d]*[】］]", r"[\1]", text.strip())
+    cleaned = re.sub(
+        r"\[(\d{1,2}(?:\s*[,、]\s*\d{1,2})+)\]",
+        lambda m: "".join(f"[{n}]" for n in re.findall(r"\d+", m[1])),
+        cleaned,
+    )
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```[a-zA-Z]*\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+    if cut_off:
+        cleaned = _drop_unfinished_sentence(cleaned)
     if not cleaned:
         return None
-    if not _CITATION_RE.search(cleaned):
-        # No citation usually means the model ignored grounding rules; treat
-        # as unusable rather than shipping an unattributed answer. Exception:
-        # an explicit "articles don't cover this" refusal is a *correct*
-        # grounded outcome — passing it through lets the chat show the
-        # honest "insufficient material" reply instead of dropping to a
-        # generic template (benchmark G4: model refused without citing).
-        lowered = cleaned[:80].lower()
-        if any(
-            key in cleaned[:120]
-            for key in ("不足以回答", "無法回答", "insufficient", "not enough", "do not contain")
-        ):
-            logger.info("Synthesis returned an explicit insufficiency refusal; keeping it.")
-            return cleaned
-        logger.warning("Synthesized answer lacks [n] citations; discarding (head=%r)", lowered)
-        return None
-    return cleaned
+    if _CITATION_RE.search(cleaned) or "一般知識" in cleaned or "General knowledge" in cleaned:
+        return cleaned
+    # An answer about the articles must say which one. Admitting that they do not
+    # cover the question, or asking which article is meant, needs no citation.
+    honest = ("不足以回答", "無法回答", "沒有提到", "沒有相關", "哪一篇", "哪篇")
+    honest_en = ("insufficient", "not enough", "do not contain", "not mention", "which article")
+    if any(key in cleaned[:120] for key in honest) or any(
+        key in cleaned[:200].lower() for key in honest_en
+    ):
+        return cleaned
+    logger.warning("Synthesized answer lacks [n] citations; discarding (head=%r)", cleaned[:80])
+    return None
+
+
+def _drop_unfinished_sentence(text: str) -> str:
+    ends = [match.end() for match in _SENTENCE_END_RE.finditer(text)]
+    return text[: ends[-1]].rstrip() if ends else text
+
+
+def keep_cited(answer: str, articles: List[Any]) -> Tuple[str, List[Any]]:
+    """Keep only the articles the answer cites, renumbered in order of appearance."""
+    order: List[int] = []
+    for number in re.findall(r"\[(\d{1,2})\]", answer):
+        index = int(number)
+        if 1 <= index <= len(articles) and index not in order:
+            order.append(index)
+
+    def renumber(match: "re.Match[str]") -> str:
+        index = int(match[1])
+        return f"[{order.index(index) + 1}]" if index in order else ""
+
+    return re.sub(r"\[(\d{1,2})\]", renumber, answer), [articles[i - 1] for i in order]
 
 
 async def synthesize_grounded_answer(
     query: str,
     articles: List[Any],
     llm_service: Optional[Any] = None,
+    previous: Optional[Tuple[str, str]] = None,
 ) -> Optional[str]:
-    """Ask the LLM to answer `query` using only the provided article summaries.
+    """Answer `query` from the article summaries, citing them as [n].
 
-    Follows the project's centralized model selection (smart tier from
-    app/core/model_config.py — this is long-form generation). Returns None on
-    any failure so callers can fall back to their existing template reply.
+    `previous` is the last (question, answer) pair, for follow-up questions.
+    Returns None when the model's answer is unusable. Raises AIBusyError when no
+    model can take the request.
     """
+    from app.services.llm_service import LLMService
+
+    user_prompt = build_grounded_prompt(query, articles, previous)
+    if user_prompt is None:
+        return None
+    service = llm_service or LLMService()
+    background_pacer.note_interactive()
+
+    async def make_api_call():
+        return await service.client.chat.completions.create(
+            model=service.summarize_model or smart_model(),
+            messages=[
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.3,
+            max_tokens=ANSWER_TOKENS,
+        )
+
     try:
-        from app.services.llm_service import LLMService
-
-        service = llm_service or LLMService()
-        built = build_grounded_prompt(query, articles)
-        if built is None:
-            return None
-        user_prompt = built
-        background_pacer.note_interactive()
-
-        async def make_api_call():
-            return await service.client.chat.completions.create(
-                model=service.summarize_model or smart_model(),
-                messages=[
-                    {"role": "system", "content": _SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
-                temperature=0.3,
-                max_tokens=600,
-            )
-
         response = await service._call_groq(
             make_api_call, context=f"qa_grounding(query='{(query or '')[:50]}')"
         )
-        raw_content = response.choices[0].message.content
-        answer = _clean_answer(raw_content)
-        if answer is None:
-            logger.info(
-                "Grounded synthesis produced no usable answer for query=%r",
-                (query or "")[:80],
-            )
-        return answer
-    except Exception as exc:  # noqa: BLE001 - synthesis must never break search
+        choice = response.choices[0]
+        return _clean_answer(choice.message.content, cut_off=choice.finish_reason == "length")
+    except (APIConnectionError, APITimeoutError, RateLimitError) as exc:
+        raise AIBusyError(exc) from exc
+    except Exception as exc:  # noqa: BLE001 - the found articles are still worth showing
         logger.warning("Grounded synthesis failed; falling back to template: %s", exc)
         return None

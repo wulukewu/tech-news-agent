@@ -35,6 +35,7 @@ from openai import AsyncOpenAI
 
 from app.core.config import settings
 from app.core.errors import DatabaseError
+from app.core.groq_client import groq_http_client
 from app.core.logger import get_logger
 from app.core.model_config import fast_model, smart_model
 from app.repositories.conversation import ConversationFilters, ConversationRepository
@@ -150,6 +151,7 @@ class SmartConversationService(AnalyseMixin, LlmMixin):
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=_API_TIMEOUT,
+            http_client=groq_http_client(),
         )
         self.logger = get_logger(f"{__name__}.SmartConversationService")
 

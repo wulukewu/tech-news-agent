@@ -2,22 +2,12 @@
 
 import React, { Fragment } from 'react';
 import { useI18n } from '@/contexts/I18nContext';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { type ConversationMessage } from '@/lib/api/conversations';
-import {
-  Bot,
-  User,
-  Clock,
-  ExternalLink,
-  Lightbulb,
-  BookOpen,
-  MessageSquare,
-  ChevronRight,
-} from 'lucide-react';
+import { Bot, User, ExternalLink, BookOpen, MessageSquare } from 'lucide-react';
 import { type ArticleSummary, type QAResponse, EXAMPLE_QUERY_KEYS } from '../types';
 import { PlatformBadge } from '../PlatformBadge';
 
@@ -114,6 +104,7 @@ export function Markdown({
   let inList = false;
   let listItems: string[] = [];
   let listType: 'ul' | 'ol' = 'ul';
+  let listStart = 1;
 
   const flushList = (key: number) => {
     if (listItems.length === 0) return;
@@ -121,6 +112,7 @@ export function Markdown({
     elements.push(
       <ListTag
         key={`list-${key}`}
+        {...(listType === 'ol' && { start: listStart })}
         className={
           listType === 'ul'
             ? 'list-disc pl-5 my-2 space-y-1 text-sm'
@@ -188,6 +180,7 @@ export function Markdown({
       if (inList && listType !== 'ol') {
         flushList(i);
       }
+      if (!inList) listStart = Number(olMatch[1]);
       inList = true;
       listType = 'ol';
       listItems.push(olMatch[2]);
@@ -246,70 +239,47 @@ export function Markdown({
   return <div className={cn('min-w-0 space-y-1 break-words', className)}>{elements}</div>;
 }
 
-export function ArticleCard({
+/** One source below an answer; its number is the one cited in the text. */
+function SourceRow({
   article,
+  number,
   id,
 }: {
   article: ArticleSummary;
-  /** Anchor target for in-message citation links (#qa-article-n). */
-  id?: string;
+  number: number;
+  id: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const published = article.published_at ? new Date(article.published_at) : null;
   return (
-    <div
-      id={id}
-      className="scroll-mt-4 break-words rounded-lg border bg-background p-4 space-y-2 transition-shadow duration-200 focus-within:ring-2 focus-within:ring-ring"
-    >
-      <div className="flex items-start justify-between gap-2">
+    <li id={id} className="flex scroll-mt-4 gap-3 px-4 py-2.5">
+      <span className="pt-0.5 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
+        {number}
+      </span>
+      <div className="min-w-0">
         <a
           href={article.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="min-w-0 flex-1 cursor-pointer text-sm font-semibold leading-snug text-primary hover:underline"
+          className="break-words text-sm font-medium leading-snug hover:text-primary hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t('chat.article-read-aria', { title: article.title })}
         >
           {article.title}
+          <ExternalLink
+            className="ml-1.5 inline h-3.5 w-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
         </a>
-        <ExternalLink
-          className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 mt-0.5"
-          aria-hidden="true"
-        />
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {[
+            article.category,
+            published && !isNaN(published.getTime()) && published.toLocaleDateString(locale),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {article.category && (
-          <Badge variant="secondary" className="text-xs">
-            {article.category}
-          </Badge>
-        )}
-        {article.reading_time > 0 && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Clock className="h-3 w-3" aria-hidden="true" />
-            {t('chat.read-minutes', { minutes: article.reading_time })}
-          </span>
-        )}
-        {article.relevance_score > 0 && (
-          <span className="text-xs text-muted-foreground">
-            {t('chat.relevance', { score: Math.round(article.relevance_score * 100) })}
-          </span>
-        )}
-      </div>
-      <p className="line-clamp-4 text-xs leading-relaxed text-muted-foreground">
-        {article.summary}
-      </p>
-      {article.key_insights && article.key_insights.length > 0 && (
-        <ul className="space-y-0.5">
-          {article.key_insights.slice(0, 3).map((insight, i) => (
-            <li key={i} className="flex items-start gap-1.5 text-xs text-foreground/80">
-              <ChevronRight
-                className="h-3 w-3 text-primary flex-shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>{insight}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </li>
   );
 }
 
@@ -431,23 +401,11 @@ export function AssistantAnswer({
       </div>
       <div className="flex-1 space-y-4 min-w-0">
         {response.insights && response.insights.length > 0 && (
-          <section aria-label={t('chat.insights')}>
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-              <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('chat.insights')}
-            </h3>
-            <ul className="space-y-1.5 rounded-lg border bg-muted/30 px-4 py-3">
-              {response.insights.map((insight, i) => (
-                <li key={i} className="flex items-start gap-2 text-sm">
-                  <span className="text-primary font-bold flex-shrink-0 mt-0.5">•</span>
-                  <div className="flex-1 min-w-0">
-                    {/* Grounded answers cite [n]; map to the article cards below */}
-                    <Markdown content={insight} citations={citations} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <div className="max-w-[75ch]">
+            {response.insights.map((insight, i) => (
+              <Markdown key={i} content={insight} citations={citations} />
+            ))}
+          </div>
         )}
         {response.articles && response.articles.length > 0 && (
           <section aria-label={t('chat.related-articles', { count: response.articles.length })}>
@@ -455,11 +413,16 @@ export function AssistantAnswer({
               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
               {t('chat.related-articles', { count: response.articles.length })}
             </h3>
-            <div className="space-y-2">
-              {response.articles.map((a, idx) => (
-                <ArticleCard key={a.article_id} article={a} id={`cite-${messageId}-${idx + 1}`} />
+            <ol className="divide-y rounded-lg border bg-muted/30">
+              {response.articles.map((article, index) => (
+                <SourceRow
+                  key={article.article_id}
+                  article={article}
+                  number={index + 1}
+                  id={`cite-${messageId}-${index + 1}`}
+                />
               ))}
-            </div>
+            </ol>
           </section>
         )}
         {response.recommendations && response.recommendations.length > 0 && (
