@@ -242,6 +242,11 @@ function ConversationsPageContent() {
     [activeTab]
   );
 
+  const handleConversationDeleted = useCallback((id: string) => {
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    setOffset((prev) => Math.max(0, prev - 1));
+  }, []);
+
   // Create new conversation — navigate to chat page to start fresh
   const handleNewConversation = () => {
     router.push('/app/chat');
@@ -404,7 +409,11 @@ function ConversationsPageContent() {
           >
             {conversations.map((conv) => (
               <div key={conv.id} role="listitem">
-                <ConversationCard conversation={conv} onUpdate={handleConversationUpdate} />
+                <ConversationCard
+                  conversation={conv}
+                  onUpdate={handleConversationUpdate}
+                  onDeleted={handleConversationDeleted}
+                />
               </div>
             ))}
           </div>

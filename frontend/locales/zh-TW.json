@@ -1029,7 +1029,13 @@
     "quick-prompt-practice-text": "關於《{title}》提到的技術，實際上線環境中有哪些實作範例或最佳做法？",
     "quick-prompt-background-text": "《{title}》適合什麼技術背景的開發者閱讀？需要哪些先備知識？",
     "quick-prompt-roadmap-text": "請針對《{title}》涉及的主題（{category}），規劃一條循序漸進的學習路徑。",
-    "quick-ask-insight": "請深入分析這個要點：「{insight}」"
+    "quick-ask-insight": "請深入分析這個要點：「{insight}」",
+    "delete-conversation": "刪除對話",
+    "delete-aria": "刪除「{title}」",
+    "delete-title": "刪除「{title}」？",
+    "delete-desc": "這個對話的所有訊息都會永久刪除，無法復原。",
+    "deleted": "對話已刪除",
+    "delete-failed": "刪除失敗，請再試一次。"
   },
   "learning": {
     "title": "學習路徑",
@@ -1170,7 +1176,7 @@
       },
       "delete": {
         "title": "如何刪除資料",
-        "body": "你可以自行退訂來源、移除閱讀清單項目。對話可以封存，但目前網頁上無法刪除，也沒有自助刪除帳號的功能。\n需要刪除時，請到本專案的 GitHub 提出 issue。issue 是公開的，請不要在裡面寫出個人資料。"
+        "body": "你可以自行退訂來源、移除閱讀清單項目，也可以在對話歷史刪除整個對話。\n刪除對話不包含兩種資料：你傳給 Discord 機器人的私訊會另外保留一份，用來整理閱讀偏好；從私訊整理出的偏好摘要也會留著，你可以在偏好設定修改。\n目前沒有自助刪除帳號的功能。需要刪除帳號或上述資料時，請到本專案的 GitHub 提出 issue。issue 是公開的，請不要在裡面寫出個人資料。"
       }
     },
     "terms": {

@@ -1,7 +1,7 @@
 """JWT utility functions: token creation, decoding, cookie management, and blacklist."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -37,7 +37,7 @@ def create_access_token(
     if expires_delta is None:
         expires_delta = timedelta(days=settings.jwt_expiration_days)
 
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     expire = now + expires_delta
     payload: dict[str, Any] = {
         "sub": str(user_id),

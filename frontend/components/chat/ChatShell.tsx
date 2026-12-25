@@ -379,6 +379,10 @@ export function ChatShell({
           setConversation((prev) => (prev ? { ...prev, ...updates } : prev));
           setSidebarRefreshKey((k) => k + 1);
         }}
+        onDeleted={() => {
+          setSidebarRefreshKey((k) => k + 1);
+          startNewChat();
+        }}
         onExport={handleExport}
         exporting={exporting}
       />

@@ -950,7 +950,13 @@
     "quick-prompt-practice-text": "For the techniques in \"{title}\", what are some production examples or best practices?",
     "quick-prompt-background-text": "What technical background does \"{title}\" assume? What should I know first?",
     "quick-prompt-roadmap-text": "Plan a step-by-step learning path for the topics in \"{title}\" ({category}).",
-    "quick-ask-insight": "Go deeper on this point: \"{insight}\""
+    "quick-ask-insight": "Go deeper on this point: \"{insight}\"",
+    "delete-conversation": "Delete conversation",
+    "delete-aria": "Delete \"{title}\"",
+    "delete-title": "Delete \"{title}\"?",
+    "delete-desc": "Every message in this conversation is deleted permanently. This cannot be undone.",
+    "deleted": "Conversation deleted",
+    "delete-failed": "Could not delete the conversation. Try again."
   },
   "preferences": {
     "title": "Learning Preferences",
@@ -1170,7 +1176,7 @@
       },
       "delete": {
         "title": "Deleting your data",
-        "body": "You can unsubscribe from feeds and remove reading list items yourself. Conversations can be archived but not yet deleted from the web, and there is no self-service account deletion.\nTo have data deleted, open an issue in the project’s GitHub repository. Issues are public, so do not include personal information."
+        "body": "You can unsubscribe from feeds, remove reading list items, and delete whole conversations from your conversation history.\nDeleting a conversation leaves two things in place: a separate copy of direct messages you sent to the Discord bot, used to work out your reading preferences, and the preference summary made from them, which you can edit in your preferences.\nThere is no self-service account deletion. To have your account or this data deleted, open an issue in the project’s GitHub repository. Issues are public, so do not include personal information."
       }
     },
     "terms": {

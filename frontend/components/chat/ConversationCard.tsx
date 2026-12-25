@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Star, Archive, ArchiveRestore, MessageSquare, Loader2 } from 'lucide-react';
+import { Star, Archive, ArchiveRestore, MessageSquare, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { ConversationSummary } from '@/lib/api/conversations';
 import { updateConversation } from '@/lib/api/conversations';
 import { useI18n } from '@/contexts/I18nContext';
 import { toast } from '@/lib/toast';
+import { DeleteConversationDialog } from './DeleteConversationDialog';
 import { PlatformBadge } from './PlatformBadge';
 import { relativeTime } from './relativeTime';
 
@@ -17,6 +18,7 @@ import { relativeTime } from './relativeTime';
 interface ConversationCardProps {
   conversation: ConversationSummary;
   onUpdate?: (updated: ConversationSummary) => void;
+  onDeleted?: (id: string) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -25,9 +27,10 @@ interface ConversationCardProps {
  * ConversationCard displays a single conversation summary with quick actions.
  * Validates Requirements 3.1, 3.2
  */
-export function ConversationCard({ conversation, onUpdate }: ConversationCardProps) {
+export function ConversationCard({ conversation, onUpdate, onDeleted }: ConversationCardProps) {
   const { t, locale } = useI18n();
   const [loadingAction, setLoadingAction] = useState<'favorite' | 'archive' | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const timeDisplay = relativeTime(conversation.last_message_at, locale);
 
@@ -171,8 +174,26 @@ export function ConversationCard({ conversation, onUpdate }: ConversationCardPro
               <Archive className="h-3.5 w-3.5" aria-hidden="true" />
             )}
           </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirmingDelete(true)}
+            disabled={loadingAction !== null}
+            aria-label={t('chat.delete-aria', { title: conversation.title })}
+            className="h-11 w-11 cursor-pointer p-0 text-muted-foreground hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
         </div>
       </div>
+
+      <DeleteConversationDialog
+        conversation={conversation}
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        onDeleted={(id) => onDeleted?.(id)}
+      />
     </article>
   );
 }
