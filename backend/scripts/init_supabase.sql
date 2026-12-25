@@ -100,7 +100,7 @@ CREATE TRIGGER update_reading_list_updated_at
 -- Insert default RSS feeds (all verified working URLs)
 -- AI & Machine Learning
 INSERT INTO feeds (name, url, category, is_active) VALUES
-('Google AI Blog', 'http://googleresearch.blogspot.com/atom.xml', 'AI & Machine Learning', true),
+('Google AI Blog', 'https://research.google/blog/rss/', 'AI & Machine Learning', true),
 ('Simon Willison''s Weblog', 'https://simonwillison.net/atom/everything/', 'AI & Machine Learning', true),
 ('MIT Technology Review - AI', 'https://www.technologyreview.com/topic/artificial-intelligence/feed/', 'AI & Machine Learning', true);
 
@@ -110,14 +110,12 @@ INSERT INTO feeds (name, url, category, is_active) VALUES
 
 -- Individual Engineers & Thought Leaders
 INSERT INTO feeds (name, url, category, is_active) VALUES
-('Lil''Log (Lilian Weng)', 'https://lilianweng.github.io/lil-log/feed.xml', 'Individual Engineers & Thought Leaders', true);
+('Lil''Log (Lilian Weng)', 'https://lilianweng.github.io/index.xml', 'Individual Engineers & Thought Leaders', true);
 
 -- Architecture & System Design
 INSERT INTO feeds (name, url, category, is_active) VALUES
 ('ByteByteGo', 'https://blog.bytebytego.com/feed', 'Architecture & System Design', true),
-('High Scalability', 'http://feeds.feedburner.com/HighScalability', 'Architecture & System Design', true),
 ('Martin Fowler Blog', 'https://martinfowler.com/feed.atom', 'Architecture & System Design', true),
-('ACM Queue', 'https://queue.acm.org/rss/feeds/queuecontent.xml', 'Architecture & System Design', true),
 ('Netflix Tech Blog', 'https://netflixtechblog.medium.com/feed', 'Architecture & System Design', true),
 ('Stripe Engineering', 'https://stripe.com/blog/feed.rss', 'Architecture & System Design', true);
 
