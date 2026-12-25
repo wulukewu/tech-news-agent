@@ -43,6 +43,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [parsedFeeds, setParsedFeeds] = useState<OPMLOutline[]>([]);
+  const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = () => {
@@ -61,13 +62,14 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       toast.success(t('success.opml-exported', { count: subscribedFeeds.length }));
     } catch (error) {
       console.error('Export error:', error);
-      toast.error(t('errors.opml-export-failed'));
+      setError(t('errors.opml-export-failed'));
     }
   };
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setError('');
 
     try {
       setImporting(true);
@@ -78,7 +80,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       // Validate OPML
       const validation = validateOPML(content);
       if (!validation.valid) {
-        toast.error(t('errors.opml-invalid', { error: validation.error || 'Unknown error' }));
+        setError(t('errors.opml-invalid', { error: validation.error || 'Unknown error' }));
         return;
       }
 
@@ -86,7 +88,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       const parsed = parseOPML(content);
 
       if (parsed.length === 0) {
-        toast.error(t('errors.opml-no-feeds'));
+        setError(t('errors.opml-no-feeds'));
         return;
       }
 
@@ -95,7 +97,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       toast.success(t('success.opml-parsed', { count: parsed.length }));
     } catch (error) {
       console.error('Import error:', error);
-      toast.error(t('errors.opml-read-failed'));
+      setError(t('errors.opml-read-failed'));
     } finally {
       setImporting(false);
       // Reset file input
@@ -114,7 +116,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       setParsedFeeds([]);
     } catch (error) {
       console.error('Import confirm error:', error);
-      toast.error(t('errors.opml-import-failed'));
+      setError(t('errors.opml-import-failed'));
     } finally {
       setImporting(false);
     }
@@ -127,12 +129,8 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
 
   return (
     <>
-      <div className={`flex gap-2 ${className}`}>
-        <Button
-          variant="outline"
-          onClick={handleExport}
-          className="gap-2 transition-all duration-300 hover:scale-[1.02]"
-        >
+      <div className={`flex flex-wrap gap-2 ${className}`}>
+        <Button variant="outline" onClick={handleExport} className="h-11 gap-2">
           <Download className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
           {t('buttons.export-opml')}
         </Button>
@@ -141,7 +139,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
           variant="outline"
           onClick={() => fileInputRef.current?.click()}
           disabled={importing}
-          className="gap-2 transition-all duration-300 hover:scale-[1.02]"
+          className="h-11 gap-2"
         >
           {importing ? (
             <>
@@ -163,6 +161,11 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
           onChange={handleFileSelect}
           className="hidden"
         />
+        {error && (
+          <p role="alert" className="w-full text-sm text-destructive">
+            {error}
+          </p>
+        )}
       </div>
 
       <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>

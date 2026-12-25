@@ -70,7 +70,7 @@ describe('ArticleGrid', () => {
     it('should have proper ARIA attributes', () => {
       render(<ArticleGrid articles={mockArticles} />);
 
-      const grid = screen.getByRole('list', { name: /articles grid/i });
+      const grid = screen.getByRole('list', { name: /article list/i });
       expect(grid).toBeInTheDocument();
 
       const items = screen.getAllByRole('listitem');
@@ -154,7 +154,7 @@ describe('ArticleGrid', () => {
     it('should have descriptive aria-label', () => {
       render(<ArticleGrid articles={mockArticles} />);
 
-      const grid = screen.getByRole('list', { name: /articles grid/i });
+      const grid = screen.getByRole('list', { name: /article list/i });
       expect(grid).toBeInTheDocument();
     });
   });

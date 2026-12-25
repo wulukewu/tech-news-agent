@@ -200,12 +200,12 @@ export function AnalysisModal({
 
               {/* Core Technical Concepts */}
               <div className="animate-in slide-in-from-left-4 duration-500 delay-1000">
-                <AnalysisSection title="核心技術概念" items={analysis.coreConcepts} icon="🔧" />
+                <AnalysisSection title="核心技術概念" items={analysis.coreConcepts} />
               </div>
 
               {/* Application Scenarios */}
               <div className="animate-in slide-in-from-right-4 duration-500 delay-1100">
-                <AnalysisSection title="應用場景" items={analysis.applicationScenarios} icon="🚀" />
+                <AnalysisSection title="應用場景" items={analysis.applicationScenarios} />
               </div>
 
               {/* Potential Risks */}
@@ -213,7 +213,6 @@ export function AnalysisModal({
                 <AnalysisSection
                   title="潛在風險"
                   items={analysis.potentialRisks}
-                  icon="⚠️"
                   variant="warning"
                 />
               </div>
@@ -223,7 +222,6 @@ export function AnalysisModal({
                 <AnalysisSection
                   title="建議步驟"
                   items={analysis.recommendedSteps}
-                  icon="📋"
                   variant="success"
                 />
               </div>
@@ -241,11 +239,10 @@ export function AnalysisModal({
 interface AnalysisSectionProps {
   title: string;
   items: string[];
-  icon: string;
   variant?: 'default' | 'warning' | 'success';
 }
 
-function AnalysisSection({ title, items, icon, variant = 'default' }: AnalysisSectionProps) {
+function AnalysisSection({ title, items, variant = 'default' }: AnalysisSectionProps) {
   const borderColor = {
     default: 'border-border',
     warning: 'border-yellow-200 dark:border-yellow-800',
@@ -263,7 +260,6 @@ function AnalysisSection({ title, items, icon, variant = 'default' }: AnalysisSe
       className={`rounded-lg border p-4 ${borderColor} ${bgColor} hover:shadow-md transition-all duration-200`}
     >
       <h3 className="flex items-center gap-2 font-semibold mb-3 animate-in slide-in-from-left-2 duration-300">
-        <span className="text-lg transition-transform duration-300 hover:scale-[1.05]">{icon}</span>
         {title}
       </h3>
 

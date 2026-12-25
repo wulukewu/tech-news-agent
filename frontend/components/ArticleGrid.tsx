@@ -1,6 +1,7 @@
 'use client';
 
 import { ArticleCard } from '@/components/ArticleCard';
+import { useI18n } from '@/contexts/I18nContext';
 import type { Article } from '@/types/article';
 
 interface ArticleGridProps {
@@ -41,6 +42,7 @@ export function ArticleGrid({
   onAddToReadingList,
   viewMode = 'card',
 }: ArticleGridProps) {
+  const { t } = useI18n();
   // Different layouts based on view mode
   const getGridClasses = () => {
     switch (viewMode) {
@@ -50,7 +52,7 @@ export function ArticleGrid({
         return 'flex flex-col gap-2';
       case 'card':
       default:
-        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4';
+        return 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 [&>*]:min-w-0';
     }
   };
 
@@ -67,7 +69,7 @@ export function ArticleGrid({
   };
 
   return (
-    <div className={getGridClasses()} role="list" aria-label="Articles grid">
+    <div className={getGridClasses()} role="list" aria-label={t('articles-page.article-list-aria')}>
       {articles.map((article) => (
         <div key={article.id} role="listitem" className="h-full">
           <ArticleCard

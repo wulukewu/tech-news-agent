@@ -49,6 +49,7 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
   const [preview, setPreview] = useState<FeedPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [error, setError] = useState('');
   const { t } = useI18n();
 
   const validateUrl = (url: string): boolean => {
@@ -61,13 +62,14 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
   };
 
   const handlePreview = async () => {
+    setError('');
     if (!url.trim()) {
-      toast.error(t('forms.feed-dialog.url-required'));
+      setError(t('forms.feed-dialog.url-required'));
       return;
     }
 
     if (!validateUrl(url)) {
-      toast.error(t('forms.feed-dialog.url-invalid'));
+      setError(t('forms.feed-dialog.url-invalid'));
       return;
     }
 
@@ -91,23 +93,24 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
         }
         toast.success(t('forms.feed-dialog.preview-success'));
       } else {
-        toast.error(t('forms.feed-dialog.preview-failed'));
+        setError(t('forms.feed-dialog.preview-failed'));
       }
     } catch {
-      toast.error(t('forms.feed-dialog.preview-error'));
+      setError(t('forms.feed-dialog.preview-error'));
     } finally {
       setPreviewing(false);
     }
   };
 
   const handleAdd = async () => {
+    setError('');
     if (!url.trim()) {
-      toast.error(t('forms.feed-dialog.url-required'));
+      setError(t('forms.feed-dialog.url-required'));
       return;
     }
 
     if (!validateUrl(url)) {
-      toast.error(t('forms.feed-dialog.url-invalid'));
+      setError(t('forms.feed-dialog.url-invalid'));
       return;
     }
 
@@ -123,7 +126,7 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
       setPreview(null);
       setOpen(false);
     } catch {
-      toast.error(t('forms.feed-dialog.add-failed'));
+      setError(t('forms.feed-dialog.add-failed'));
     } finally {
       setLoading(false);
     }
@@ -135,17 +138,18 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
     setName('');
     setCategory('');
     setPreview(null);
+    setError('');
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : handleClose())}>
       <DialogTrigger asChild>
         <Button
           variant="outline"
           className="gap-2 transition-all duration-300 hover:scale-[1.02] hover:shadow-sm"
         >
           <Plus className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
-          {t('buttons.add')} {t('forms.labels.feed-name')}
+          {t('subscriptions.add-feed')}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-300">
@@ -273,6 +277,12 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
             />
           </div>
         </div>
+
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
 
         <DialogFooter className="animate-in slide-in-from-bottom-4 duration-500 delay-800">
           <Button

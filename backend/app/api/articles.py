@@ -8,7 +8,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, cast
+from typing import Any, Dict, Literal, cast
 
 UTC = timezone.utc
 from uuid import UUID
@@ -61,16 +61,22 @@ async def get_categories(current_user: dict = Depends(get_current_user)):
 async def get_my_articles(
     page: int = Query(1, ge=1, description="頁碼（從 1 開始）"),
     page_size: int = Query(20, ge=1, le=100, description="每頁文章數（1-100）"),
-    categories: str = Query(None, description="篩選類別（逗號分隔，例如：前端開發,AI 應用）"),
+    category: list[str] | None = Query(None, description="篩選類別（可重複）"),
+    search: str | None = Query(None, max_length=200, description="搜尋標題與摘要"),
+    min_tinkering: int | None = Query(None, ge=1, le=5, description="最低技術深度"),
+    sort: Literal["latest", "tinkering"] = Query("latest", description="排序方式"),
     current_user: dict = Depends(get_current_user),
 ):
     """
-    查詢所有文章（可按類別篩選）
+    查詢使用者訂閱來源的文章（依分頁，不限發布時間）
 
     Args:
         page: 頁碼（從 1 開始）
         page_size: 每頁文章數（1-100）
-        categories: 篩選類別（逗號分隔），若為 None 則顯示所有類別
+        category: 篩選類別，若為 None 則顯示所有類別
+        search: 標題或摘要關鍵字
+        min_tinkering: 最低技術深度
+        sort: latest（發布時間）或 tinkering（技術深度）
         current_user: 當前使用者資訊
 
     Returns:
@@ -82,9 +88,6 @@ async def get_my_articles(
     """
     try:
         supabase = SupabaseService()
-
-        # 計算時間窗口（7 天內）
-        seven_days_ago = datetime.utcnow() - timedelta(days=7)
 
         # 計算分頁
         offset = (page - 1) * page_size
@@ -103,83 +106,47 @@ async def get_my_articles(
         if not subscribed_feed_ids:
             return paginated_response(items=[], total_count=0, page=page, page_size=page_size)
 
-        # 2. 建立基礎查詢 - 只查詢用戶訂閱的 feeds 的文章
-        try:
-            query = (
-                supabase.client.table("articles")
-                .select(
-                    "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, image_url, "
-                    "feeds!inner(name, category)"
-                )
-                .in_("feed_id", subscribed_feed_ids)
-                .gte("published_at", seven_days_ago.isoformat())
-                .not_.is_("tinkering_index", "null")
+        def apply_filters(query):
+            query = query.in_("feed_id", subscribed_feed_ids).not_.is_("tinkering_index", "null")
+            if category:
+                query = query.in_("feeds.category", category)
+            if min_tinkering:
+                query = query.gte("tinkering_index", min_tinkering)
+            if search and search.strip():
+                term = search.strip().replace("\\", "\\\\").replace('"', '\\"')
+                query = query.or_(f'title.ilike."%{term}%",ai_summary.ilike."%{term}%"')
+            return query
+
+        def fetch_page(columns: str):
+            query = apply_filters(
+                supabase.client.table("articles").select(f"{columns}, feeds!inner(name, category)")
             )
-
-            # 如果有指定類別篩選
-            if categories:
-                category_list = [cat.strip() for cat in categories.split(",")]
-                query = query.in_("feeds.category", category_list)
-
-            # 執行查詢
-            response = (
-                query.order("tinkering_index", desc=True)
-                .order("published_at", desc=True)
+            if sort == "tinkering":
+                query = query.order("tinkering_index", desc=True)
+            return (
+                query.order("published_at", desc=True, nullsfirst=False)
+                .order("id")
                 .range(offset, offset + page_size - 1)
                 .execute()
             )
+
+        # 2. 查詢當頁文章
+        columns = "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway"
+        try:
+            response = fetch_page(f"{columns}, image_url")
         except Exception as e:
             # Fallback if image_url column does not exist in the database schema
-            if "image_url" in str(e):
-                logger.warning(
-                    "articles.image_url column not found in database. Retrying query without it."
-                )
-                query = (
-                    supabase.client.table("articles")
-                    .select(
-                        "id, title, url, published_at, tinkering_index, ai_summary, actionable_takeaway, "
-                        "feeds!inner(name, category)"
-                    )
-                    .in_("feed_id", subscribed_feed_ids)
-                    .gte("published_at", seven_days_ago.isoformat())
-                    .not_.is_("tinkering_index", "null")
-                )
-
-                if categories:
-                    category_list = [cat.strip() for cat in categories.split(",")]
-                    query = query.in_("feeds.category", category_list)
-
-                response = (
-                    query.order("tinkering_index", desc=True)
-                    .order("published_at", desc=True)
-                    .range(offset, offset + page_size - 1)
-                    .execute()
-                )
-            else:
+            if "image_url" not in str(e):
                 raise
+            logger.warning(
+                "articles.image_url column not found in database. Retrying query without it."
+            )
+            response = fetch_page(columns)
 
         # 計算總數
-        # 如果有類別篩選，需要 join feeds 表
-        if categories:
-            category_list = [cat.strip() for cat in categories.split(",")]
-            count_query = (
-                supabase.client.table("articles")
-                .select("id, feeds!inner(category)", count="exact")
-                .in_("feed_id", subscribed_feed_ids)
-                .gte("published_at", seven_days_ago.isoformat())
-                .not_.is_("tinkering_index", "null")
-                .in_("feeds.category", category_list)
-            )
-        else:
-            count_query = (
-                supabase.client.table("articles")
-                .select("id", count="exact")
-                .in_("feed_id", subscribed_feed_ids)
-                .gte("published_at", seven_days_ago.isoformat())
-                .not_.is_("tinkering_index", "null")
-            )
-
-        count_response = count_query.execute()
+        count_response = apply_filters(
+            supabase.client.table("articles").select("id, feeds!inner(category)", count="exact")
+        ).execute()
         total_count = count_response.count if count_response.count else 0
 
         # 3. 查詢用戶的 reading list 中的文章 IDs 和狀態
@@ -233,9 +200,6 @@ async def get_my_articles(
                     image_url=article.get("image_url"),
                 )
             )
-
-        # 計算是否有下一頁
-        has_next_page = (page * page_size) < total_count
 
         return paginated_response(
             items=articles, total_count=total_count, page=page, page_size=page_size

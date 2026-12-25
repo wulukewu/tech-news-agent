@@ -1,332 +1,194 @@
 'use client';
 
-import { useState, useEffect, useMemo, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { Suspense, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArticleGrid } from '@/components/ArticleGrid';
+import { CategoryFilter } from '@/components/CategoryFilter';
 import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
+import { SearchBar } from '@/components/SearchBar';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useI18n } from '@/contexts/I18nContext';
+import { RecommendationsPanel } from '@/features/recommendations/components/RecommendationsPanel';
+import { useArticleFeed, useCategories } from '@/lib/hooks/useArticles';
+import { useFeeds } from '@/lib/hooks/useFeeds';
 import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
 import { useScrollRestoration } from '@/lib/hooks/useScrollRestoration';
-import { fetchCategories } from '@/lib/api/articles';
-import { fetchReadingList } from '@/lib/api/readingList';
-import { useDashboardFilters } from './hooks/useDashboardFilters';
-import { useDashboardArticles } from './hooks/useDashboardArticles';
+import { DepthSelector } from './components/DepthSelector';
 import { EmptyState } from './components/EmptyState';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { ViewModeSelector, type ViewMode } from './components/ViewModeSelector';
-import { SortSelector, type SortOption } from './components/SortSelector';
-import { CategoryFilter } from '@/components/CategoryFilter';
-import { SearchBar } from '@/components/SearchBar';
-import { useI18n } from '@/contexts/I18nContext';
-import { cn } from '@/lib/utils';
-import type { Article } from '@/types/article';
+import { SortSelector } from './components/SortSelector';
+import { ViewModeSelector } from './components/ViewModeSelector';
+import { useArticleFilters, type ArticleTab } from './hooks/useArticleFilters';
 
-function DashboardContent() {
-  const searchParams = useSearchParams();
+function ArticlesContent() {
   const router = useRouter();
   const { t } = useI18n();
-  const [categories, setCategories] = useState<string[]>([]);
-  const [loadingCategories, setLoadingCategories] = useState(true);
-  const [savedArticles, setSavedArticles] = useState<Article[]>([]);
-  const [loadingSaved, setLoadingSaved] = useState(false);
+  const { filters, update } = useArticleFilters();
+  const { data: categories = [], isLoading: loadingCategories } = useCategories();
+  const feed = useArticleFeed({
+    categories: filters.categories,
+    search: filters.search,
+    minTinkering: filters.depth || undefined,
+    sort: filters.sort,
+  });
 
-  // Local tab state
-  const [currentTab, setCurrentTab] = useState('all');
+  useScrollRestoration('dashboard');
 
-  // View mode and sort state
-  const [viewMode, setViewMode] = useState<ViewMode>('card');
-  const [sortOption, setSortOption] = useState<SortOption>('latest');
+  const articles = useMemo(() => {
+    // A new article arriving between two page loads shifts the pages by one
+    const byId = new Map(
+      feed.data?.pages.flatMap((page) => page.articles).map((article) => [article.id, article])
+    );
+    return [...byId.values()];
+  }, [feed.data]);
+  const total = feed.data?.pages[0]?.totalCount ?? 0;
+  const isFiltered = !!(filters.search || filters.depth || filters.categories.length);
 
-  // Sticky header scroll detection
-  const [isScrolled, setIsScrolled] = useState(false);
+  // Only needed to explain why the list is empty
+  const isEmpty = feed.isSuccess && articles.length === 0 && !isFiltered;
+  const feeds = useFeeds(isEmpty);
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 80);
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  const sentinelRef = useInfiniteScroll({
+    onLoadMore: () => void feed.fetchNextPage(),
+    hasMore: !!feed.hasNextPage && !feed.isFetchNextPageError,
+    loading: feed.isFetchingNextPage,
+  });
 
   const handleAnalyze = (articleId: string) => {
-    const article = filteredArticles.find((a) => a.id === articleId);
-    const title = article?.title;
     const params = new URLSearchParams({ articleId });
+    const title = articles.find((article) => article.id === articleId)?.title;
     if (title) params.set('articleTitle', title);
     router.push(`/app/chat?${params.toString()}`);
   };
 
-  useScrollRestoration('dashboard');
-
-  const {
-    selectedCategories,
-    setSelectedCategories,
-    searchQuery,
-    toggleCategory,
-    deselectAllCategories,
-    handleSearch,
-  } = useDashboardFilters({ categories });
-
-  const { articles, loading, loadingMore, hasNextPage, handleLoadMore } = useDashboardArticles({
-    selectedCategories,
-    loadingCategories,
-  });
-
-  useEffect(() => {
-    const loadCategories = async () => {
-      try {
-        const cats = await fetchCategories();
-        setCategories(cats || []);
-
-        const categoriesParam = searchParams.get('categories');
-        if (categoriesParam) {
-          const urlCategories = categoriesParam.split(',').filter(Boolean);
-          const validCategories = urlCategories.filter((cat) => (cats || []).includes(cat));
-          setSelectedCategories(validCategories.length > 0 ? validCategories : cats || []);
-        } else {
-          setSelectedCategories(cats || []);
-        }
-      } catch (error) {
-        setCategories([]);
-        setSelectedCategories([]);
-      } finally {
-        setLoadingCategories(false);
-      }
-    };
-
-    loadCategories();
-  }, [searchParams, setSelectedCategories]);
-
-  // Handle tab change
-  const handleTabChange = (value: string) => {
-    setCurrentTab(value);
-
-    // Load saved articles when switching to saved tab
-    if (value === 'saved') {
-      setLoadingSaved(true);
-      fetchReadingList(1, 50)
-        .then((data) => {
-          // Map reading list items to Article shape for display
-          const mapped: Article[] = data.items.map((item) => ({
-            id: item.articleId,
-            title: item.title,
-            url: item.url,
-            feedName: '',
-            category: item.category,
-            publishedAt: item.addedAt,
-            tinkeringIndex: item.tinkeringIndex || 0,
-            aiSummary: item.aiSummary || null,
-            isInReadingList: true,
-          }));
-          setSavedArticles(mapped);
-        })
-        .catch(() => setSavedArticles([]))
-        .finally(() => setLoadingSaved(false));
+  const renderList = () => {
+    if (feed.isError && articles.length === 0) {
+      return <EmptyState type="error" onRetry={() => void feed.refetch()} />;
     }
-  };
-
-  const filteredArticles = useMemo(() => {
-    let result = articles;
-
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        (article) =>
-          article.title.toLowerCase().includes(query) ||
-          article.aiSummary?.toLowerCase().includes(query) ||
-          article.category.toLowerCase().includes(query)
+    if (feed.isLoading || (isEmpty && feeds.isLoading)) return <ArticleListSkeleton />;
+    if (articles.length === 0) {
+      if (isFiltered) {
+        return (
+          <EmptyState
+            type="filtered"
+            onClear={() => update({ search: '', depth: 0, categories: [] })}
+          />
+        );
+      }
+      const subscribed = feeds.data?.filter((item) => item.is_subscribed) ?? [];
+      if (feeds.isSuccess && subscribed.length === 0) {
+        return <EmptyState type="no-subscriptions" />;
+      }
+      const lastFetched = subscribed
+        .map((item) => item.last_updated)
+        .filter((time): time is string => !!time)
+        .sort()
+        .pop();
+      return (
+        <EmptyState
+          type="no-articles"
+          subscribed={subscribed.length}
+          lastFetched={lastFetched ?? null}
+        />
       );
     }
 
-    // Filter by tab
-    if (currentTab === 'saved') {
-      // Show saved articles from reading list
-      result = savedArticles;
-    } else if (currentTab === 'recommended') {
-      // Show articles with high tinkering index (>= 4)
-      result = result.filter((article) => (article.tinkeringIndex || 0) >= 4);
-    }
-    // 'all' and 'subscribed' tabs show everything (no additional filtering)
-
-    // Sort articles
-    if (sortOption === 'popular') {
-      // Sort by a combination of tinkering index and recency
-      result = [...result].sort((a, b) => {
-        const timeA = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
-        const timeB = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
-        const scoreA = (a.tinkeringIndex || 0) * 10 + timeB / 1000000;
-        const scoreB = (b.tinkeringIndex || 0) * 10 + timeA / 1000000;
-        return scoreB - scoreA;
-      });
-    } else if (sortOption === 'tinkering') {
-      result = [...result].sort((a, b) => (b.tinkeringIndex || 0) - (a.tinkeringIndex || 0));
-    } else {
-      // Latest (default) - already sorted by publishedAt from API
-      result = [...result];
-    }
-
-    return result;
-  }, [articles, savedArticles, searchQuery, currentTab, sortOption]);
-
-  const sentinelRef = useInfiniteScroll({
-    onLoadMore: handleLoadMore,
-    hasMore: hasNextPage,
-    loading: loadingMore,
-  });
+    return (
+      <>
+        <p className="mb-3 text-sm text-muted-foreground" role="status">
+          {t('articles-page.total', { count: total })}
+        </p>
+        <ArticleGrid
+          articles={articles}
+          viewMode={filters.view}
+          showAnalysisButton
+          onAnalyze={handleAnalyze}
+        />
+        {feed.hasNextPage && (
+          <div ref={sentinelRef} className="flex justify-center py-8">
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={() => void feed.fetchNextPage()}
+              disabled={feed.isFetchingNextPage}
+            >
+              {feed.isFetchingNextPage
+                ? t('articles-page.loading-more-sr')
+                : t('articles-page.load-more')}
+            </Button>
+          </div>
+        )}
+        {!feed.hasNextPage && (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {t('articles-page.no-more-articles')}
+          </p>
+        )}
+      </>
+    );
+  };
 
   return (
-    <div className="container mx-auto max-w-7xl py-8 px-4 md:px-6 lg:px-8">
+    <div className="container mx-auto max-w-7xl px-4 py-8 md:px-6 lg:px-8">
       <div className="mb-6">
         <h1 className="text-3xl font-bold">{t('pages.articles.title')}</h1>
         <p className="text-muted-foreground">{t('pages.articles.description')}</p>
       </div>
 
-      <Tabs value={currentTab} onValueChange={handleTabChange} className="space-y-6">
-        {/* Filters and Controls */}
-        <div
-          className={cn(
-            'sticky top-16 z-30 transition-all duration-300 ease-in-out -mx-4 px-4 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8 border-b',
-            isScrolled
-              ? 'bg-background/95 backdrop-blur-md py-2 shadow-sm border-border/80'
-              : 'border-transparent py-0 bg-transparent'
-          )}
-        >
-          {/* Top row: Search Bar (Collapsed when scrolled) */}
-          <div
-            className={cn(
-              'transition-all duration-300 ease-in-out overflow-hidden',
-              isScrolled ? 'max-h-0 opacity-0 mb-0' : 'max-h-12 opacity-100 mb-2'
-            )}
-          >
-            <SearchBar
-              onSearch={handleSearch}
-              placeholder={t('forms.placeholders.search-articles')}
-            />
-          </div>
+      <Tabs
+        value={filters.tab}
+        onValueChange={(tab) => update({ tab: tab as ArticleTab })}
+        className="space-y-4"
+      >
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-grid sm:w-64">
+          <TabsTrigger value="all" className="min-h-[40px]">
+            {t('ui.all')}
+          </TabsTrigger>
+          <TabsTrigger value="recommended" className="min-h-[40px]">
+            {t('ui.recommended')}
+          </TabsTrigger>
+        </TabsList>
 
-          {/* Middle row: Tabs + Sort/View (Always visible, sticky) */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 justify-between">
-            <TabsList className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto">
-              <TabsTrigger value="all">{t('ui.all')}</TabsTrigger>
-              <TabsTrigger value="saved">{t('ui.saved')}</TabsTrigger>
-              <TabsTrigger value="recommended">{t('ui.recommended')}</TabsTrigger>
-            </TabsList>
-            <div className="flex items-center gap-2 justify-end sm:ml-auto">
-              <SortSelector value={sortOption} onChange={setSortOption} />
-              <ViewModeSelector value={viewMode} onChange={setViewMode} />
+        <TabsContent value="all" className="space-y-4">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+            <SearchBar
+              value={filters.search}
+              onSearch={(search) => update({ search })}
+              className="lg:flex-1"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <DepthSelector value={filters.depth} onChange={(depth) => update({ depth })} />
+              <SortSelector value={filters.sort} onChange={(sort) => update({ sort })} />
+              <ViewModeSelector value={filters.view} onChange={(view) => update({ view })} />
             </div>
           </div>
-
-          {/* Bottom row: Category Filter (Collapsed when scrolled) */}
-          <div
-            className={cn(
-              'transition-all duration-300 ease-in-out overflow-hidden',
-              isScrolled ? 'max-h-0 opacity-0 mt-0' : 'max-h-[300px] opacity-100 mt-2'
-            )}
-          >
-            <CategoryFilter
-              categories={categories}
-              selectedCategories={selectedCategories}
-              onToggleCategory={toggleCategory}
-              onClearAll={deselectAllCategories}
-              loading={loadingCategories}
-            />
-          </div>
-        </div>
-
-        <TabsContent value="all" className="mt-6">
-          {loading ? (
-            <ArticleListSkeleton />
-          ) : filteredArticles.length === 0 ? (
-            <EmptyState
-              searchQuery={searchQuery}
-              selectedCategoriesCount={selectedCategories.length}
-              onClearSearch={() => handleSearch('')}
-              hasNoSubscriptions={articles.length === 0 && !loading}
-            />
-          ) : (
-            <>
-              <section aria-label={t('articles-page.article-list-aria')}>
-                <ArticleGrid
-                  articles={filteredArticles}
-                  viewMode={viewMode}
-                  showAnalysisButton
-                  onAnalyze={handleAnalyze}
-                />
-              </section>
-
-              {hasNextPage && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
-
-              {loadingMore && (
-                <div className="flex justify-center py-8" role="status" aria-live="polite">
-                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                  <span className="sr-only">{t('articles-page.loading-more-sr')}</span>
-                </div>
-              )}
-
-              {!hasNextPage && filteredArticles.length > 0 && (
-                <div className="text-center py-8 text-muted-foreground" role="status">
-                  {t('articles-page.no-more-articles')}
-                </div>
-              )}
-            </>
-          )}
+          <CategoryFilter
+            categories={categories}
+            selectedCategories={filters.categories}
+            onToggleCategory={(category) =>
+              update({
+                categories: filters.categories.includes(category)
+                  ? filters.categories.filter((item) => item !== category)
+                  : [...filters.categories, category],
+              })
+            }
+            onClearAll={() => update({ categories: [] })}
+            loading={loadingCategories}
+          />
+          <section aria-busy={feed.isPlaceholderData}>{renderList()}</section>
         </TabsContent>
 
-        <TabsContent value="saved" className="mt-6">
-          {loadingSaved ? (
-            <ArticleListSkeleton />
-          ) : savedArticles.length === 0 ? (
-            <section className="flex flex-col items-center justify-center min-h-[40vh] text-center gap-4">
-              <p className="text-xl font-semibold">{t('articles-page.no-saved-articles')}</p>
-              <p className="text-muted-foreground">{t('articles-page.save-articles-hint')}</p>
-            </section>
-          ) : (
-            <section aria-label={t('articles-page.saved-aria')}>
-              <ArticleGrid articles={savedArticles} viewMode={viewMode} />
-            </section>
-          )}
-        </TabsContent>
-
-        <TabsContent value="recommended" className="mt-6">
-          {loading ? (
-            <ArticleListSkeleton />
-          ) : filteredArticles.length === 0 ? (
-            <section className="flex flex-col items-center justify-center min-h-[40vh] text-center gap-4">
-              <p className="text-xl font-semibold">{t('articles-page.no-recommended-articles')}</p>
-              <p className="text-muted-foreground">{t('articles-page.no-recommended-hint')}</p>
-            </section>
-          ) : (
-            <section aria-label={t('articles-page.recommended-aria')}>
-              <ArticleGrid
-                articles={filteredArticles}
-                viewMode={viewMode}
-                showAnalysisButton
-                onAnalyze={handleAnalyze}
-              />
-            </section>
-          )}
+        <TabsContent value="recommended">
+          <RecommendationsPanel onAnalyze={handleAnalyze} />
         </TabsContent>
       </Tabs>
     </div>
   );
 }
 
-export default function DashboardPage() {
-  const { t } = useI18n();
-
+export default function ArticlesPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="container mx-auto max-w-7xl py-8 px-4 md:px-6 lg:px-8">
-          <header className="mb-6">
-            <h1 className="text-3xl font-bold">{t('pages.articles.title')}</h1>
-          </header>
-          <ArticleListSkeleton />
-        </div>
-      }
-    >
-      <DashboardContent />
+    <Suspense fallback={<ArticleListSkeleton />}>
+      <ArticlesContent />
     </Suspense>
   );
 }
