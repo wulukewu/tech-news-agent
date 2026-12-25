@@ -3,33 +3,22 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  BookOpen,
-  Target,
-  Clock,
-  TrendingUp,
-  CheckCircle,
-  ExternalLink,
-  ChevronLeft,
-  BarChart3,
-  Lightbulb,
-  Circle,
-} from 'lucide-react';
-import { toast } from '@/lib/toast';
+import { BookOpen, Target, CheckCircle, ChevronLeft, Lightbulb, Pause, Play } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import {
   getLearningGoalDetails,
   getLearningProgress,
   getArticleRecommendations,
   markArticleComplete,
-  getLearningEvaluation,
+  updateLearningGoalStatus,
 } from '@/lib/api/learning-path';
+import { GoalMeta } from '../GoalMeta';
 
 const stageColorMap: Record<string, string> = {
   foundation: 'bg-blue-500',
@@ -62,16 +51,10 @@ export default function LearningGoalDetailPage() {
     enabled: selectedTab === 'recommendations',
   });
 
-  const { data: evaluation } = useQuery({
-    queryKey: ['evaluation', goalId],
-    queryFn: () => getLearningEvaluation(goalId),
-    enabled: selectedTab === 'progress',
-  });
-
   const completeArticleMutation = useMutation({
     mutationFn: ({ articleId, stageOrder }: { articleId: string; stageOrder: number }) =>
       markArticleComplete(goalId, articleId, {
-        time_spent_minutes: 30,
+        time_spent_minutes: 0,
         notes: '',
         stage_order: stageOrder,
       }),
@@ -79,9 +62,15 @@ export default function LearningGoalDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['learningProgress', goalId] });
       // Use prefix match to invalidate all stages
       queryClient.invalidateQueries({ queryKey: ['recommendations', goalId], exact: false });
-      toast.success(t('learning.mark-complete'));
     },
-    onError: () => toast.error(t('learning.mark-complete-failed')),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (next: 'active' | 'paused') => updateLearningGoalStatus(goalId, next),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learningGoal', goalId] });
+      queryClient.invalidateQueries({ queryKey: ['learningGoals'] });
+    },
   });
 
   const stageLabel = (name: string) => {
@@ -130,72 +119,90 @@ export default function LearningGoalDetailPage() {
   const goal = goalDetails.goal;
   const learningPath = goalDetails.learning_path;
   const stages = learningPath?.stages ?? [];
+  // The API reports the same article counts for every stage, so show them once.
+  const counts = progress?.stages[0];
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-4xl">
-      <Button variant="ghost" onClick={() => router.push('/app/learning')} className="mb-4 -ml-2">
+      <Button
+        variant="ghost"
+        onClick={() => router.push('/app/learning')}
+        className="mb-4 -ml-2 h-11"
+      >
         <ChevronLeft className="h-4 w-4 mr-1" /> {t('learning.back')}
       </Button>
 
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold mb-1">{goal.title}</h1>
-        {goal.description && (
-          <p className="text-muted-foreground text-sm mb-3">{goal.description}</p>
-        )}
-        <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <BookOpen className="h-4 w-4" /> {goal.target_skill}
-          </span>
-          <span className="flex items-center gap-1">
-            <Clock className="h-4 w-4" />{' '}
-            {t('learning.stage-hours', { hours: goal.estimated_hours })}
-          </span>
-          <span className="flex items-center gap-1">
-            <TrendingUp className="h-4 w-4" /> {goal.difficulty_level}/5
-          </span>
-        </div>
+      <div className="mb-6 space-y-3">
+        <h1 className="text-2xl font-bold break-words">{goal.title}</h1>
+        {goal.description && <p className="text-muted-foreground text-sm">{goal.description}</p>}
+        <GoalMeta goal={goal} />
 
         {progress && (
-          <div className="mt-4">
-            <div className="flex justify-between text-sm mb-1">
-              <span className="text-muted-foreground">{t('learning.overall-progress')}</span>
+          <div>
+            <div className="flex justify-between gap-2 text-sm mb-1">
+              <span className="text-muted-foreground">
+                {counts
+                  ? t('learning.read-count', {
+                      done: counts.articles_completed,
+                      total: counts.articles_total,
+                    })
+                  : t('learning.overall-progress')}
+              </span>
               <span className="font-medium">{progress.overall_completion}%</span>
             </div>
             <Progress value={progress.overall_completion} className="h-2" />
           </div>
         )}
+
+        {(goal.status === 'active' || goal.status === 'paused') && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              className="h-11"
+              disabled={statusMutation.isPending}
+              onClick={() => statusMutation.mutate(goal.status === 'paused' ? 'active' : 'paused')}
+            >
+              {goal.status === 'paused' ? (
+                <Play className="h-4 w-4 mr-2" aria-hidden="true" />
+              ) : (
+                <Pause className="h-4 w-4 mr-2" aria-hidden="true" />
+              )}
+              {goal.status === 'paused' ? t('learning.resume') : t('learning.pause')}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              {goal.status === 'paused' ? t('learning.paused-hint') : t('learning.active-hint')}
+            </p>
+          </div>
+        )}
+        {(statusMutation.isError || completeArticleMutation.isError) && (
+          <p role="alert" className="text-sm text-destructive">
+            {t('learning.update-failed')}
+          </p>
+        )}
       </div>
 
       <Tabs value={selectedTab} onValueChange={setSelectedTab}>
-        <TabsList className="grid w-full grid-cols-3 mb-6">
-          <TabsTrigger value="path">{t('learning.path-tab')}</TabsTrigger>
-          <TabsTrigger value="recommendations">{t('learning.recommendations-tab')}</TabsTrigger>
-          <TabsTrigger value="progress">{t('learning.progress-tab')}</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-2 mb-6 h-auto">
+          <TabsTrigger value="path" className="h-11">
+            {t('learning.path-tab')}
+          </TabsTrigger>
+          <TabsTrigger value="recommendations" className="h-11">
+            {t('learning.recommendations-tab')}
+          </TabsTrigger>
         </TabsList>
 
         {/* Path Tab */}
         <TabsContent value="path" className="space-y-4">
           {stages.length > 0 ? (
-            stages.map((stage: any, index: number) => {
-              const stageProgress = progress?.stages?.[index];
+            stages.map((stage: any) => {
               const colorClass = stageColorMap[stage.name] ?? 'bg-gray-500';
               return (
                 <Card key={stage.order}>
                   <CardContent className="p-5">
-                    <div className="flex items-start justify-between gap-4 mb-3">
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-block w-2 h-2 rounded-full ${colorClass}`} />
-                        <span className="font-semibold">{stageLabel(stage.name)}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {t('learning.stage-hours', { hours: stage.estimated_hours })}
-                        </span>
-                      </div>
-                      {stageProgress && (
-                        <span className="text-sm font-medium text-muted-foreground shrink-0">
-                          {stageProgress.completion_percentage}%
-                        </span>
-                      )}
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className={`inline-block w-2 h-2 rounded-full ${colorClass}`} />
+                      <h2 className="font-semibold">{stageLabel(stage.name)}</h2>
                     </div>
 
                     {stage.description && (
@@ -212,16 +219,9 @@ export default function LearningGoalDetailPage() {
                       </div>
                     )}
 
-                    {stageProgress && (
-                      <Progress
-                        value={stageProgress.completion_percentage}
-                        className="h-1.5 mb-3"
-                      />
-                    )}
-
                     <Button
-                      size="sm"
                       variant="outline"
+                      className="h-11"
                       onClick={() => {
                         setSelectedStage(stage.order);
                         setSelectedTab('recommendations');
@@ -252,7 +252,8 @@ export default function LearningGoalDetailPage() {
                 <Button
                   key={stage.order}
                   variant={selectedStage === stage.order ? 'default' : 'outline'}
-                  size="sm"
+                  className="h-11"
+                  aria-pressed={selectedStage === stage.order}
                   onClick={() => setSelectedStage(stage.order)}
                 >
                   {stageLabel(stage.name)}
@@ -272,53 +273,32 @@ export default function LearningGoalDetailPage() {
                   key={article.id}
                   className={`hover:shadow-sm transition-shadow ${article.is_completed ? 'opacity-60' : ''}`}
                 >
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <a
-                          href={article.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-sm hover:text-primary transition-colors line-clamp-2"
-                        >
-                          {article.title}
-                        </a>
-                        <p className="text-xs text-muted-foreground mt-1">{article.reason}</p>
-                        <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
-                          {article.category && (
-                            <Badge variant="outline" className="text-xs">
-                              {article.category}
-                            </Badge>
-                          )}
-                          <span>{Math.round(article.relevance_score * 100)}%</span>
-                        </div>
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <Button size="icon" variant="ghost" className="h-8 w-8" asChild>
-                          <a href={article.url} target="_blank" rel="noopener noreferrer">
-                            <ExternalLink className="h-4 w-4" />
-                          </a>
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className={`h-8 w-8 ${article.is_completed ? 'text-green-600' : 'text-muted-foreground hover:text-green-600'}`}
-                          onClick={() =>
-                            completeArticleMutation.mutate({
-                              articleId: article.id,
-                              stageOrder: selectedStage,
-                            })
-                          }
-                          disabled={completeArticleMutation.isPending}
-                          title={
-                            article.is_completed
-                              ? t('learning.mark-incomplete-btn')
-                              : t('learning.mark-complete-btn')
-                          }
-                        >
-                          <CheckCircle className="h-4 w-4" />
-                        </Button>
-                      </div>
+                  <CardContent className="p-4 space-y-2">
+                    <a
+                      href={article.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-sm hover:text-primary transition-colors line-clamp-3 break-words"
+                    >
+                      {article.title}
+                    </a>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">{article.category}</span>
+                      <Button
+                        variant={article.is_completed ? 'secondary' : 'outline'}
+                        className="h-11"
+                        aria-pressed={!!article.is_completed}
+                        onClick={() =>
+                          completeArticleMutation.mutate({
+                            articleId: article.id,
+                            stageOrder: selectedStage,
+                          })
+                        }
+                        disabled={completeArticleMutation.isPending}
+                      >
+                        <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
+                        {article.is_completed ? t('learning.marked-read') : t('learning.mark-read')}
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -329,135 +309,6 @@ export default function LearningGoalDetailPage() {
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <Lightbulb className="h-10 w-10 text-muted-foreground mb-3" />
                 <p className="text-muted-foreground text-sm">{t('learning.no-recommendations')}</p>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-
-        {/* Progress & Evaluation Tab */}
-        <TabsContent value="progress" className="space-y-4">
-          {progress ? (
-            <>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">{t('learning.stage-progress')}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {progress.stages.map((stage: any, i: number) => (
-                    <div key={i}>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="font-medium">{stageLabel(stage.name)}</span>
-                        <span className="text-muted-foreground">
-                          {stage.articles_completed}/{stage.articles_total} ·{' '}
-                          {stage.completion_percentage}%
-                        </span>
-                      </div>
-                      <Progress value={stage.completion_percentage} className="h-2" />
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              {progress.recommendations.length > 0 && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Lightbulb className="h-4 w-4 text-yellow-500" />
-                      {t('learning.learning-suggestions')}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-2">
-                      {progress.recommendations.map((rec: string, i: number) => (
-                        <li
-                          key={i}
-                          className="text-sm text-muted-foreground flex items-start gap-2"
-                        >
-                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-muted-foreground shrink-0" />
-                          {rec}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              )}
-            </>
-          ) : (
-            <Card>
-              <CardContent className="flex flex-col items-center justify-center py-12">
-                <BarChart3 className="h-10 w-10 text-muted-foreground mb-3" />
-                <p className="text-sm text-muted-foreground">{t('learning.no-progress')}</p>
-              </CardContent>
-            </Card>
-          )}
-
-          {evaluation && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">{t('learning.evaluation-title')}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  {[
-                    {
-                      label: t('learning.time-efficiency'),
-                      value: evaluation.efficiency_metrics.time_efficiency,
-                    },
-                    {
-                      label: t('learning.completion-rate'),
-                      value: evaluation.efficiency_metrics.completion_rate,
-                    },
-                    {
-                      label: t('learning.knowledge-retention'),
-                      value: evaluation.efficiency_metrics.retention_score,
-                    },
-                    {
-                      label: t('learning.consistency'),
-                      value: evaluation.efficiency_metrics.consistency_score,
-                    },
-                  ].map(({ label, value }) => (
-                    <div key={label} className="text-center p-3 rounded-lg bg-muted/50">
-                      <div className="text-lg font-bold">{Math.round(value * 100)}%</div>
-                      <div className="text-xs text-muted-foreground">{label}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {evaluation.strengths.length > 0 && (
-                  <div>
-                    <p className="text-sm font-medium text-green-600 mb-2">
-                      {t('learning.strengths')}
-                    </p>
-                    <ul className="space-y-1">
-                      {evaluation.strengths.map((s: string, i: number) => (
-                        <li
-                          key={i}
-                          className="text-sm text-muted-foreground flex items-start gap-2"
-                        >
-                          <CheckCircle className="h-3.5 w-3.5 text-green-500 mt-0.5 shrink-0" />
-                          {s}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {evaluation.next_steps.length > 0 && (
-                  <div>
-                    <p className="text-sm font-medium mb-2">{t('learning.next-steps')}</p>
-                    <ul className="space-y-1">
-                      {evaluation.next_steps.map((s: string, i: number) => (
-                        <li
-                          key={i}
-                          className="text-sm text-muted-foreground flex items-start gap-2"
-                        >
-                          <Circle className="h-3.5 w-3.5 text-primary mt-0.5 shrink-0" />
-                          {s}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
               </CardContent>
             </Card>
           )}

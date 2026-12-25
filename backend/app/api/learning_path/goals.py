@@ -1,7 +1,7 @@
 """Learning Path API — shared models, dependencies, and router."""
 
 import uuid
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -28,6 +28,10 @@ class CreateGoalResponse(BaseModel):
     success: bool
     message: str
     suggested_feeds: list = []
+
+
+class UpdateGoalStatusRequest(BaseModel):
+    status: Literal["active", "paused"]
 
 
 class LearningGoalResponse(BaseModel):
@@ -245,6 +249,31 @@ async def get_learning_goal_details(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"獲取學習目標詳情失敗: {str(e)}",
         )
+
+
+@router.patch("/goals/{goal_id}")
+async def update_learning_goal_status(
+    goal_id: str,
+    request: UpdateGoalStatusRequest,
+    current_user: dict = Depends(get_current_user),
+    supabase: SupabaseService = Depends(get_supabase_service),
+):
+    """Pause or resume a goal. Only active goals receive stagnation reminders."""
+    try:
+        response = (
+            supabase.client.table("learning_goals")
+            .update({"status": request.status})
+            .eq("id", goal_id)
+            .eq("user_id", str(current_user["user_id"]))
+            .execute()
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"更新學習目標失敗: {str(e)}"
+        )
+    if not response.data:
+        raise HTTPException(status_code=404, detail="學習目標不存在")
+    return {"success": True, "status": request.status}
 
 
 @router.delete("/goals/{goal_id}")
