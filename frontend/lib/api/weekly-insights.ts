@@ -46,20 +46,26 @@ export interface InsightHistoryItem {
   created_at: string;
 }
 
-export interface TrendsData {
-  trends: TrendItem[];
-  period_start: string | null;
-  period_end: string | null;
+export interface InsightJob {
+  id: string;
+  status: 'pending' | 'completed' | 'failed';
+  article_count: number;
+  created_at: string;
 }
 
-/** Manually trigger weekly insights generation. */
-export async function generateWeeklyInsights(
-  days: number = 7,
-  endDate?: string
-): Promise<InsightReport> {
-  const response = await apiClient.post<{ success: boolean; data: InsightReport }>(
+/** Start weekly insights generation. The backend keeps working after this returns. */
+export async function generateWeeklyInsights(days: number = 7): Promise<InsightJob> {
+  const response = await apiClient.post<{ success: boolean; data: InsightJob }>(
     '/api/weekly-insights/generate',
-    { days, end_date: endDate ?? null }
+    { days, end_date: null }
+  );
+  return response.data.data;
+}
+
+/** The most recent generation job of the current user. */
+export async function getInsightsJob(): Promise<InsightJob | null> {
+  const response = await apiClient.get<{ success: boolean; data: InsightJob | null }>(
+    '/api/weekly-insights/status'
   );
   return response.data.data;
 }
@@ -88,14 +94,6 @@ export async function getInsightsHistory(
 export async function getInsightsById(reportId: string): Promise<InsightReport> {
   const response = await apiClient.get<{ success: boolean; data: InsightReport }>(
     `/api/weekly-insights/${reportId}`
-  );
-  return response.data.data;
-}
-
-/** Get trend data for chart rendering. */
-export async function getTrendsData(): Promise<TrendsData> {
-  const response = await apiClient.get<{ success: boolean; data: TrendsData }>(
-    '/api/weekly-insights/trends/data'
   );
   return response.data.data;
 }

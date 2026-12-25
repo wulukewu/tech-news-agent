@@ -9,20 +9,10 @@ export interface ReminderSettings {
   reminder_min_similarity: number;
 }
 
-// New intelligent reminder interfaces
-export interface IntelligentReminderSettings {
-  enabled: boolean;
-  max_daily_reminders: number;
-  preferred_channels: string[];
-  quiet_hours_start?: string;
-  quiet_hours_end?: string;
-  timezone: string;
-  reminder_frequency: 'smart' | 'daily' | 'weekly' | 'disabled';
-}
-
+// Intelligent reminders
 export interface IntelligentReminder {
   id: string;
-  reminder_type: 'article_relation' | 'version_update' | 'learning_path';
+  reminder_type: 'article_relation' | 'personalized_article' | 'version_update' | 'learning_path';
   reminder_context: {
     title: string;
     description: string;
@@ -61,52 +51,12 @@ export interface ReminderStats {
 }
 
 // Intelligent Reminder API functions
-export async function getPendingReminders(
-  status?: string,
-  sortBy?: string,
-  sortOrder?: string
-): Promise<IntelligentReminder[]> {
-  try {
-    const params = new URLSearchParams();
-    if (status) params.append('status', status);
-    if (sortBy) params.append('sort_by', sortBy);
-    if (sortOrder) params.append('sort_order', sortOrder);
-
-    const url = `/api/intelligent-reminders/pending${params.toString() ? `?${params.toString()}` : ''}`;
-    const r = await apiClient.get<{ reminders: IntelligentReminder[] }>(url);
-    return r.data.reminders || [];
-  } catch (error: unknown) {
-    console.error('Failed to fetch pending reminders:', error);
-    return [];
-  }
-}
-
-export async function getIntelligentReminderSettings(): Promise<IntelligentReminderSettings> {
-  try {
-    const r = await apiClient.get<IntelligentReminderSettings>(
-      '/api/intelligent-reminders/settings'
-    );
-    return r.data;
-  } catch (error: unknown) {
-    console.error('Failed to fetch reminder settings:', error);
-    return {
-      enabled: true,
-      max_daily_reminders: 5,
-      preferred_channels: ['discord'],
-      timezone: 'UTC',
-      reminder_frequency: 'smart',
-    };
-  }
-}
-
-export async function updateIntelligentReminderSettings(
-  settings: Partial<IntelligentReminderSettings>
-): Promise<IntelligentReminderSettings> {
-  const r = await apiClient.put<IntelligentReminderSettings>(
-    '/api/intelligent-reminders/settings',
-    settings
+export async function getPendingReminders(status?: string): Promise<IntelligentReminder[]> {
+  const params = status ? `?status=${status}` : '';
+  const r = await apiClient.get<{ reminders: IntelligentReminder[] }>(
+    `/api/intelligent-reminders/pending${params}`
   );
-  return r.data;
+  return r.data.reminders || [];
 }
 
 export async function markReminderAsRead(reminderId: string): Promise<void> {
@@ -175,10 +125,13 @@ export async function batchOperation(
   return r.data;
 }
 
+/** Unread reminders, counting repeats of the same article once. */
 export async function getPendingRemindersCount(): Promise<number> {
   try {
     const reminders = await getPendingReminders();
-    return reminders.length;
+    return new Set(
+      reminders.filter((r) => r.status !== 'read').map((r) => r.reminder_context.title)
+    ).size;
   } catch {
     return 0;
   }

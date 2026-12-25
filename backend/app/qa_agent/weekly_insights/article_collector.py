@@ -62,7 +62,7 @@ class ArticleCollector:
             articles = response.data or []
         except Exception as exc:
             logger.error("Failed to fetch articles: %s", exc)
-            return []
+            raise
 
         # Flatten feed info
         result: list[dict[str, Any]] = []
