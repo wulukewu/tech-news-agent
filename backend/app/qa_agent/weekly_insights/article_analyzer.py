@@ -9,14 +9,25 @@ import json
 import logging
 from typing import Any
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, RateLimitError
 
 from app.core.config import settings
+from app.core.groq_pacing import background_pacer
 from app.core.model_config import fast_model
 
 logger = logging.getLogger(__name__)
 
 ANALYZE_MODEL = fast_model()
+
+# Give up on the LLM after this many rate limits in a row (quota exhausted).
+MAX_CONSECUTIVE_RATE_LIMITS = 3
+
+_EMPTY_ANALYSIS: dict[str, Any] = {
+    "themes": [],
+    "technologies": [],
+    "domain": "other",
+    "keywords": [],
+}
 
 SYSTEM_PROMPT = """You are a technical article analyzer. Extract structured information from article titles and summaries.
 Return ONLY valid JSON with this exact structure:
@@ -38,6 +49,8 @@ class ArticleAnalyzer:
             api_key=settings.groq_api_key,
             timeout=30,
         )
+        # The weekly job runs once per user over the same articles.
+        self._analysis_cache: dict[str, dict[str, Any]] = {}
 
     async def analyze_article(self, article: dict[str, Any]) -> dict[str, Any]:
         """
@@ -49,7 +62,12 @@ class ArticleAnalyzer:
         title = article.get("title", "")
         summary = article.get("ai_summary", "")
         content = f"Title: {title}\nSummary: {summary}"
+        article_id = article.get("id")
 
+        if article_id in self._analysis_cache:
+            return {**article, **self._analysis_cache[article_id]}
+
+        await background_pacer.wait()
         try:
             response = await self.client.chat.completions.create(
                 model=ANALYZE_MODEL,
@@ -68,65 +86,42 @@ class ArticleAnalyzer:
                 if raw.startswith("json"):
                     raw = raw[4:]
             data = json.loads(raw)
+        except RateLimitError:
+            raise
         except Exception as exc:
             logger.warning("Failed to analyze article '%s': %s", title, exc)
-            data = {}
+            return {**article, **_EMPTY_ANALYSIS}
 
-        return {
-            **article,
+        analysis = {
             "themes": data.get("themes", []),
             "technologies": data.get("technologies", []),
             "domain": data.get("domain", "other"),
             "keywords": data.get("keywords", []),
         }
+        if article_id:
+            self._analysis_cache[article_id] = analysis
+        return {**article, **analysis}
 
-    async def analyze_articles(
-        self, articles: list[dict[str, Any]], batch_size: int = 5
-    ) -> list[dict[str, Any]]:
-        """Analyze a list of articles in small batches with delay to respect Groq TPM limits.
-        Falls back to empty themes on rate limit so the keyword fallback in the generator kicks in.
+    async def analyze_articles(self, articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Analyze articles one at a time, paced to leave Groq quota for live questions.
+
+        Rate-limited articles get empty themes so the generator's keyword
+        fallback covers them.
         """
-        import asyncio
-
         results: list[dict[str, Any]] = []
-        rate_limited = False  # once we hit 429, skip remaining LLM calls
+        consecutive_rate_limits = 0
 
-        for i in range(0, len(articles), batch_size):
-            batch = articles[i : i + batch_size]
-
-            if rate_limited:
-                # Skip LLM entirely for remaining articles; generator will use keyword fallback
-                for a in batch:
-                    results.append(
-                        {**a, "themes": [], "technologies": [], "domain": "other", "keywords": []}
-                    )
+        for article in articles:
+            if consecutive_rate_limits >= MAX_CONSECUTIVE_RATE_LIMITS:
+                results.append({**article, **_EMPTY_ANALYSIS})
                 continue
-
-            analyzed = await asyncio.gather(
-                *[self.analyze_article(a) for a in batch],
-                return_exceptions=True,
-            )
-            for original, result in zip(batch, analyzed):
-                if isinstance(result, Exception):
-                    logger.warning("Analysis failed for article: %s", result)
-                    results.append(
-                        {
-                            **original,
-                            "themes": [],
-                            "technologies": [],
-                            "domain": "other",
-                            "keywords": [],
-                        }
-                    )
-                else:
-                    results.append(result)
-
-            # Check if any article in this batch hit a rate limit
-            if any(isinstance(r, Exception) and "rate_limit" in str(r).lower() for r in analyzed):
-                rate_limited = True
-                logger.info("Rate limit hit — switching to keyword fallback for remaining articles")
-                continue
-
-            if i + batch_size < len(articles):
-                await asyncio.sleep(12)
+            try:
+                results.append(await self.analyze_article(article))
+                consecutive_rate_limits = 0
+            except RateLimitError as exc:
+                consecutive_rate_limits += 1
+                logger.warning("Rate limited while analyzing '%s': %s", article.get("title"), exc)
+                results.append({**article, **_EMPTY_ANALYSIS})
+                if consecutive_rate_limits == MAX_CONSECUTIVE_RATE_LIMITS:
+                    logger.warning("Groq quota exhausted; using keyword fallback for the rest")
         return results
