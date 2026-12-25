@@ -42,18 +42,9 @@ const nextConfig = {
     NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
   },
 
-  // Image optimization
-  images: {
-    domains: [
-      'cdn.discordapp.com',
-      'images.unsplash.com',
-      'avatars.githubusercontent.com',
-      'www.reddit.com',
-    ],
-    formats: ['image/avif', 'image/webp'],
-    deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
-    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
-  },
+  // The optimizer endpoint has unauthenticated remote code execution advisories
+  // (GHSA-2xp9-vwfh-vxw4, GHSA-2464-fhr4-w9xw) and nothing here needs it.
+  images: { unoptimized: true },
 
   // Compiler optimizations
   compiler: {
