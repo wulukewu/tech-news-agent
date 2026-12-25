@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { safeRedirect } from '@/lib/utils/safe-redirect';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthGuard } from '@/components/AuthGuard';
 import { Button } from '@/components/ui/button';
@@ -53,7 +55,7 @@ function LoginPageInner() {
   const { isAuthenticated, loading, login } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/app/articles';
+  const redirect = safeRedirect(searchParams.get('redirect'));
   const { t } = useI18n();
 
   useEffect(() => {
@@ -77,11 +79,11 @@ function LoginPageInner() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/30">
       {/* Background decoration */}
-      <div className="absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] dark:bg-grid-slate-700/25 dark:[mask-image:linear-gradient(0deg,rgba(255,255,255,0.1),rgba(255,255,255,0.5))] animate-in fade-in duration-2000" />
+      <div className="pointer-events-none absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] dark:bg-grid-slate-700/25 dark:[mask-image:linear-gradient(0deg,rgba(255,255,255,0.1),rgba(255,255,255,0.5))] animate-in fade-in duration-2000" />
 
       {/* Header */}
       <div className="animate-in slide-in-from-top-4 duration-500">
-        <PublicNavbar showBackButton={true} backHref="/" backText={t('pages.login.back-to-home')} />
+        <PublicNavbar showBackButton />
       </div>
 
       {/* Main content */}
@@ -119,31 +121,18 @@ function LoginPageInner() {
                 </Button>
               </div>
 
-              {/* Features */}
-              <div className="mt-8 pt-6 border-t border-border/50 animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-1200">
-                <p className="text-sm text-muted-foreground text-center mb-4">
-                  {t('pages.login.no-account')}
-                </p>
-                <div className="space-y-2 text-sm text-muted-foreground">
-                  {[
-                    t('pages.landing.features.ai-powered'),
-                    t('pages.landing.features.smart-reminders'),
-                    t('pages.landing.features.discord'),
-                  ].map((feature, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center gap-2 animate-in slide-in-from-left-2 duration-500"
-                      style={{ animationDelay: `${1400 + index * 150}ms` }}
-                    >
-                      <div
-                        className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse"
-                        style={{ animationDelay: `${1500 + index * 150}ms` }}
-                      />
-                      <span>{feature}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <p className="mt-6 border-t border-border/50 pt-4 text-sm leading-relaxed text-muted-foreground">
+                {t('pages.login.first-time')}
+              </p>
+              <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
+                <span>{t('pages.login.agreement')}</span>
+                <Link href="/terms" className="inline-flex min-h-11 items-center underline">
+                  {t('legal.terms.title')}
+                </Link>
+                <Link href="/privacy" className="inline-flex min-h-11 items-center underline">
+                  {t('legal.privacy.title')}
+                </Link>
+              </p>
             </CardContent>
           </Card>
         </div>

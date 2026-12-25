@@ -16,18 +16,22 @@ import {
   Lightbulb,
   BookOpen,
   MessageSquare,
-  Loader2,
-  AlertCircle,
   ChevronRight,
-  Send,
 } from 'lucide-react';
-import { type ArticleSummary, type QAMessage, EXAMPLE_QUERIES } from '../types';
-import { PlatformBadge } from './PlatformBadge';
+import { type ArticleSummary, type QAResponse, EXAMPLE_QUERY_KEYS } from '../types';
+import { PlatformBadge } from '../PlatformBadge';
 
 // ─── Minimal Safe Markdown Parser ──────────────────────────────────────────
 
-function renderInlineMarkdown(text: string, citationMax?: number): React.ReactNode[] {
-  const regex = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|\[\d{1,2}\])/g;
+interface Citations {
+  max: number;
+  /** Prefix of the article card ids in the same answer. */
+  anchor: string;
+}
+
+function renderInlineMarkdown(text: string, citations?: Citations): React.ReactNode[] {
+  const regex =
+    /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|\[\d{1,2}(?:\s*[,、]\s*\d{1,2})*\]|https?:\/\/[^\s)\]，。、]+)/g;
   const parts = text.split(regex);
 
   return parts.map((part, index) => {
@@ -48,36 +52,41 @@ function renderInlineMarkdown(text: string, citationMax?: number): React.ReactNo
         </strong>
       );
     }
-    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (linkMatch) {
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    const bareUrl = /^https?:\/\//.test(part);
+    if (linkMatch || bareUrl) {
       return (
         <a
           key={index}
-          href={linkMatch[2]}
+          href={linkMatch ? linkMatch[2] : part}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-primary underline hover:text-primary/80 transition-colors"
+          className="break-all text-primary underline hover:text-primary/80 transition-colors"
         >
-          {linkMatch[1]}
+          {linkMatch ? linkMatch[1] : part}
         </a>
       );
     }
-    // Citation marker ([n]) → in-message anchor to the n-th article card.
-    // Only active when citationMax is provided so chat/history text that
-    // happens to contain "[1]" stays plain.
-    const citationMatch = part.match(/^\[(\d{1,2})\]$/);
-    if (citationMatch && citationMax) {
-      const n = Number(citationMatch[1]);
-      if (n >= 1 && n <= citationMax) {
-        return (
+    // Citation markers ([n] or [1, 2]) jump to the article card in the same answer.
+    // Only active when citations is provided so other text with "[1]" stays plain.
+    if (citations && /^\[\d{1,2}(?:\s*[,、]\s*\d{1,2})*\]$/.test(part)) {
+      const numbers = part.match(/\d+/g)!.map(Number);
+      if (numbers.every((n) => n >= 1 && n <= citations.max)) {
+        return numbers.map((n) => (
           <a
-            key={index}
-            href={`#qa-article-${n}`}
-            className="text-primary font-medium hover:text-primary/80 transition-colors align-baseline"
+            key={`${index}-${n}`}
+            href={`#${citations.anchor}-${n}`}
+            onClick={(e) => {
+              e.preventDefault();
+              const card = document.getElementById(`${citations.anchor}-${n}`);
+              card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              card?.querySelector('a')?.focus({ preventScroll: true });
+            }}
+            className="px-0.5 text-primary font-medium hover:text-primary/80 transition-colors align-baseline"
           >
             [{n}]
           </a>
-        );
+        ));
       }
     }
     return <Fragment key={index}>{part}</Fragment>;
@@ -87,12 +96,12 @@ function renderInlineMarkdown(text: string, citationMax?: number): React.ReactNo
 export function Markdown({
   content,
   className,
-  citationMax,
+  citations,
 }: {
   content: string;
   className?: string;
   /** When set, [n] citation markers render as links to the n-th article card. */
-  citationMax?: number;
+  citations?: Citations;
 }) {
   const normalized = content.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -120,7 +129,7 @@ export function Markdown({
       >
         {listItems.map((item, idx) => (
           <li key={idx} className="leading-relaxed">
-            {renderInlineMarkdown(item, citationMax)}
+            {renderInlineMarkdown(item, citations)}
           </li>
         ))}
       </ListTag>
@@ -211,7 +220,7 @@ export function Markdown({
 
       elements.push(
         <HeadingTag key={`h-${i}`} className={cn(sizeClasses, 'text-foreground')}>
-          {renderInlineMarkdown(text, citationMax)}
+          {renderInlineMarkdown(text, citations)}
         </HeadingTag>
       );
       continue;
@@ -219,14 +228,24 @@ export function Markdown({
 
     elements.push(
       <p key={`p-${i}`} className="my-1.5 leading-relaxed text-sm">
-        {renderInlineMarkdown(line, citationMax)}
+        {renderInlineMarkdown(line, citations)}
       </p>
     );
   }
 
   flushList(lines.length);
+  if (inCodeBlock) {
+    elements.push(
+      <pre
+        key="code-open"
+        className="p-3 my-2 rounded-lg bg-zinc-950 text-zinc-100 text-xs overflow-x-auto"
+      >
+        <code>{codeBlockLines.join('\n')}</code>
+      </pre>
+    );
+  }
 
-  return <div className={cn('space-y-1', className)}>{elements}</div>;
+  return <div className={cn('min-w-0 space-y-1 break-words', className)}>{elements}</div>;
 }
 
 export function ArticleCard({
@@ -241,14 +260,14 @@ export function ArticleCard({
   return (
     <div
       id={id}
-      className="rounded-lg border bg-background p-4 space-y-2 hover:shadow-md transition-shadow duration-200"
+      className="scroll-mt-4 break-words rounded-lg border bg-background p-4 space-y-2 transition-shadow duration-200 focus-within:ring-2 focus-within:ring-ring"
     >
       <div className="flex items-start justify-between gap-2">
         <a
           href={article.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-sm font-semibold text-primary hover:underline leading-snug flex-1 cursor-pointer"
+          className="min-w-0 flex-1 cursor-pointer text-sm font-semibold leading-snug text-primary hover:underline"
           aria-label={t('chat.article-read-aria', { title: article.title })}
         >
           {article.title}
@@ -264,17 +283,21 @@ export function ArticleCard({
             {article.category}
           </Badge>
         )}
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Clock className="h-3 w-3" aria-hidden="true" />
-          {t('chat.read-minutes', { minutes: article.reading_time })}
-        </span>
+        {article.reading_time > 0 && (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            {t('chat.read-minutes', { minutes: article.reading_time })}
+          </span>
+        )}
         {article.relevance_score > 0 && (
           <span className="text-xs text-muted-foreground">
             {t('chat.relevance', { score: Math.round(article.relevance_score * 100) })}
           </span>
         )}
       </div>
-      <p className="text-xs text-muted-foreground leading-relaxed">{article.summary}</p>
+      <p className="line-clamp-4 text-xs leading-relaxed text-muted-foreground">
+        {article.summary}
+      </p>
       {article.key_insights && article.key_insights.length > 0 && (
         <ul className="space-y-0.5">
           {article.key_insights.slice(0, 3).map((insight, i) => (
@@ -357,7 +380,7 @@ export function OtherAckCard({
               <button
                 key={i}
                 onClick={() => onFollowUp(rec)}
-                className="text-xs px-3 py-1.5 rounded-full border bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
+                className="min-h-11 rounded-full border bg-background px-3 py-1.5 text-left text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
               >
                 {rec}
               </button>
@@ -369,30 +392,21 @@ export function OtherAckCard({
   );
 }
 
-// ─── QA Message Bubbles ───────────────────────────────────────────────────────
+// ─── Assistant answer ─────────────────────────────────────────────────────────
 
-export function QAAssistantMessage({
-  message,
+export function AssistantAnswer({
+  messageId,
+  response,
   onFollowUp,
 }: {
-  message: QAMessage;
+  messageId: string;
+  response: QAResponse;
   onFollowUp: (q: string) => void;
 }) {
   const { t } = useI18n();
-  const { response, error } = message;
-  if (error) {
-    return (
-      <div className="flex items-start gap-3">
-        <div className="flex-shrink-0 h-8 w-8 rounded-full bg-destructive/10 flex items-center justify-center">
-          <AlertCircle className="h-4 w-4 text-destructive" aria-hidden="true" />
-        </div>
-        <div className="flex-1 rounded-2xl rounded-tl-sm bg-destructive/10 border border-destructive/20 px-4 py-3">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
-      </div>
-    );
-  }
-  if (!response) return null;
+  const citations = response.articles.length
+    ? { max: response.articles.length, anchor: `cite-${messageId}` }
+    : undefined;
 
   // Intent-aware rendering
   if (response.intent === 'preference') {
@@ -430,10 +444,7 @@ export function QAAssistantMessage({
                   <span className="text-primary font-bold flex-shrink-0 mt-0.5">•</span>
                   <div className="flex-1 min-w-0">
                     {/* Grounded answers cite [n]; map to the article cards below */}
-                    <Markdown
-                      content={insight}
-                      citationMax={response.articles?.length || undefined}
-                    />
+                    <Markdown content={insight} citations={citations} />
                   </div>
                 </li>
               ))}
@@ -448,7 +459,7 @@ export function QAAssistantMessage({
             </h3>
             <div className="space-y-2">
               {response.articles.map((a, idx) => (
-                <ArticleCard key={a.article_id} article={a} id={`qa-article-${idx + 1}`} />
+                <ArticleCard key={a.article_id} article={a} id={`cite-${messageId}-${idx + 1}`} />
               ))}
             </div>
           </section>
@@ -465,7 +476,7 @@ export function QAAssistantMessage({
                   key={i}
                   onClick={() => onFollowUp(rec)}
                   className={cn(
-                    'text-xs px-3 py-1.5 rounded-full border',
+                    'min-h-11 rounded-full border px-3 py-1.5 text-left text-xs',
                     'bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary',
                     'transition-colors duration-200 cursor-pointer',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1'
@@ -492,44 +503,12 @@ export function QAAssistantMessage({
   );
 }
 
-export function QAUserMessage({
-  content,
-  platform = 'web',
-}: {
-  content: string;
-  platform?: 'web' | 'discord';
-}) {
-  return (
-    <div className="flex items-start justify-end gap-3">
-      <div className="flex flex-col gap-1 items-end max-w-[75%]">
-        <div className="rounded-2xl rounded-tr-sm bg-primary text-primary-foreground px-4 py-2.5">
-          <Markdown content={content} />
-        </div>
-        <div className="flex items-center">
-          <PlatformBadge platform={platform} />
-        </div>
-      </div>
-      <div
-        className="flex-shrink-0 h-8 w-8 rounded-full bg-muted flex items-center justify-center"
-        aria-hidden="true"
-      >
-        <User className="h-4 w-4 text-muted-foreground" />
-      </div>
-    </div>
-  );
-}
+// ─── Plain message bubble ─────────────────────────────────────────────────────
 
-// ─── History Message Bubble ───────────────────────────────────────────────────
-
-export function HistoryMessageBubble({ message }: { message: ConversationMessage }) {
+export function MessageBubble({ message }: { message: ConversationMessage }) {
   const isUser = message.role === 'user';
-  let timeDisplay = '';
-  try {
-    const d = new Date(message.created_at);
-    if (!isNaN(d.getTime())) timeDisplay = format(d, 'HH:mm');
-  } catch {
-    /* ignore */
-  }
+  const date = new Date(message.created_at);
+  const timeDisplay = isNaN(date.getTime()) ? '' : format(date, 'HH:mm');
 
   return (
     <div className={cn('flex items-end gap-2', isUser ? 'flex-row-reverse' : 'flex-row')}>
@@ -546,12 +525,17 @@ export function HistoryMessageBubble({ message }: { message: ConversationMessage
           <Bot className="h-3.5 w-3.5 text-muted-foreground" />
         )}
       </div>
-      <div className={cn('flex flex-col gap-1 max-w-[75%]', isUser ? 'items-end' : 'items-start')}>
+      <div
+        className={cn(
+          'flex min-w-0 max-w-[85%] flex-col gap-1 md:max-w-[75%]',
+          isUser ? 'items-end' : 'items-start'
+        )}
+      >
         <div
           className={cn(
-            'rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+            'max-w-full rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
             isUser
-              ? 'rounded-tr-sm bg-primary text-primary-foreground'
+              ? 'rounded-tr-sm bg-primary text-primary-foreground [&_a]:text-primary-foreground'
               : 'rounded-tl-sm bg-muted text-foreground'
           )}
         >
@@ -559,7 +543,7 @@ export function HistoryMessageBubble({ message }: { message: ConversationMessage
         </div>
         <div className="flex items-center gap-1.5">
           {timeDisplay && <span className="text-xs text-muted-foreground">{timeDisplay}</span>}
-          {isUser && <PlatformBadge platform={message.platform} />}
+          {message.platform === 'discord' && <PlatformBadge platform="discord" />}
         </div>
       </div>
     </div>
@@ -571,34 +555,31 @@ export function HistoryMessageBubble({ message }: { message: ConversationMessage
 export function EmptyState({ onExampleClick }: { onExampleClick: (q: string) => void }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-col items-center justify-center h-full py-16 px-4 text-center">
-      <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+    <div className="flex min-h-full flex-col items-center justify-center px-1 py-6 text-center">
+      <div className="mb-4 hidden h-16 w-16 items-center justify-center rounded-full bg-primary/10 sm:flex">
         <Bot className="h-8 w-8 text-primary" aria-hidden="true" />
       </div>
       <h2 className="text-xl font-semibold mb-2">{t('chat.empty-title')}</h2>
-      <p className="text-muted-foreground text-sm max-w-sm mb-8">{t('chat.empty-description')}</p>
+      <p className="text-muted-foreground text-sm max-w-sm mb-6">{t('chat.empty-description')}</p>
       <div className="w-full max-w-md space-y-2">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-3">
+        <p className="text-xs font-medium text-muted-foreground mb-3">
           {t('chat.example-queries-label')}
         </p>
-        {EXAMPLE_QUERIES.map((q) => (
+        {EXAMPLE_QUERY_KEYS.map((key) => (
           <button
-            key={q}
-            onClick={() => onExampleClick(q)}
+            key={key}
+            onClick={() => onExampleClick(t(key))}
             className={cn(
-              'w-full text-left text-sm px-4 py-3 rounded-lg border',
+              'min-h-11 w-full text-left text-sm px-4 py-3 rounded-lg border',
               'bg-background hover:bg-muted/50 hover:border-primary/50',
               'transition-colors duration-200 cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1'
             )}
-            aria-label={t('chat.example-query-aria', { query: q })}
           >
-            {q}
+            {t(key)}
           </button>
         ))}
       </div>
     </div>
   );
 }
-
-// ─── History View ─────────────────────────────────────────────────────────────

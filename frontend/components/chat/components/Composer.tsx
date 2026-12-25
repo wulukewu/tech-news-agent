@@ -1,0 +1,98 @@
+'use client';
+
+import React from 'react';
+import { useI18n } from '@/contexts/I18nContext';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { AlertCircle, Loader2, RotateCcw, Send, X } from 'lucide-react';
+
+export function Composer({
+  value,
+  onChange,
+  onSend,
+  sending,
+  failed,
+  onDismissError,
+  inputRef,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSend: () => void;
+  sending: boolean;
+  failed: boolean;
+  onDismissError: () => void;
+  inputRef: React.RefObject<HTMLInputElement>;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex-shrink-0 border-t bg-background px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      {failed && (
+        <div
+          role="alert"
+          className="mb-2 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 pl-3 text-sm text-destructive"
+        >
+          <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 py-2">{t('chat.send-failed')}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onSend}
+            disabled={!value.trim()}
+            className="h-11 flex-shrink-0 cursor-pointer gap-1.5 px-2"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            {t('chat.retry')}
+          </Button>
+          <button
+            type="button"
+            onClick={onDismissError}
+            className="flex h-11 w-11 flex-shrink-0 cursor-pointer items-center justify-center"
+            aria-label={t('chat.close-error-aria')}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSend();
+        }}
+        className="flex items-center gap-2"
+        aria-label={t('chat.qa-form-aria')}
+      >
+        <label htmlFor="chat-input" className="sr-only">
+          {t('chat.qa-input-label')}
+        </label>
+        <Input
+          id="chat-input"
+          ref={inputRef}
+          value={value}
+          maxLength={2000}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter also confirms IME candidates while typing Chinese
+            if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault();
+          }}
+          placeholder={t('chat.qa-placeholder')}
+          readOnly={sending}
+          autoComplete="off"
+          enterKeyHint="send"
+          className="min-w-0 flex-1"
+        />
+        <Button
+          type="submit"
+          disabled={sending || !value.trim()}
+          aria-label={t('chat.send-question-aria')}
+          className="h-12 w-12 flex-shrink-0 cursor-pointer p-0 md:h-11 md:w-11"
+        >
+          {sending ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-4 w-4" aria-hidden="true" />
+          )}
+        </Button>
+      </form>
+    </div>
+  );
+}

@@ -101,45 +101,6 @@ export const routeComponents = {
 };
 
 /**
- * Feature-level code splitting for heavy components
- */
-export const featureComponents = {
-  // AI Analysis Modal - heavy component with ML dependencies
-  AnalysisModal: createLazyComponent(
-    () => import('../../features/ai-analysis/components/AnalysisModal'),
-    {
-      prefetch: true,
-      timeout: 15000, // Longer timeout for heavy component
-    }
-  ),
-
-  // The following components are not yet implemented and are commented out
-  // to prevent build errors. Uncomment when the components are created.
-
-  // Chart components - heavy visualization library
-  // ChartComponents: createLazyComponent(() => import('../../components/charts'), {
-  //   prefetch: false,
-  //   timeout: 10000,
-  // }),
-
-  // Advanced search with complex filtering
-  // AdvancedSearch: createLazyComponent(
-  //   () => import('../../features/search/components/AdvancedSearch'),
-  //   { prefetch: false }
-  // ),
-
-  // Data export functionality
-  // DataExport: createLazyComponent(() => import('../../features/export/components/DataExport'), {
-  //   prefetch: false,
-  // }),
-
-  // Rich text editor for notes
-  // RichTextEditor: createLazyComponent(() => import('../../components/editor/RichTextEditor'), {
-  //   prefetch: false,
-  // }),
-};
-
-/**
  * Bundle analysis utilities
  */
 export class BundleAnalyzer {
@@ -172,23 +133,6 @@ export class BundleAnalyzer {
       totalComponents: report.length,
     };
   }
-}
-
-/**
- * Preload critical components
- */
-export function preloadCriticalComponents() {
-  if (typeof window === 'undefined') return;
-
-  // Preload feature components likely to be used soon
-  // Note: Page-level prefetching is handled by Next.js Link component
-  const criticalComponents = [featureComponents.AnalysisModal];
-
-  criticalComponents.forEach((component) => {
-    if ((component as any).prefetch) {
-      (component as any).prefetch();
-    }
-  });
 }
 
 /**
@@ -316,9 +260,6 @@ export const treeShakingHelpers = {
  */
 export function initializeCodeSplitting() {
   if (typeof window === 'undefined') return;
-
-  // Preload critical components
-  preloadCriticalComponents();
 
   // Optimize chunk loading
   optimizeChunkLoading();

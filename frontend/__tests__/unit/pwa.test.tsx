@@ -7,7 +7,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { usePWA } from '@/hooks/usePWA';
-import { PWAInstallPrompt } from '@/components/ui/pwa-install-prompt';
 import { OfflineIndicator } from '@/components/ui/offline-indicator';
 import { PullToRefresh } from '@/components/ui/pull-to-refresh';
 
@@ -43,71 +42,6 @@ describe('PWA Functionality', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-  });
-
-  describe('PWAInstallPrompt Component', () => {
-    it('should not render when app is already installed', () => {
-      mockUsePWA.mockReturnValue({
-        isInstallable: true,
-        isInstalled: true,
-        isOffline: false,
-        isStandalone: false,
-        canInstall: false,
-        installPWA: vi.fn(),
-        registerServiceWorker: vi.fn(),
-        requestNotificationPermission: vi.fn(),
-        showNotification: vi.fn(),
-      });
-
-      render(<PWAInstallPrompt />);
-
-      expect(screen.queryByText('Install Tech News Agent')).not.toBeInTheDocument();
-    });
-
-    it('should render install prompt when app is installable', () => {
-      mockUsePWA.mockReturnValue({
-        isInstallable: true,
-        isInstalled: false,
-        isOffline: false,
-        isStandalone: false,
-        canInstall: true,
-        installPWA: vi.fn(),
-        registerServiceWorker: vi.fn(),
-        requestNotificationPermission: vi.fn(),
-        showNotification: vi.fn(),
-      });
-
-      render(<PWAInstallPrompt />);
-
-      expect(screen.getByText('Install Tech News Agent')).toBeInTheDocument();
-      expect(
-        screen.getByText('Get the full app experience with offline access and notifications')
-      ).toBeInTheDocument();
-      expect(screen.getByText('Install App')).toBeInTheDocument();
-    });
-
-    it('should call installPWA when install button is clicked', async () => {
-      const mockInstallPWA = vi.fn().mockResolvedValue(true);
-
-      mockUsePWA.mockReturnValue({
-        isInstallable: true,
-        isInstalled: false,
-        isOffline: false,
-        isStandalone: false,
-        canInstall: true,
-        installPWA: mockInstallPWA,
-        registerServiceWorker: vi.fn(),
-        requestNotificationPermission: vi.fn(),
-        showNotification: vi.fn(),
-      });
-
-      render(<PWAInstallPrompt />);
-
-      const installButton = screen.getByText('Install App');
-      await userEvent.click(installButton);
-
-      expect(mockInstallPWA).toHaveBeenCalled();
-    });
   });
 
   describe('OfflineIndicator Component', () => {

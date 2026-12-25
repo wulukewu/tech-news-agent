@@ -52,10 +52,7 @@ export interface ConversationFilters {
 
 export interface ConversationsResponse {
   items: ConversationSummary[];
-  total_count: number;
   has_next: boolean;
-  offset: number;
-  limit: number;
 }
 
 export interface CreateConversationData {
@@ -91,26 +88,18 @@ export async function getConversations(
   if (filters.limit !== undefined) params.set('limit', String(filters.limit));
   if (filters.offset !== undefined) params.set('offset', String(filters.offset));
 
-  const url = `/api/conversations${params.toString() ? `?${params.toString()}` : ''}`;
+  const url = `/api/conversations/${params.toString() ? `?${params.toString()}` : ''}`;
 
   const response = await apiClient.get<{
     success: boolean;
     data: ConversationSummary[];
-    pagination: {
-      total_count: number;
-      has_next: boolean;
-      offset: number;
-      limit: number;
-    };
   }>(url);
+  const items = response.data.data ?? [];
+  const limit = filters.limit ?? 20;
 
-  return {
-    items: response.data.data ?? [],
-    total_count: response.data.pagination?.total_count ?? 0,
-    has_next: response.data.pagination?.has_next ?? false,
-    offset: response.data.pagination?.offset ?? 0,
-    limit: response.data.pagination?.limit ?? 20,
-  };
+  // The list endpoint reports only the current page as its total, so a full
+  // page is the sign that there may be more.
+  return { items, has_next: items.length >= limit };
 }
 
 /**
@@ -214,31 +203,4 @@ export async function exportConversation(
   });
 
   return response.data as Blob;
-}
-
-/**
- * Toggle the favorite status of a conversation.
- * Validates Requirements 3.2, 3.4
- */
-export async function setFavorite(id: string, isFavorite: boolean): Promise<ConversationSummary> {
-  return updateConversation(id, { is_favorite: isFavorite });
-}
-
-/**
- * Toggle the archived status of a conversation.
- * Validates Requirements 3.2, 3.4
- */
-export async function setArchived(id: string, isArchived: boolean): Promise<ConversationSummary> {
-  return updateConversation(id, { is_archived: isArchived });
-}
-
-/**
- * Search conversations by query string with optional filters.
- * Validates Requirements 3.1, 3.3
- */
-export async function searchConversations(
-  query: string,
-  filters: Omit<ConversationFilters, 'search'> = {}
-): Promise<ConversationsResponse> {
-  return getConversations({ ...filters, search: query });
 }
