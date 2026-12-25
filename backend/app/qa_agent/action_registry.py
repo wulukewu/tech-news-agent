@@ -30,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
+class PreviousAnswer:
+    question: str
+    answer: str
+    articles: List[Any]
+
+
+@dataclass
 class ActionContext:
     """Everything an action handler may legitimately touch."""
 
@@ -40,6 +47,8 @@ class ActionContext:
     conversation_id: str
     decision: Any  # agent_dispatcher.DispatcherDecision
     started_at: float = field(default_factory=time.monotonic)
+    # The last answer that listed articles, for follow-up questions
+    previous: Optional[PreviousAnswer] = None
 
 
 @dataclass
@@ -156,21 +165,33 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
     )
 
 
+async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
+    from app.api import _qa_helpers as helpers
+    from app.qa_agent.query_routing import is_overview, named_article, refers_back
+
+    title = named_article(ctx.query)
+    if title:
+        named = await helpers._find_article_by_title(title)
+        if named:
+            return helpers.ArticleSearchOutcome([named], mode="title")
+    if ctx.previous and refers_back(ctx.query):
+        # Keep the numbering the user sees, so "the second one" stays the second one.
+        return helpers.ArticleSearchOutcome(ctx.previous.articles, mode="previous")
+    if is_overview(ctx.query):
+        recent = await helpers._recent_subscribed_articles(ctx.user_id)
+        if recent:
+            return helpers.ArticleSearchOutcome(recent, mode="recent")
+    return await helpers._search_articles_by_query(search_query, user_id=ctx.user_id)
+
+
 async def run_search(ctx: ActionContext) -> ActionResult:
-    from app.api._qa_helpers import (
-        _get_article_index_stats,
-        _search_articles_by_query,
-    )
-    from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
+    from app.api._qa_helpers import _get_article_index_stats
+    from app.core.ai_busy import AIBusyError
+    from app.qa_agent.grounded_synthesis import keep_cited, synthesize_grounded_answer
 
-    decision_search = getattr(ctx.decision, "search_query", None)
-    search_query = decision_search or ctx.query
-    outcome = await _search_articles_by_query(search_query)
+    search_query = getattr(ctx.decision, "search_query", None) or ctx.query
+    outcome = await _find_articles(ctx, search_query)
     articles = list(outcome.articles)
-
-    insights: List[str] = []
-    recommendations: List[str] = []
-    answer: Optional[str] = None
 
     if not articles:
         # Tell users what the index actually covers instead of a bare retry hint.
@@ -185,24 +206,31 @@ async def run_search(ctx: ActionContext) -> ActionResult:
             insights = [f"找不到與「{search_query}」直接相關的文章。{scope}。試試換個關鍵字，或擴大主題範圍。"]
         else:
             insights = ["找不到相關文章。試試換個關鍵字，或先訂閱更多 RSS 來源。"]
-        recommendations = ["使用 /add_feed 訂閱更多 RSS 來源", "試試不同的關鍵字"]
+        return ActionResult(
+            insights=insights, intent="question", search_mode=getattr(outcome, "mode", None)
+        )
+
+    previous = (ctx.previous.question, ctx.previous.answer) if ctx.previous else None
+    answer: Optional[str] = None
+    try:
+        answer = await synthesize_grounded_answer(ctx.query, articles, previous=previous)
+    except AIBusyError as busy:
+        # The search itself worked, so show what it found.
+        insights = [f"{busy.message}先列出相關文章："]
+        articles = articles[:5]
     else:
-        # RAG synthesis: let the LLM answer from the retrieved content only.
-        # Answer the user's own words: the search query is often translated to
-        # English, which made Chinese questions get English answers.
-        question = ctx.query
-        if search_query != ctx.query:
-            question += f"\n(search terms: {search_query})"
-        answer = await synthesize_grounded_answer(question, articles)
         if answer:
+            answer, articles = keep_cited(answer, articles)
+            if outcome.outside_subscriptions and articles:
+                answer = f"你訂閱的來源裡沒有相關文章，以下來自其他來源。\n\n{answer}"
             insights = [answer]
         else:
+            articles = articles[:5]
             insights = [f"已為您搜尋關於「{search_query}」的相關文章："]
 
     return ActionResult(
         insights=insights,
         articles=articles,
-        recommendations=recommendations,
         intent="question",
         answer=answer,
         search_mode=outcome.mode,

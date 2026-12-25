@@ -1,11 +1,17 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { apiClient } from '@/lib/api/client';
 import { safeRedirect } from '@/lib/utils/safe-redirect';
 
 vi.mock('@/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key, locale: 'en-US', isLoading: false }),
+  useI18n: () => ({
+    t: (key: string, values?: { minutes?: number }) =>
+      values?.minutes ? `${key} ${JSON.stringify(values)}` : key,
+    locale: 'en-US',
+    isLoading: false,
+  }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/api/client', () => ({ apiClient: { post: vi.fn(), get: vi.fn() } }));
@@ -41,6 +47,19 @@ describe('ChatShell sending', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
     expect(post.mock.calls[2][0]).toBe('/api/qa/conversations/c1/continue');
+  });
+
+  it('says when the AI quota comes back', async () => {
+    const details = [{ field: 'retry_after_seconds', message: '840' }];
+    const response = { status: 503, data: { details } } as AxiosResponse;
+    post.mockRejectedValue(new AxiosError('503', undefined, undefined, undefined, response));
+    render(<ChatShell initialId={null} />);
+
+    fireEvent.change(input(), { target: { value: 'my question' } });
+    submit();
+
+    await screen.findByText('chat.ai-busy {"minutes":14}');
+    expect(input().value).toBe('my question');
   });
 
   it('fills the input from a suggestion without sending it', () => {

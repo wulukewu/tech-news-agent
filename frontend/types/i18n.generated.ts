@@ -120,6 +120,7 @@ export type TranslationKey =
   | 'chat.add-tag-aria'
   | 'chat.add-tag-placeholder'
   | 'chat.add-to-favorites'
+  | 'chat.ai-busy'
   | 'chat.all-platforms'
   | 'chat.analyze-article'
   | 'chat.archive'

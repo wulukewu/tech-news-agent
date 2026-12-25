@@ -2,8 +2,10 @@ import json
 import re
 from typing import Any, Dict, List, Literal, Optional
 
+from openai import APIConnectionError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.ai_busy import AIBusyError
 from app.core.groq_pacing import background_pacer
 from app.core.logger import get_logger
 from app.core.model_config import fast_model, smart_model
@@ -132,32 +134,27 @@ class QAAgentDispatcher:
         """
         # 1. Fetch user preference profile
         pref_summary = "尚無偏好摘要。在對話中告訴我你喜歡或不喜歡的主題（例如『我偏好系統設計』），我會幫你記住！"
-        cat_weights = {}
         try:
             resp = (
                 self.supabase_service.client.table("preference_model")
-                .select("preference_summary, category_weights")
+                .select("preference_summary")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
             )
             if resp.data:
                 pref_summary = resp.data.get("preference_summary") or pref_summary
-                cat_weights = resp.data.get("category_weights") or {}
         except Exception as e:
             logger.warning(f"Failed to fetch preference profile for user {user_id}: {e}")
 
-        # 2. Fetch user subscriptions
-        subs_text = "目前無任何訂閱。建議引導使用者使用 `/add_feed` 指令訂閱一些技術 RSS 來源。"
-        try:
-            subscriptions = await self.supabase_service.get_user_subscriptions(discord_id)
-            if subscriptions:
-                subs_lines = []
-                for sub in subscriptions:
-                    subs_lines.append(f"- {sub.name} (分類: {sub.category})")
-                subs_text = "\n".join(subs_lines)
-        except Exception as e:
-            logger.warning(f"Failed to fetch subscriptions for user {discord_id}: {e}")
+        # 2. The feed names only matter for unsubscribing; the full list is long.
+        subs_text = ""
+        if re.search(r"訂閱|取消|unsubscribe", query, re.IGNORECASE):
+            try:
+                subscriptions = await self.supabase_service.get_user_subscriptions(discord_id)
+                subs_text = "使用者訂閱的來源：" + "、".join(sub.name for sub in subscriptions or [])
+            except Exception as e:
+                logger.warning(f"Failed to fetch subscriptions for user {discord_id}: {e}")
 
         # 3. Format history turns
         history_text = "無前述對話歷史。"
@@ -167,41 +164,22 @@ class QAAgentDispatcher:
                 role = "User" if turn.get("is_user") else "Assistant"
                 plat = turn.get("platform", "web")
                 text = turn.get("content", "")
-                hist_lines.append(f"{role} ({plat}): {text}")
+                hist_lines.append(f"{role} ({plat}): {text[:300]}")
             history_text = "\n".join(hist_lines)
 
         # 4. Construct System Prompt
         system_prompt = (
-            "你是一個高智能、貼心的個人技術新聞 AI 助理（Agent Dispatcher）。\n"
-            "你的工作是分析使用者的輸入，並決定最合適的行為（Action）。你對系統的功能瞭若指掌，且說話專業、溫暖、精簡，使用繁體中文（Taiwan）。\n\n"
-            "【重要：多渠道與跨平台連動指引】\n"
-            "你同時可以透過兩個不同的管道（平台）與使用者進行交流，兩邊各有不同的操作與呈現方式：\n"
-            "1. 💻 Web 網頁介面 (web)：\n"
-            "   - 使用者在網頁上直接與你打字對話。\n"
-            "   - 你可以引導使用者前往網頁的各個核心頁面體驗，甚至直接在對話中附上連結：\n"
-            "     - 📰 [文章列表](/app/articles)：瀏覽從訂閱來源抓取的所有技術文章，並可點擊閱讀、標記已讀或加入待讀清單。\n"
-            "     - [每週洞察](/app/insights)：查看近七天文章的主題與趨勢整理。\n"
-            "     - 🕸️ [知識圖譜](/app/knowledge-graph)：探索您獨特的技術學習路徑、核心技術節點的掌握深度與主題關聯圖。\n"
-            "     - 📑 [閱讀清單](/app/reading-list)：管理待讀與已讀文章，並為文章評分。\n"
-            "     - [訂閱管理](/app/subscriptions)：新增、取消 RSS 來源，匯入或匯出 OPML。\n"
-            "     - [通知設定](/app/settings/notifications)：調整通知頻率、時區與勿擾時段。\n"
-            "   - 當使用者在網頁端詢問如何與你互動時，你應該大方列出上述網頁端核心功能頁面與連結，引導他們去探索；同時，你也應該提及他們也可以在 Discord 隨時使用你的服務（例如在忙碌時接收主動推播）。\n"
-            "2. 💬 Discord 聊天機器人 (discord)：\n"
-            "   - 使用者在 Discord 的私訊（DM）中與你對話。\n"
-            "   - Discord 是快速觸及、定時推播與便捷控制的核心載體，強烈推薦引導使用者在 Discord 中使用斜線指令：\n"
-            "     - `/news_now`：查看最新個人化技術新聞（支援分頁與分類篩選，並在每篇文章下列出 AI 摘要與核心精華）\n"
-            "     - `/recommend_now`：立即為你生成當前最匹配偏好的技術新聞，並發送到你的 Discord DM\n"
-            "     - `/my_profile`：查看自己的偏好檔案、摘要與最關注的前 5 大技術分類權重\n"
-            "     - `/update_profile`：強制根據當前對話立即重新分析並更新你的個人偏好摘要\n"
-            "     - `/list_feeds` 與 `/add_feed`：查看已訂閱的 RSS 技術來源清單或新增訂閱一個特定的 RSS 技術來源\n"
-            "     - `/reading_list`：查看與管理你存下來的待讀清單\n"
-            "     - `/notifications`：開啟一個精美的互動面板，快速調整通知頻率、時區、每日推播時間\n"
-            "     - `/quiet-hours` 與 `/set-quiet-hours`：管理與設定勿擾時段範圍（暫停勿擾期間的所有推送）\n"
-            "   - 當使用者在 Discord 詢問時，你應該教他們如何使用這些斜線指令，同時告訴他們若想看每週洞察或知識圖譜，可以前往網頁端。\n\n"
-            "【使用者當前上下文】\n"
-            f"1. 訂閱的 RSS 來源列表：\n{subs_text}\n\n"
-            f"2. 個人偏好摘要：\n{pref_summary}\n\n"
-            f"3. 分類權重設定：\n{json.dumps(cat_weights, ensure_ascii=False)}\n\n"
+            "你是技術新聞網站 Tech News Agent 的助理。判斷使用者的訊息該執行哪個動作，並用繁體中文（台灣用語）簡短回覆。\n\n"
+            f"使用者目前在{'網頁' if platform == 'web' else ' Discord 私訊'}。網站功能（介紹時附上連結，只列相關的）：\n"
+            "- [文章](/app/articles)：訂閱來源的文章與 AI 摘要\n"
+            "- [問答](/app/chat)：針對文章提問，回答附出處\n"
+            "- [閱讀清單](/app/reading-list)：稍後讀與評分\n"
+            "- [學習路徑](/app/learning)、[知識圖譜](/app/knowledge-graph)：照順序學一項技術\n"
+            "- [每週洞察](/app/insights)：近七天的主題\n"
+            "- [訂閱管理](/app/subscriptions)、[通知設定](/app/settings/notifications)\n"
+            "Discord 指令：/ask、/news_now、/reading_list、/add_feed、/list_feeds、/notifications、/quiet-hours\n\n"
+            f"使用者的偏好摘要：{pref_summary}\n"
+            f"{subs_text}\n\n"
             f"【多輪對話歷史】\n{history_text}\n\n"
             "【你必須採取的行動（Action）類型】\n"
             f"分析使用者目前的輸入，並從中選擇一個行動（Action）：\n{render_actions_catalog()}\n\n"
@@ -280,11 +258,15 @@ class QAAgentDispatcher:
             logger.info(f"Dispatcher successfully routed query with action={decision.action}")
             return decision.model_dump()
 
+        except (APIConnectionError, APITimeoutError, RateLimitError) as e:
+            raise AIBusyError(e) from e
         except Exception as e:
+            # Treat an unreadable decision as what most messages are: a question.
             logger.error(
-                f"Dispatcher failed to process or parse response: {e}. Raw content was: {locals().get('raw_content')}"
+                f"Dispatcher failed to process or parse response: {e}. "
+                f"Raw content was: {locals().get('raw_content')}"
             )
-            return self._fallback()
+            return DispatcherDecision(action="search", search_query=query).model_dump()
 
     @staticmethod
     def _fallback(

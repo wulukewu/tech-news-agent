@@ -240,6 +240,8 @@ export function useUpdateReadingListRating(): UseMutationResult<
     onSuccess: () => {
       // Invalidate reading list cache to refetch updated data
       queryClient.invalidateQueries({ queryKey: readingListKeys.all });
+      // Recommendations are based on ratings
+      queryClient.invalidateQueries({ queryKey: ['recommendations'] });
     },
   });
 }
