@@ -7,6 +7,7 @@ Requirements: 3.1-3.5
 """
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from app.services.supabase_service import SupabaseService
@@ -26,22 +27,35 @@ async def learning_stagnation_check_job() -> None:
         goals_resp = (
             supabase.client.table("learning_goals")
             .select(
-                "id, user_id, title, status, "
+                "id, user_id, title, status, created_at, "
                 "last_stagnation_reminder_at, stagnation_reminder_count_this_week, "
-                "users(discord_id, dm_notifications)"
+                "users(discord_id, dm_notifications_enabled)"
             )
             .eq("status", "active")
+            .order("last_stagnation_reminder_at", nullsfirst=True)
             .execute()
         )
         if not goals_resp.data:
             return
 
         now = datetime.now(UTC)
-        week_start = now - timedelta(days=now.weekday())  # Monday of current week
+        monday = now - timedelta(days=now.weekday())
+        week_start = monday.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        # The weekly limit is per person: several idle goals must not add up to
+        # several DMs a day.
+        reminders_this_week: Counter[str] = Counter()
+        for goal in goals_resp.data:
+            reminders_this_week[goal["user_id"]] += _reminders_since(goal, week_start)
+        reminded_today: set[str] = set()
 
         for goal in goals_resp.data:
+            user_id = goal["user_id"]
+            if user_id in reminded_today or reminders_this_week[user_id] >= MAX_REMINDERS_PER_WEEK:
+                continue
             try:
-                await _check_goal(supabase, goal, now, week_start)
+                if await _check_goal(supabase, goal, now, week_start):
+                    reminded_today.add(user_id)
             except Exception as exc:
                 logger.warning("Failed stagnation check for goal %s: %s", goal["id"], exc)
 
@@ -49,34 +63,33 @@ async def learning_stagnation_check_job() -> None:
         logger.error("learning_stagnation_check_job failed: %s", exc, exc_info=True)
 
 
+def _reminders_since(goal: dict, week_start: datetime) -> int:
+    """Reminders already sent for this goal in the current week."""
+    last_reminder_at = goal.get("last_stagnation_reminder_at")
+    if not last_reminder_at:
+        return 0
+    if datetime.fromisoformat(last_reminder_at.replace("Z", "+00:00")) < week_start:
+        return 0
+    return goal.get("stagnation_reminder_count_this_week") or 0
+
+
 async def _check_goal(
     supabase: SupabaseService,
     goal: dict,
     now: datetime,
     week_start: datetime,
-) -> None:
+) -> bool:
+    """Remind the user if this goal is stagnant. Returns True if a DM was sent."""
     user = (
         (goal.get("users") or [{}])[0]
         if isinstance(goal.get("users"), list)
         else goal.get("users") or {}
     )
     discord_id = user.get("discord_id")
-    dm_enabled = user.get("dm_notifications", False)
+    dm_enabled = user.get("dm_notifications_enabled", False)
 
     if not discord_id or not dm_enabled:
-        return
-
-    # Reset weekly counter if we're in a new week
-    last_reminder_at = goal.get("last_stagnation_reminder_at")
-    reminder_count = goal.get("stagnation_reminder_count_this_week") or 0
-
-    if last_reminder_at:
-        last_dt = datetime.fromisoformat(last_reminder_at.replace("Z", "+00:00"))
-        if last_dt < week_start:
-            reminder_count = 0  # New week, reset count
-
-    if reminder_count >= MAX_REMINDERS_PER_WEEK:
-        return
+        return False
 
     # Find last progress update for this goal
     progress_resp = (
@@ -99,7 +112,7 @@ async def _check_goal(
         days_since = (now - created_at).days
 
     if days_since < STAGNATION_DAYS:
-        return
+        return False
 
     # Get overall completion percentage
     all_progress = (
@@ -117,19 +130,21 @@ async def _check_goal(
     next_article = await _get_next_article(supabase, goal["user_id"], goal["id"])
 
     # Send DM
-    await _send_stagnation_dm(
+    sent = await _send_stagnation_dm(
         discord_id=discord_id,
         goal_title=goal["title"],
         completion_pct=completion_pct,
         days_since=days_since,
         next_article=next_article,
     )
+    if not sent:
+        return False
 
     # Update reminder tracking
     supabase.client.table("learning_goals").update(
         {
             "last_stagnation_reminder_at": now.isoformat(),
-            "stagnation_reminder_count_this_week": reminder_count + 1,
+            "stagnation_reminder_count_this_week": _reminders_since(goal, week_start) + 1,
         }
     ).eq("id", goal["id"]).execute()
 
@@ -139,6 +154,7 @@ async def _check_goal(
         discord_id,
         days_since,
     )
+    return True
 
 
 async def _get_next_article(supabase: SupabaseService, user_id: str, goal_id: str) -> dict | None:
@@ -201,19 +217,19 @@ async def _send_stagnation_dm(
     completion_pct: int,
     days_since: int,
     next_article: dict | None,
-) -> None:
-    """Send a stagnation reminder DM via the Discord bot."""
+) -> bool:
+    """Send a stagnation reminder DM. Returns True if it was delivered."""
     try:
-        from app.bot.client import get_bot_client
+        from app.bot.client import bot
 
-        bot = get_bot_client()
-        if bot is None:
-            logger.warning("Bot client not available, skipping stagnation DM")
-            return
+        if not bot.is_ready():
+            logger.warning("Bot not ready, skipping stagnation DM")
+            return False
+        if not discord_id.isdigit():
+            logger.warning("Skipping user with non-Discord ID %s", discord_id)
+            return False
 
         user = await bot.fetch_user(int(discord_id))
-        if user is None:
-            return
 
         lines = [
             "📚 **學習提醒**",
@@ -234,6 +250,8 @@ async def _send_stagnation_dm(
         ]
 
         await user.send("\n".join(lines))
+        return True
 
     except Exception as exc:
         logger.warning("Failed to send stagnation DM to %s: %s", discord_id, exc)
+        return False

@@ -92,6 +92,10 @@ async def send_proactive_dm(
     Returns:
         True if DM was sent successfully, False otherwise.
     """
+    if not discord_id.isdigit():
+        logger.warning("Skipping user with non-Discord ID %s", discord_id)
+        return False
+
     try:
         user = await bot.fetch_user(int(discord_id))
     except (discord.NotFound, discord.HTTPException) as exc:

@@ -263,7 +263,11 @@ async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
         if not articles_with_reasons:
             continue
 
-        success = await send_proactive_dm(bot, discord_id, articles_with_reasons)
+        try:
+            success = await send_proactive_dm(bot, discord_id, articles_with_reasons)
+        except Exception as exc:  # one bad recipient must not stop the rest
+            logger.error("Failed to send proactive DM to %s: %s", discord_id, exc, exc_info=True)
+            continue
         if success:
             # Cross-path dedupe ledger (audit fix): digest路 之後能排除這批。
             try:

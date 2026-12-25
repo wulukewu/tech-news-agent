@@ -285,7 +285,7 @@ class DsSendMixin:
                 supabase.client.table("reading_list")
                 .select("id", count="exact")
                 .eq("user_id", str(user_id))
-                .gte("created_at", cutoff)
+                .gte("updated_at", cutoff)
                 .execute()
             )
             interactions = response.count or 0

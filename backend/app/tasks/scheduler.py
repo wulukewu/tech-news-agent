@@ -91,7 +91,12 @@ def setup_scheduler():
     logger.info(f"Settings loaded successfully. Timezone: {settings.timezone}")
 
     if _scheduler is None:
-        _scheduler = AsyncIOScheduler(timezone=settings.timezone)
+        # The default grace is 1s: a briefly busy event loop silently dropped
+        # whole runs (the weekly report among them).
+        _scheduler = AsyncIOScheduler(
+            timezone=settings.timezone,
+            job_defaults={"misfire_grace_time": 600, "coalesce": True},
+        )
 
     if _dynamic_scheduler is None:
         from app.services.dynamic_scheduler import DynamicScheduler
