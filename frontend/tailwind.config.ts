@@ -59,6 +59,13 @@ const config: Config = {
           DEFAULT: 'hsl(var(--popover))',
           foreground: 'hsl(var(--popover-foreground))',
         },
+        signal: {
+          DEFAULT: 'hsl(var(--signal))',
+          foreground: 'hsl(var(--signal-foreground))',
+        },
+        success: 'hsl(var(--success))',
+        warning: 'hsl(var(--warning))',
+        info: 'hsl(var(--info))',
         card: {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
@@ -66,12 +73,26 @@ const config: Config = {
       },
       // Custom border radius values (Req 4.4)
       borderRadius: {
-        sm: '2px', // Subtle
-        md: '4px', // Inputs, small components
-        lg: '6px', // Cards, buttons
-        xl: '8px', // Modals, large components
-        '2xl': '12px', // Rounded cards
-        '3xl': '16px', // Very rounded
+        sm: '6px', // Tags, inner controls
+        md: '10px', // Buttons, inputs
+        lg: '14px', // Panels
+        xl: '18px', // Cards
+        '2xl': '22px', // Modals
+        '3xl': '26px', // Lead story
+      },
+      fontFamily: {
+        sans: [
+          'var(--font-outfit)',
+          'PingFang TC',
+          'Noto Sans TC',
+          'Noto Sans CJK TC',
+          'Microsoft JhengHei',
+          'system-ui',
+          'sans-serif',
+        ],
+      },
+      backgroundImage: {
+        'signal-gradient': 'linear-gradient(90deg, hsl(var(--primary)), hsl(var(--signal)))',
       },
       // Custom spacing scale including touch targets (Req 1.7, 2.1)
       spacing: {

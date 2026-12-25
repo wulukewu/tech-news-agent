@@ -41,6 +41,8 @@ class ArticleRecommendationService(BaseService):
     MIN_RATINGS_REQUIRED = 3  # Minimum ratings needed for recommendations
     MAX_RECOMMENDATIONS = 50  # Maximum recommendations to generate
     CONFIDENCE_THRESHOLD = 0.3  # Minimum confidence score for recommendations
+    # Shared across requests (a service instance is built per request); lost on restart
+    _dismissed: dict[UUID, set[str]] = {}
 
     def __init__(
         self,
@@ -58,7 +60,6 @@ class ArticleRecommendationService(BaseService):
         self.article_repo = article_repo
         self.reading_list_repo = reading_list_repo
         self.logger = get_logger(f"{__name__}.ArticleRecommendationService")
-        self._dismissed_recommendations = set()  # In-memory store for dismissed recommendations
 
     async def get_recommendations(
         self, user_id: UUID, limit: int = 10
@@ -127,7 +128,7 @@ class ArticleRecommendationService(BaseService):
             self.logger.info("Refreshing recommendations", user_id=str(user_id))
 
             # Clear dismissed recommendations for this user
-            self._dismissed_recommendations.clear()
+            self._dismissed.pop(user_id, None)
 
             # Generate new recommendations
             return await self.get_recommendations(user_id, request.limit or 10)
@@ -156,7 +157,7 @@ class ArticleRecommendationService(BaseService):
             )
 
             # Add to dismissed set (in production, this would be stored in database)
-            self._dismissed_recommendations.add(request.recommendation_id)
+            self._dismissed.setdefault(user_id, set()).add(request.recommendation_id)
 
         except Exception as e:
             self._handle_error(
@@ -252,7 +253,7 @@ class ArticleRecommendationService(BaseService):
                     recommendation_id = self._generate_recommendation_id(user_id, article.id)
 
                     # Skip if dismissed
-                    if recommendation_id in self._dismissed_recommendations:
+                    if recommendation_id in self._dismissed.get(user_id, ()):
                         continue
 
                     reason = self._generate_recommendation_reason(article, user_preferences)

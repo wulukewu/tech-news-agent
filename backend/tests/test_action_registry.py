@@ -334,3 +334,29 @@ class TestRoutingParity:
         # empty result path → no-articles insights branch
         assert resp.intent == "question"
         assert "找不到相關文章" in " ".join(resp.insights)
+
+
+@pytest.mark.asyncio
+async def test_search_answers_the_original_question_not_the_translated_query():
+    """A Chinese question must not be answered in English because the search was."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from app.qa_agent import action_registry
+
+    ctx = SimpleNamespace(
+        decision=SimpleNamespace(search_query="Rust new features"),
+        query="Rust 最近有什麼新功能？",
+        user_id="u1",
+    )
+    outcome = SimpleNamespace(articles=[SimpleNamespace(title="t")], mode="vector")
+    synthesize = AsyncMock(return_value="答案 [1]")
+    with (
+        patch("app.api._qa_helpers._search_articles_by_query", AsyncMock(return_value=outcome)),
+        patch("app.qa_agent.grounded_synthesis.synthesize_grounded_answer", synthesize),
+    ):
+        await action_registry.run_search(ctx)
+
+    question = synthesize.await_args.args[0]
+    assert question.startswith("Rust 最近有什麼新功能？")
+    assert "Rust new features" in question

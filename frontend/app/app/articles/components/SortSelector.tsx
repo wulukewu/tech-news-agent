@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/select';
 import { useI18n } from '@/contexts/I18nContext';
 
-export type SortOption = 'latest' | 'popular' | 'tinkering';
+export type SortOption = 'latest' | 'tinkering';
 
 interface SortSelectorProps {
   value: SortOption;
@@ -20,20 +20,13 @@ export function SortSelector({ value, onChange }: SortSelectorProps) {
   const { t } = useI18n();
 
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-[140px] h-8 text-sm transition-all duration-200">
-        <SelectValue placeholder="Sort by" />
+    <Select value={value} onValueChange={(next) => onChange(next as SortOption)}>
+      <SelectTrigger className="h-11 w-[9.5rem] text-sm" aria-label={t('articles-page.sort-label')}>
+        <SelectValue />
       </SelectTrigger>
-      <SelectContent className="animate-in slide-in-from-top-2 fade-in-0 duration-200">
-        <SelectItem value="latest" className="transition-colors duration-150 cursor-pointer">
-          {t('sort.latest')}
-        </SelectItem>
-        <SelectItem value="popular" className="transition-colors duration-150 cursor-pointer">
-          {t('sort.popular')}
-        </SelectItem>
-        <SelectItem value="tinkering" className="transition-colors duration-150 cursor-pointer">
-          {t('sort.tinkering')}
-        </SelectItem>
+      <SelectContent>
+        <SelectItem value="latest">{t('articles-page.sort-latest')}</SelectItem>
+        <SelectItem value="tinkering">{t('articles-page.sort-depth')}</SelectItem>
       </SelectContent>
     </Select>
   );

@@ -55,13 +55,18 @@ export interface LearningRecommendation {
   estimated_hours: number;
 }
 
+// Opening or creating a domain can generate it with an LLM first.
+const GENERATION_TIMEOUT_MS = 120_000;
+
 export async function getDomains(): Promise<TechnicalDomain[]> {
   const res = await apiClient.get('/api/knowledge-graph/domains');
   return res.data;
 }
 
 export async function getDomainGraph(domainName: string): Promise<GraphData> {
-  const res = await apiClient.get(`/api/knowledge-graph/domains/${domainName}`);
+  const res = await apiClient.get(`/api/knowledge-graph/domains/${domainName}`, {
+    timeout: GENERATION_TIMEOUT_MS,
+  });
   return res.data;
 }
 
@@ -99,16 +104,24 @@ export async function getNodeArticles(nodeId: string, limit = 5) {
 }
 
 export async function rebuildDomain(domainName: string): Promise<TechnicalDomain> {
-  const res = await apiClient.post(`/api/knowledge-graph/domains/${domainName}/rebuild`);
+  const res = await apiClient.post(
+    `/api/knowledge-graph/domains/${domainName}/rebuild`,
+    undefined,
+    { timeout: GENERATION_TIMEOUT_MS }
+  );
   return res.data;
 }
 
 export async function createDomain(data: {
   name: string;
   display_name: string;
-  description?: string;
-  icon?: string;
 }): Promise<TechnicalDomain> {
-  const res = await apiClient.post('/api/knowledge-graph/domains', data);
+  const res = await apiClient.post('/api/knowledge-graph/domains', data, {
+    timeout: GENERATION_TIMEOUT_MS,
+  });
   return res.data;
+}
+
+export async function deleteDomain(domainName: string): Promise<void> {
+  await apiClient.delete(`/api/knowledge-graph/domains/${domainName}`);
 }

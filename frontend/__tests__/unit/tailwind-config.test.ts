@@ -73,20 +73,20 @@ describe('Tailwind Configuration - Design System Foundation', () => {
   });
 
   describe('Border Radius Values (Req 4.4)', () => {
-    it('should define sm border radius at 2px', () => {
-      expect(config.theme?.extend?.borderRadius).toHaveProperty('sm', '2px');
+    it('should define sm border radius at 6px', () => {
+      expect(config.theme?.extend?.borderRadius).toHaveProperty('sm', '6px');
     });
 
-    it('should define md border radius at 4px', () => {
-      expect(config.theme?.extend?.borderRadius).toHaveProperty('md', '4px');
+    it('should define md border radius at 10px', () => {
+      expect(config.theme?.extend?.borderRadius).toHaveProperty('md', '10px');
     });
 
-    it('should define lg border radius at 6px', () => {
-      expect(config.theme?.extend?.borderRadius).toHaveProperty('lg', '6px');
+    it('should define lg border radius at 14px', () => {
+      expect(config.theme?.extend?.borderRadius).toHaveProperty('lg', '14px');
     });
 
-    it('should define 3xl border radius at 16px', () => {
-      expect(config.theme?.extend?.borderRadius).toHaveProperty('3xl', '16px');
+    it('should define 3xl border radius at 26px', () => {
+      expect(config.theme?.extend?.borderRadius).toHaveProperty('3xl', '26px');
     });
   });
 

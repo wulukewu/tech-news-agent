@@ -160,8 +160,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handleUnauthorized = () => {
       setIsAuthenticated(false);
-      const publicPaths = ['/', '/login', '/auth/callback'];
-      if (!publicPaths.includes(window.location.pathname)) {
+      // Only app pages require a session; public pages and 404 stay put
+      if (window.location.pathname.startsWith('/app')) {
         router.push('/login');
       }
     };

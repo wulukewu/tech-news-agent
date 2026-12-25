@@ -3,15 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { SearchBar } from '@/components/SearchBar';
 
-// Mock debounce to make tests synchronous
-vi.mock('@/lib/utils', async () => {
-  const actual = await vi.importActual('@/lib/utils');
-  return {
-    ...actual,
-    debounce: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
-  };
-});
-
 describe('SearchBar Component', () => {
   const mockOnSearch = vi.fn();
 
@@ -70,8 +61,7 @@ describe('SearchBar Component', () => {
       const input = screen.getByRole('searchbox');
       await user.type(input, 'test');
 
-      // With mocked debounce, should be called immediately
-      expect(mockOnSearch).toHaveBeenCalledWith('test');
+      await waitFor(() => expect(mockOnSearch).toHaveBeenCalledWith('test'));
     });
 
     it('calls onSearch with empty string when cleared', async () => {
@@ -112,7 +102,7 @@ describe('SearchBar Component', () => {
 
       const loadingIndicator = screen.getByRole('status');
       expect(loadingIndicator).toBeInTheDocument();
-      expect(screen.getByText(/searching/i)).toBeInTheDocument();
+      expect(screen.getByText(/^search$/i)).toBeInTheDocument();
     });
 
     it('does not show loading indicator when isLoading is false', () => {

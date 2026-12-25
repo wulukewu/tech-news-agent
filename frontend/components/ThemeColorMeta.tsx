@@ -14,8 +14,8 @@ export function ThemeColorMeta() {
   useEffect(() => {
     // Define theme colors matching our design system
     const themeColors = {
-      light: '#ffffff', // Light mode background
-      dark: '#0f172a', // Dark mode background (slate-900)
+      light: '#f5f3fc',
+      dark: '#0b0a14',
     };
 
     // Get the appropriate color based on resolved theme

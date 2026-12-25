@@ -13,7 +13,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Navigation } from '@/components/Navigation';
-import { AppLayout } from '@/components/layout';
+import { AppLayout, DocumentTitle } from '@/components/layout';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotFound } from '@/contexts/NotFoundContext';
 
@@ -74,5 +74,10 @@ export function ConditionalLayout({ children }: ConditionalLayoutProps) {
   }
 
   // For authenticated users on protected routes, render with navigation and layout
-  return <AppLayout header={<Navigation />}>{children}</AppLayout>;
+  return (
+    <AppLayout header={<Navigation />}>
+      <DocumentTitle />
+      {children}
+    </AppLayout>
+  );
 }

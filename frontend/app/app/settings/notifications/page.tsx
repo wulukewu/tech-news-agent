@@ -6,20 +6,15 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { ErrorMessage } from '@/components/ui/error-message';
 import { toast } from '@/lib/toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
-import {
-  getNotificationSettings,
-  updateNotificationSettings,
-  getNotificationStatus,
-} from '@/lib/api/notifications';
+import { SettingsHeader } from '@/components/layout';
+import { getNotificationSettings, updateNotificationSettings } from '@/lib/api/notifications';
 import { NotificationSettings } from '@/types/notification';
 import { QuietHoursSettings } from '@/features/notifications/components/QuietHoursSettings';
 import { TinkeringIndexThreshold } from '@/features/notifications/components/TinkeringIndexThreshold';
 import { FeedNotificationSettings } from '@/features/notifications/components/FeedNotificationSettings';
 import { PersonalizedNotificationSettings } from '@/features/notifications/components/PersonalizedNotificationSettings';
 import { ProactiveFrequencySettings } from '@/features/notifications/components/ProactiveFrequencySettings';
-import { PersonalizedNotificationPreview } from '@/features/notifications/components/PersonalizedNotificationPreview';
-import { Bell, Moon, Cpu, Rss, CheckCircle, AlertCircle } from 'lucide-react';
+import { Bell, Moon, Cpu, Rss } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 
 export default function NotificationSettingsPage() {
@@ -35,13 +30,6 @@ export default function NotificationSettingsPage() {
     queryKey: ['notificationSettings'],
     queryFn: getNotificationSettings,
     staleTime: 0,
-  });
-
-  const { data: status } = useQuery({
-    queryKey: ['notificationStatus'],
-    queryFn: getNotificationStatus,
-    refetchInterval: 30000,
-    retry: 3,
   });
 
   const updateMutation = useMutation({
@@ -61,10 +49,20 @@ export default function NotificationSettingsPage() {
     updateMutation.mutate(updates);
   };
 
+  const header = (
+    <SettingsHeader
+      title={t('settings.notifications.title')}
+      description={t('settings.notifications.description')}
+    />
+  );
+
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <LoadingSpinner size="lg" />
+      <div className="space-y-6">
+        {header}
+        <div className="flex min-h-[200px] items-center justify-center">
+          <LoadingSpinner size="lg" />
+        </div>
       </div>
     );
   }
@@ -72,6 +70,7 @@ export default function NotificationSettingsPage() {
   if (error) {
     return (
       <div className="space-y-6">
+        {header}
         <ErrorMessage
           message={(error as Error).message || t('errors.server-error')}
           onRetry={() => queryClient.invalidateQueries({ queryKey: ['notificationSettings'] })}
@@ -84,39 +83,13 @@ export default function NotificationSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-400 ease-out">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('settings.notifications.title')}</h1>
-          <p className="text-muted-foreground mt-1">{t('settings.notifications.description')}</p>
-        </div>
-        {status && typeof status === 'object' && 'scheduled' in status && (
-          <div className="flex-shrink-0 mt-1">
-            {status.scheduled ? (
-              <Badge
-                variant="outline"
-                className="text-green-600 border-green-300 dark:border-green-700 gap-1.5"
-              >
-                <CheckCircle className="h-3.5 w-3.5" />
-                {t('settings.notifications.scheduler-active')}
-              </Badge>
-            ) : (
-              <Badge
-                variant="outline"
-                className="text-amber-600 border-amber-300 dark:border-amber-700 gap-1.5"
-              >
-                <AlertCircle className="h-3.5 w-3.5" />
-                {t('settings.notifications.scheduler-inactive')}
-              </Badge>
-            )}
-          </div>
-        )}
-      </div>
+      {header}
 
       <Tabs
         defaultValue="schedule"
         className="space-y-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-400 ease-out"
       >
-        <TabsList className="grid w-full grid-cols-4 h-auto">
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
           {[
             { value: 'schedule', icon: Bell, label: t('settings.notifications.tab-schedule') },
             {
@@ -130,12 +103,11 @@ export default function NotificationSettingsPage() {
             <TabsTrigger
               key={tab.value}
               value={tab.value}
-              className="flex items-center gap-1.5 py-2 text-xs sm:text-sm transition-all duration-300 hover:scale-[1.02] animate-in slide-in-from-left-2 fade-in-0 duration-300 ease-out"
+              className="flex min-h-[44px] items-center gap-1.5 py-2 text-xs sm:text-sm transition-all duration-300 hover:scale-[1.02] animate-in slide-in-from-left-2 fade-in-0 duration-300 ease-out"
               style={{ animationDelay: `${100 + index * 50}ms`, animationFillMode: 'both' }}
             >
               <tab.icon className="h-3.5 w-3.5 flex-shrink-0 transition-transform duration-300 hover:scale-[1.05]" />
-              <span className="hidden sm:inline">{tab.label}</span>
-              <span className="sm:hidden">{tab.label}</span>
+              <span>{tab.label}</span>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -146,7 +118,6 @@ export default function NotificationSettingsPage() {
         >
           <PersonalizedNotificationSettings />
           <ProactiveFrequencySettings />
-          <PersonalizedNotificationPreview />
         </TabsContent>
 
         <TabsContent

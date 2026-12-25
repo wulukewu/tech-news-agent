@@ -90,6 +90,7 @@ export interface ArticleRecommendation {
     relevance_score: number;
     difficulty_match: number;
     reason: string;
+    is_completed?: boolean;
   }>;
   stage_name: string;
   total_count: number;
@@ -99,21 +100,6 @@ export interface CompleteArticleRequest {
   time_spent_minutes: number;
   notes: string;
   stage_order?: number;
-}
-
-export interface LearningEvaluation {
-  goal_id: string;
-  overall_performance: 'excellent' | 'good' | 'average' | 'below_average' | 'needs_improvement';
-  efficiency_metrics: {
-    time_efficiency: number;
-    completion_rate: number;
-    retention_score: number;
-    consistency_score: number;
-  };
-  strengths: string[];
-  weaknesses: string[];
-  recommendations: string[];
-  next_steps: string[];
 }
 
 // API Functions
@@ -217,13 +203,13 @@ export async function adjustLearningPlan(
 }
 
 /**
- * Get comprehensive learning effectiveness evaluation
+ * Pause or resume a learning goal
  */
-export async function getLearningEvaluation(goalId: string): Promise<LearningEvaluation> {
-  const response = await apiClient.get<LearningEvaluation>(
-    `/api/learning-path/goals/${goalId}/evaluation`
-  );
-  return response.data;
+export async function updateLearningGoalStatus(
+  goalId: string,
+  status: 'active' | 'paused'
+): Promise<void> {
+  await apiClient.patch(`/api/learning-path/goals/${goalId}`, { status });
 }
 
 /**

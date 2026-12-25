@@ -10,8 +10,13 @@
  * - 2.4: Separate server state from client state management
  */
 
-import { useQuery, UseQueryResult } from '@tanstack/react-query';
-import { fetchMyArticles, fetchCategories } from '@/lib/api/articles';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  UseQueryResult,
+} from '@tanstack/react-query';
+import { fetchMyArticles, fetchCategories, type ArticleQuery } from '@/lib/api/articles';
 import type { ArticleListResponse } from '@/types/article';
 
 /**
@@ -25,6 +30,7 @@ export const articleKeys = {
   lists: () => [...articleKeys.all, 'list'] as const,
   list: (page: number, pageSize: number, categories?: string[]) =>
     [...articleKeys.lists(), { page, pageSize, categories }] as const,
+  feed: (query: ArticleQuery) => [...articleKeys.lists(), 'feed', query] as const,
   categories: () => [...articleKeys.all, 'categories'] as const,
 };
 
@@ -67,7 +73,7 @@ export function useArticles(
 ): UseQueryResult<ArticleListResponse, Error> {
   return useQuery({
     queryKey: articleKeys.list(page, pageSize, categories),
-    queryFn: () => fetchMyArticles(page, pageSize, categories),
+    queryFn: () => fetchMyArticles(page, pageSize, { categories }),
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 10 * 60 * 1000, // 10 minutes (formerly cacheTime)
   });
@@ -107,5 +113,19 @@ export function useCategories(): UseQueryResult<string[], Error> {
     queryFn: fetchCategories,
     staleTime: 30 * 60 * 1000, // 30 minutes
     gcTime: 60 * 60 * 1000, // 1 hour
+  });
+}
+
+/**
+ * Paginated articles for the articles page; pages are appended as the user scrolls
+ */
+export function useArticleFeed(query: ArticleQuery) {
+  return useInfiniteQuery({
+    queryKey: articleKeys.feed(query),
+    queryFn: ({ pageParam }) => fetchMyArticles(pageParam, 20, query),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
   });
 }

@@ -1,457 +1,317 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api/client';
+import { fetchArticle } from '@/lib/api/articles';
+import { toast } from '@/lib/toast';
 import {
-  getConversations,
   getConversation,
   getConversationMessages,
-  addMessage,
-  updateConversation,
   exportConversation,
-  type ConversationSummary,
   type ConversationDetail,
   type ConversationMessage,
 } from '@/lib/api/conversations';
-import { formatDistanceToNow, format } from 'date-fns';
-import {
-  Send,
-  Bot,
-  User,
-  Loader2,
-  AlertCircle,
-  Plus,
-  Search,
-  Star,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Settings,
-  Globe,
-  Hash,
-  BookOpen,
-} from 'lucide-react';
-import { type ArticleSummary, type QAResponse, type QAMessage, EXAMPLE_QUERIES } from './types';
+import { AlertCircle, BookOpen, History, Loader2, Settings } from 'lucide-react';
+import { type QAResponse } from './types';
 import { SettingsSidebar } from './components/SettingsSidebar';
 import { HistorySidebar } from './components/HistorySidebar';
 import { ReferenceDrawer, type DrawerArticle } from './components/ReferenceDrawer';
-import { fetchArticle } from '@/lib/api/articles';
-import {
-  ArticleCard,
-  QAAssistantMessage,
-  QAUserMessage,
-  HistoryMessageBubble,
-  EmptyState,
-} from './components/MessageComponents';
-import { HistoryView } from './components/HistoryView';
-import { QAView } from './components/QAView';
-import { PlatformBadge } from './components/PlatformBadge';
+import { MessageList } from './components/MessageList';
+import { Composer } from './components/Composer';
+import { SidePanel } from './components/SidePanel';
 
-// ─── Message Components ───────────────────────────────────────────────────────
+type Panel = 'history' | 'refs' | 'settings';
+
+// Answers involve a search plus an LLM call, which can outlast the default API timeout.
+const ANSWER_TIMEOUT = 90000;
+
+/** Matches the md / xl Tailwind breakpoints below which the side panels become drawers. */
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.(query);
+    if (!media) return;
+    const update = () => setMatches(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
+
+function toDrawerArticles(messages: ConversationMessage[]): DrawerArticle[] {
+  const list: DrawerArticle[] = [];
+  for (const msg of messages) {
+    const articles = (msg.metadata?.articles ?? []) as Array<Record<string, any>>;
+    for (const art of articles) {
+      const id = art.article_id || art.id;
+      if (!id || list.some((a) => a.id === id)) continue;
+      list.push({
+        id,
+        title: art.title,
+        url: art.url,
+        summary: art.summary || art.ai_summary || art.aiSummary || '',
+        category: art.category || '',
+        tinkeringIndex: art.tinkeringIndex || art.tinkering_index,
+        readingTime: art.reading_time || art.readingTime,
+        keyInsights:
+          art.key_insights ||
+          art.keyInsights ||
+          (art.actionable_takeaway ? [art.actionable_takeaway] : []),
+        actionableTakeaway: art.actionable_takeaway || art.actionableTakeaway,
+        feedName: art.feedName || art.feed_name,
+        publishedAt: art.published_at || art.publishedAt,
+      });
+    }
+  }
+  return list;
+}
 
 export function ChatShell({
   initialId,
-  initialMessage,
   initialArticleId,
+  initialArticleTitle,
 }: {
   initialId: string | null;
-  initialMessage?: string;
   initialArticleId?: string | null;
+  initialArticleTitle?: string | null;
 }) {
-  const { t } = useI18n();
+  const { t, isLoading: translationsLoading } = useI18n();
 
-  // mode: 'new' = blank QA, 'history' = loaded existing conversation
-  const [mode, setMode] = useState<'new' | 'history'>(initialId ? 'history' : 'new');
   const [activeId, setActiveId] = useState<string | null>(initialId);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [showSettings, setShowSettings] = useState(true);
+  const [conversation, setConversation] = useState<ConversationDetail | null>(null);
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [loading, setLoading] = useState(Boolean(initialId));
+  const [loadError, setLoadError] = useState(false);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
 
-  // Reference Drawer states
-  const [showReferenceDrawer, setShowReferenceDrawer] = useState(true);
+  const [historyVisible, setHistoryVisible] = useState(true);
+  const [sidePanel, setSidePanel] = useState<'refs' | 'settings' | null>('refs');
+  const [drawer, setDrawer] = useState<Panel | null>(null);
   const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
-  const [loadedInitialArticle, setLoadedInitialArticle] = useState<DrawerArticle | null>(null);
+  const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(null);
 
-  // New-conversation QA state
-  const [qaMessages, setQaMessages] = useState<QAMessage[]>([]);
-  const [qaInput, setQaInput] = useState(initialMessage ?? '');
-  const [qaLoading, setQaLoading] = useState(false);
-  const [qaError, setQaError] = useState<string | null>(null);
+  const historyInline = useMediaQuery('(min-width: 768px)');
+  const panelInline = useMediaQuery('(min-width: 1280px)');
 
-  // History-conversation state
-  const [histConversation, setHistConversation] = useState<ConversationDetail | null>(null);
-  const [histMessages, setHistMessages] = useState<ConversationMessage[]>([]);
-  const [histLoading, setHistLoading] = useState(false);
-  const [histError, setHistError] = useState<string | null>(null);
-  const [histInput, setHistInput] = useState('');
-  const [histSending, setHistSending] = useState(false);
-  const [histExporting, setHistExporting] = useState(false);
-
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Bumped whenever the shown conversation changes, so late responses are dropped.
+  const generation = useRef(0);
 
-  // Fetch initial article if requested from search params
-  useEffect(() => {
-    if (initialArticleId) {
-      let active = true;
-      fetchArticle(initialArticleId)
-        .then((art) => {
-          if (active) {
-            const normalized: DrawerArticle = {
-              id: art.id,
-              title: art.title,
-              url: art.url,
-              summary: art.aiSummary,
-              category: art.category,
-              tinkeringIndex: art.tinkeringIndex,
-              actionableTakeaway: art.actionableTakeaway,
-              feedName: art.feedName,
-              publishedAt: art.publishedAt,
-            };
-            setLoadedInitialArticle(normalized);
-            setSelectedReferenceId(art.id);
-            setShowReferenceDrawer(true);
-          }
-        })
-        .catch((err) => {
-          console.error('Failed to load initial article detail:', err);
-        });
-      return () => {
-        active = false;
-      };
-    }
-  }, [initialArticleId]);
-
-  // Extract all articles referenced in messages
-  const extractedArticles = React.useMemo(() => {
-    const list: DrawerArticle[] = [];
-
-    // 1. New chat messages
-    qaMessages.forEach((msg) => {
-      if (msg.type === 'assistant' && msg.response?.articles) {
-        msg.response.articles.forEach((art) => {
-          if (!list.some((a) => a.id === art.article_id)) {
-            list.push({
-              id: art.article_id,
-              title: art.title,
-              url: art.url,
-              summary: art.summary,
-              category: art.category,
-              tinkeringIndex: 3, // fallback
-              readingTime: art.reading_time,
-              keyInsights: art.key_insights,
-            });
-          }
-        });
-      }
-    });
-
-    // 2. History chat messages
-    histMessages.forEach((msg) => {
-      if (msg.role === 'assistant' && msg.metadata?.articles) {
-        (msg.metadata.articles as any[]).forEach((art) => {
-          const id = art.article_id || art.id;
-          if (id && !list.some((a) => a.id === id)) {
-            list.push({
-              id: id,
-              title: art.title,
-              url: art.url,
-              summary: art.summary || art.ai_summary || art.aiSummary || '',
-              category: art.category || 'Unknown',
-              tinkeringIndex: art.tinkeringIndex || art.tinkering_index || 3,
-              readingTime: art.reading_time || art.readingTime,
-              keyInsights:
-                art.key_insights ||
-                art.keyInsights ||
-                (art.actionable_takeaway ? [art.actionable_takeaway] : []),
-              actionableTakeaway: art.actionable_takeaway || art.actionableTakeaway,
-              feedName: art.feedName || art.feed_name,
-              publishedAt: art.published_at || art.publishedAt,
-            });
-          }
-        });
-      }
-    });
-
-    return list;
-  }, [qaMessages, histMessages]);
-
-  // Combine initial loaded article & extracted ones
-  const allReferenceArticles = React.useMemo(() => {
-    const combined = [...extractedArticles];
-    if (loadedInitialArticle && !combined.some((a) => a.id === loadedInitialArticle.id)) {
-      combined.unshift(loadedInitialArticle);
-    }
-    return combined;
-  }, [extractedArticles, loadedInitialArticle]);
-
-  // Quick Ask handler
-  const handleQuickAsk = useCallback(
-    (prompt: string) => {
-      if (mode === 'new') {
-        setQaInput(prompt);
-      } else {
-        setHistInput(prompt);
-      }
+  // Only desktop gets auto focus; on touch screens it would pop up the keyboard.
+  const focusInput = useCallback(() => {
+    if (window.matchMedia?.('(pointer: fine)').matches) {
       setTimeout(() => inputRef.current?.focus(), 100);
-    },
-    [mode]
-  );
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [qaMessages, histMessages]);
-
-  useEffect(() => {
-    setTimeout(() => inputRef.current?.focus(), 100);
-  }, [mode, activeId]);
-
-  // Lock body/main layout scrolling on mount and clean up on unmount
-  useEffect(() => {
-    document.documentElement.classList.add('chat-page-active');
-    return () => {
-      document.documentElement.classList.remove('chat-page-active');
-    };
+    }
   }, []);
 
-  // Load a conversation from history (called by sidebar click or on mount when initialId is set)
+  useEffect(() => {
+    if (!initialArticleId) return;
+    let active = true;
+    fetchArticle(initialArticleId)
+      .then((art) => {
+        if (!active) return;
+        setInitialArticle({
+          id: art.id,
+          title: art.title,
+          url: art.url,
+          summary: art.aiSummary,
+          category: art.category,
+          tinkeringIndex: art.tinkeringIndex,
+          actionableTakeaway: art.actionableTakeaway,
+          feedName: art.feedName,
+          publishedAt: art.publishedAt,
+        });
+        setSelectedReferenceId(art.id);
+      })
+      .catch((err) => console.error('Failed to load initial article detail:', err));
+    return () => {
+      active = false;
+    };
+  }, [initialArticleId]);
+
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (translationsLoading || prefilled.current) return;
+    const title = initialArticleTitle || initialArticle?.title;
+    if (!title) return;
+    prefilled.current = true;
+    setInput((value) => value || t('chat.analyze-article', { title }));
+  }, [translationsLoading, initialArticleTitle, initialArticle, t]);
+
+  const articles = useMemo(() => {
+    const list = toDrawerArticles(messages);
+    if (initialArticle && !list.some((a) => a.id === initialArticle.id)) {
+      list.unshift(initialArticle);
+    }
+    return list;
+  }, [messages, initialArticle]);
+
+  // Show the newest question, or the start of the newest answer.
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    if (messages.length === 0) {
+      box.scrollTop = 0;
+      return;
+    }
+    const last = box.lastElementChild as HTMLElement | null;
+    const isAnswer = !sending && messages[messages.length - 1].role === 'assistant';
+    box.scrollTop =
+      isAnswer && last
+        ? box.scrollTop + last.getBoundingClientRect().top - box.getBoundingClientRect().top - 16
+        : box.scrollHeight;
+  }, [messages, sending, loading]);
+
+  useEffect(() => {
+    if (!loading) focusInput();
+  }, [loading, activeId, focusInput]);
+
+  const reset = useCallback((id: string | null) => {
+    generation.current += 1;
+    setActiveId(id);
+    setConversation(null);
+    setMessages([]);
+    setInput('');
+    setSending(false);
+    setFailed(false);
+    setLoadError(false);
+    setLoading(Boolean(id));
+    setInitialArticle(null);
+    setSelectedReferenceId(null);
+    setDrawer(null);
+  }, []);
+
   const loadConversation = useCallback(
-    async (id: string, updateUrl = true) => {
-      setMode('history');
-      setActiveId(id);
-      setHistLoading(true);
-      setHistError(null);
-      setHistMessages([]);
-      setHistConversation(null);
-      setLoadedInitialArticle(null);
-      setSelectedReferenceId(null);
-      if (updateUrl) {
-        // Use pushState directly to avoid triggering a Next.js navigation/re-render
-        window.history.pushState(null, '', `/app/chat/${id}`);
-      }
+    async (id: string) => {
+      reset(id);
+      const current = generation.current;
       try {
         const [conv, msgs] = await Promise.all([
           getConversation(id),
           getConversationMessages(id, { limit: 100 }),
         ]);
-        setHistConversation(conv);
-        setHistMessages(msgs);
-
-        // Select first referenced article if available
-        const referenced = msgs
-          .filter((m) => m.role === 'assistant' && m.metadata?.articles)
-          .flatMap((m) => m.metadata!.articles as any[]);
-        if (referenced.length > 0) {
-          const firstId = referenced[0].article_id || referenced[0].id;
-          if (firstId) {
-            setSelectedReferenceId(firstId);
-            setShowReferenceDrawer(true);
-          }
-        }
+        if (generation.current !== current) return;
+        setConversation(conv);
+        setMessages(msgs);
       } catch {
-        setHistError(t('chat.load-failed'));
+        if (generation.current === current) setLoadError(true);
       } finally {
-        setHistLoading(false);
+        if (generation.current === current) setLoading(false);
       }
     },
-    [t]
+    [reset]
   );
 
-  // Load initialId on mount (when navigating directly to /app/chat/[id])
   useEffect(() => {
-    if (initialId) {
-      loadConversation(initialId, false); // URL is already correct, don't push again
-    }
+    if (initialId) loadConversation(initialId);
   }, [initialId, loadConversation]);
 
-  const startNewChat = useCallback(() => {
-    setMode('new');
-    setActiveId(null);
-    setQaMessages([]);
-    setQaInput('');
-    setQaError(null);
-    setHistConversation(null);
-    setHistMessages([]);
-    setLoadedInitialArticle(null);
-    setSelectedReferenceId(null);
+  const selectConversation = (id: string) => {
+    // pushState avoids a Next.js navigation that would remount the shell
+    window.history.pushState(null, '', `/app/chat/${id}`);
+    loadConversation(id);
+  };
+
+  const startNewChat = () => {
     window.history.pushState(null, '', '/app/chat');
-    setTimeout(() => inputRef.current?.focus(), 100);
-  }, []);
+    reset(null);
+    focusInput();
+  };
 
-  // Send message in NEW conversation (QA flow)
-  const sendQAMessage = useCallback(
-    async (query: string) => {
-      const trimmed = query.trim();
-      if (!trimmed || qaLoading) return;
+  const send = async (text: string) => {
+    const query = text.trim();
+    if (!query || sending) return;
+    const current = generation.current;
+    const stale = () => generation.current !== current;
+    const now = new Date().toISOString();
+    const optimistic: ConversationMessage = {
+      id: `user-${Date.now()}`,
+      conversation_id: activeId ?? '',
+      role: 'user',
+      content: query,
+      platform: 'web',
+      created_at: now,
+    };
 
-      setQaMessages((prev) => [
-        ...prev,
-        { id: `user-${Date.now()}`, type: 'user', content: trimmed, timestamp: new Date() },
-      ]);
-      setQaInput('');
-      setQaLoading(true);
-      setQaError(null);
+    setMessages((prev) => [...prev, optimistic]);
+    if (text === input) setInput('');
+    setSending(true);
+    setFailed(false);
 
-      try {
-        let data: QAResponse;
-
-        if (activeId) {
-          const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
-            `/api/qa/conversations/${activeId}/continue`,
-            { query: trimmed }
-          );
-          data = res.data.data;
-        } else {
-          const res = await apiClient.post<{
-            success: boolean;
-            data: { conversation_id: string; query_result?: QAResponse };
-          }>('/api/qa/conversations', { initial_query: trimmed });
-          const newId = res.data.data.conversation_id;
-
-          if (res.data.data.query_result) {
-            data = res.data.data.query_result;
-            data.conversation_id = newId;
-          } else {
-            const fallback = await apiClient.post<{ success: boolean; data: QAResponse }>(
-              '/api/qa/query',
-              { query: trimmed, conversation_id: newId }
-            );
-            data = fallback.data.data;
-          }
-
-          // Update URL to /app/chat/[id] now that we have a real conversation
-          setActiveId(newId);
-          window.history.pushState(null, '', `/app/chat/${newId}`);
-          setSidebarRefreshKey((k) => k + 1);
+    let id = activeId;
+    try {
+      let data: QAResponse | undefined;
+      if (!id) {
+        const res = await apiClient.post<{
+          success: boolean;
+          data: { conversation_id: string; query_result?: QAResponse };
+        }>('/api/qa/conversations', { initial_query: query }, { timeout: ANSWER_TIMEOUT });
+        id = res.data.data.conversation_id;
+        data = res.data.data.query_result;
+        if (!stale()) {
+          // Keep the id even if answering fails, so a retry reuses this conversation
+          setActiveId(id);
+          window.history.pushState(null, '', `/app/chat/${id}`);
         }
-
-        setQaMessages((prev) => [
-          ...prev,
-          {
-            id: `assistant-${Date.now()}`,
-            type: 'assistant',
-            content: '',
-            response: data,
-            timestamp: new Date(),
-          },
-        ]);
-
-        if (data.articles && data.articles.length > 0) {
-          setSelectedReferenceId(data.articles[0].article_id);
-          setShowReferenceDrawer(true);
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : t('errors.server-error');
-        setQaMessages((prev) => [
-          ...prev,
-          {
-            id: `error-${Date.now()}`,
-            type: 'assistant',
-            content: '',
-            timestamp: new Date(),
-            error: `${t('chat.load-failed')} ${msg}`,
-          },
-        ]);
-      } finally {
-        setQaLoading(false);
-        setTimeout(() => inputRef.current?.focus(), 100);
       }
-    },
-    [activeId, qaLoading, t]
-  );
+      if (!data) {
+        const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
+          `/api/qa/conversations/${id}/continue`,
+          { query },
+          { timeout: ANSWER_TIMEOUT }
+        );
+        data = res.data.data;
+      }
+      setSidebarRefreshKey((k) => k + 1);
+      if (stale()) return;
 
-  // Send message in HISTORY conversation
-  const sendHistMessage = useCallback(
-    async (overrideContent?: string) => {
-      const content = (overrideContent ?? histInput).trim();
-      if (!content || histSending || !activeId) return;
-
-      const optimistic: ConversationMessage = {
-        id: `optimistic-${Date.now()}`,
-        conversation_id: activeId,
-        role: 'user',
-        content,
+      const answer: ConversationMessage = {
+        id: `assistant-${Date.now()}`,
+        conversation_id: id,
+        role: 'assistant',
+        content: data.insights?.join('\n') || '',
         platform: 'web',
         created_at: new Date().toISOString(),
+        metadata: {
+          articles: data.articles,
+          insights: data.insights,
+          recommendations: data.recommendations,
+          response_time: data.response_time,
+          intent: data.intent ?? 'question',
+        },
       };
+      setMessages((prev) => [...prev, answer]);
+      if (data.articles?.length) setSelectedReferenceId(data.articles[0].article_id);
 
-      setHistMessages((prev) => [...prev, optimistic]);
-      if (!overrideContent) setHistInput('');
-      setHistSending(true);
-
-      try {
-        // Call QA continue endpoint to get AI response
-        const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
-          `/api/qa/conversations/${activeId}/continue`,
-          { query: content }
-        );
-        const qaData = res.data.data;
-
-        const userMsg: ConversationMessage = {
-          id: `user-${Date.now()}`,
-          conversation_id: activeId,
-          role: 'user',
-          content,
-          platform: 'web',
-          created_at: new Date().toISOString(),
-        };
-        const assistantMsg: ConversationMessage = {
-          id: `assistant-${Date.now()}`,
-          conversation_id: activeId,
-          role: 'assistant',
-          content: qaData.insights?.join('\n') || '',
-          platform: 'web',
-          created_at: new Date().toISOString(),
-          metadata: {
-            articles: qaData.articles,
-            insights: qaData.insights,
-            recommendations: qaData.recommendations,
-            response_time: qaData.response_time,
-            intent: qaData.intent ?? 'question',
-          },
-        };
-
-        setHistMessages((prev) => [
-          ...prev.filter((m) => m.id !== optimistic.id),
-          userMsg,
-          assistantMsg,
-        ]);
-        setHistConversation((prev) =>
-          prev ? { ...prev, message_count: prev.message_count + 2 } : prev
-        );
-
-        if (qaData.articles && qaData.articles.length > 0) {
-          setSelectedReferenceId(qaData.articles[0].article_id);
-          setShowReferenceDrawer(true);
-        }
-      } catch {
-        // QA failed — fall back to just saving the user message
-        try {
-          const saved = await addMessage(activeId, { role: 'user', content, platform: 'web' });
-          setHistMessages((prev) => prev.map((m) => (m.id === optimistic.id ? saved : m)));
-          setHistConversation((prev) =>
-            prev ? { ...prev, message_count: prev.message_count + 1 } : prev
-          );
-        } catch {
-          setHistMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
-          if (!overrideContent) setHistInput(content);
-        }
-      } finally {
-        setHistSending(false);
-        setTimeout(() => inputRef.current?.focus(), 100);
+      getConversation(id)
+        .then((conv) => !stale() && setConversation(conv))
+        .catch(() => {});
+    } catch (err) {
+      console.error('Failed to send question:', err);
+      if (stale()) return;
+      setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      setInput((value) => value || query);
+      setFailed(true);
+    } finally {
+      if (!stale()) {
+        setSending(false);
+        focusInput();
       }
-    },
-    [activeId, histInput, histSending]
-  );
+    }
+  };
 
   const handleExport = async () => {
-    if (histExporting || !activeId) return;
-    setHistExporting(true);
+    if (exporting || !activeId) return;
+    setExporting(true);
     try {
       const blob = await exportConversation(activeId, 'markdown');
       const url = URL.createObjectURL(blob);
@@ -463,171 +323,210 @@ export function ChatShell({
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      /* ignore */
+      toast.error(t('chat.export-failed'));
     } finally {
-      setHistExporting(false);
+      setExporting(false);
     }
   };
 
-  // ── Centre panel content ──────────────────────────────────────────────────
+  const fillInput = (prompt: string) => {
+    setInput(prompt);
+    setDrawer(null);
+    setTimeout(() => inputRef.current?.focus(), 100);
+  };
+
+  const hasRefs = articles.length > 0;
+  const openPanel = panelInline
+    ? sidePanel === 'settings' && conversation
+      ? 'settings'
+      : sidePanel === 'refs' && hasRefs
+        ? 'refs'
+        : null
+    : drawer;
+  const historyOpen = historyInline ? historyVisible : drawer === 'history';
+
+  const togglePanel = (panel: 'refs' | 'settings') => {
+    if (panelInline) setSidePanel(openPanel === panel ? null : panel);
+    else setDrawer(panel);
+  };
+
+  const history = (className?: string) => (
+    <HistorySidebar
+      className={className}
+      activeId={activeId}
+      onNewChat={startNewChat}
+      onSelect={selectConversation}
+      refreshKey={sidebarRefreshKey}
+    />
+  );
+  const references = (className?: string, hideHeading?: boolean) => (
+    <ReferenceDrawer
+      className={className}
+      hideHeading={hideHeading}
+      articles={articles}
+      selectedArticleId={selectedReferenceId}
+      onSelectArticle={setSelectedReferenceId}
+      onQuickAsk={fillInput}
+    />
+  );
+  const settings = (className?: string, hideHeading?: boolean) =>
+    conversation && (
+      <SettingsSidebar
+        className={className}
+        hideHeading={hideHeading}
+        conversation={conversation}
+        onUpdate={(updates) => {
+          setConversation((prev) => (prev ? { ...prev, ...updates } : prev));
+          setSidebarRefreshKey((k) => k + 1);
+        }}
+        onExport={handleExport}
+        exporting={exporting}
+      />
+    );
+
+  const headerButton = 'h-11 w-11 flex-shrink-0 cursor-pointer p-0';
 
   return (
-    <div className="-m-4 lg:-m-6 flex overflow-hidden h-[calc(100vh-64px)] flex-1 min-h-0">
-      {/* Left: history sidebar */}
-      {sidebarOpen && (
-        <HistorySidebar
-          activeId={activeId}
-          onNewChat={startNewChat}
-          onSelect={(id) => loadConversation(id, true)}
-          refreshKey={sidebarRefreshKey}
-        />
-      )}
+    <div className="fixed inset-x-0 bottom-0 top-16 z-30 flex overflow-hidden border-t bg-background">
+      {historyInline && historyVisible && history('w-64 flex-shrink-0 border-r')}
 
-      {/* Centre + right */}
-      <div className="flex flex-col flex-1 overflow-hidden min-w-0">
-        {/* Header */}
-        <header className="flex-shrink-0 px-3 py-3 border-b bg-background/95 backdrop-blur">
-          <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex flex-shrink-0 items-center gap-1 border-b px-2 py-1">
+          <Button
+            variant="ghost"
+            onClick={() => (historyInline ? setHistoryVisible((v) => !v) : setDrawer('history'))}
+            className={headerButton}
+            aria-label={
+              historyOpen ? t('chat.toggle-sidebar-close-aria') : t('chat.toggle-sidebar-open-aria')
+            }
+            aria-expanded={historyOpen}
+          >
+            <History className="h-5 w-5" aria-hidden="true" />
+          </Button>
+          <div className="min-w-0 flex-1 px-1">
+            <h1 className="truncate text-base font-semibold leading-tight">
+              {activeId && conversation ? conversation.title : t('chat.smart-qa-title')}
+            </h1>
+            {!activeId && (
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">
+                {t('chat.smart-qa-subtitle')}
+              </p>
+            )}
+          </div>
+          {hasRefs && (
             <Button
               variant="ghost"
-              size="sm"
-              onClick={() => setSidebarOpen((v) => !v)}
-              className="cursor-pointer flex-shrink-0 h-8 w-8 p-0"
-              aria-label={
-                sidebarOpen
-                  ? t('chat.toggle-sidebar-close-aria')
-                  : t('chat.toggle-sidebar-open-aria')
-              }
-              aria-expanded={sidebarOpen}
+              onClick={() => togglePanel('refs')}
+              className={cn(headerButton, openPanel === 'refs' && 'bg-primary/10 text-primary')}
+              aria-label={t('chat.drawer-toggle-aria')}
+              aria-expanded={openPanel === 'refs'}
             >
-              {sidebarOpen ? (
-                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-              )}
+              <BookOpen className="h-5 w-5" aria-hidden="true" />
             </Button>
-            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <Bot className="h-4 w-4 text-primary" aria-hidden="true" />
-            </div>
-            <div className="flex-1 min-w-0">
-              {mode === 'history' && histConversation && (
-                <>
-                  <h1 className="text-base font-semibold leading-tight truncate">
-                    {histConversation.title}
-                  </h1>
-                  <p className="text-xs text-muted-foreground">
-                    {t('chat.message-count', { count: histConversation.message_count })}
-                  </p>
-                </>
-              )}
-              {mode === 'history' && !histConversation && histLoading && (
-                <>
-                  <div
-                    className="h-4 w-40 bg-muted animate-pulse rounded mb-1"
-                    aria-hidden="true"
-                  />
-                  <div className="h-3 w-20 bg-muted animate-pulse rounded" aria-hidden="true" />
-                </>
-              )}
-              {mode === 'new' && (
-                <>
-                  <h1 className="text-base font-semibold leading-tight">
-                    {t('chat.smart-qa-title')}
-                  </h1>
-                  <p className="text-xs text-muted-foreground hidden sm:block">
-                    {t('chat.smart-qa-subtitle')}
-                  </p>
-                </>
-              )}
-            </div>
-            {allReferenceArticles.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowReferenceDrawer((v) => !v)}
-                className={cn(
-                  'cursor-pointer flex-shrink-0 h-8 w-8 p-0 relative mr-1 hover:bg-muted transition-colors rounded-lg',
-                  showReferenceDrawer && 'bg-primary/10 text-primary hover:bg-primary/20'
-                )}
-                aria-label={t('chat.drawer-toggle-aria', { defaultValue: '切換參考文章面板' })}
-                aria-expanded={showReferenceDrawer}
-              >
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                {!showReferenceDrawer && (
-                  <span className="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background animate-pulse" />
-                )}
-              </Button>
-            )}
-            {mode === 'history' && histConversation && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowSettings((v) => !v)}
-                className="cursor-pointer flex-shrink-0 h-8 w-8 p-0"
-                aria-label={
-                  showSettings ? t('chat.hide-settings-aria') : t('chat.show-settings-aria')
-                }
-                aria-expanded={showSettings}
-              >
-                <Settings className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-          </div>
+          )}
+          {conversation && (
+            <Button
+              variant="ghost"
+              onClick={() => togglePanel('settings')}
+              className={cn(headerButton, openPanel === 'settings' && 'bg-primary/10 text-primary')}
+              aria-label={
+                openPanel === 'settings'
+                  ? t('chat.hide-settings-aria')
+                  : t('chat.show-settings-aria')
+              }
+              aria-expanded={openPanel === 'settings'}
+            >
+              <Settings className="h-5 w-5" aria-hidden="true" />
+            </Button>
+          )}
         </header>
 
-        {/* Body */}
-        <div className="flex flex-1 overflow-hidden">
-          <div className="flex flex-col flex-1 overflow-hidden">
-            {mode === 'history' && (
-              <HistoryView
-                histLoading={histLoading}
-                histError={histError}
-                histMessages={histMessages}
-                histSending={histSending}
-                histInput={histInput}
-                onHistInputChange={setHistInput}
-                onSendHistMessage={sendHistMessage}
-                onStartNewChat={startNewChat}
-                onFollowUp={(q) => sendHistMessage(q)}
-                messagesEndRef={messagesEndRef}
-                inputRef={inputRef}
-              />
-            )}
-            {mode === 'new' && (
-              <QAView
-                qaMessages={qaMessages}
-                qaLoading={qaLoading}
-                qaError={qaError}
-                qaInput={qaInput}
-                onQaInputChange={setQaInput}
-                onSendQAMessage={sendQAMessage}
-                onClearError={() => setQaError(null)}
-                messagesEndRef={messagesEndRef}
-                inputRef={inputRef}
-              />
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            {loading ? (
+              <div className="flex flex-1 items-center justify-center" role="status">
+                <Loader2
+                  className="h-8 w-8 animate-spin text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span className="sr-only">{t('chat.loading-conversation')}</span>
+              </div>
+            ) : loadError ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4">
+                <AlertCircle className="h-10 w-10 text-destructive" aria-hidden="true" />
+                <p className="text-center text-sm text-destructive" role="alert">
+                  {t('chat.load-failed')}
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    onClick={() => activeId && loadConversation(activeId)}
+                    className="h-11 cursor-pointer"
+                  >
+                    {t('chat.retry')}
+                  </Button>
+                  <Button variant="outline" onClick={startNewChat} className="h-11 cursor-pointer">
+                    {t('chat.back-to-new')}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div
+                  ref={scrollRef}
+                  className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-4 md:px-4"
+                  role="log"
+                  aria-label={t('chat.messages-area-aria')}
+                >
+                  <MessageList
+                    messages={messages}
+                    sending={sending}
+                    onAsk={messages.length === 0 ? fillInput : send}
+                  />
+                </div>
+                <Composer
+                  value={input}
+                  onChange={setInput}
+                  onSend={() => send(input)}
+                  sending={sending}
+                  failed={failed}
+                  onDismissError={() => setFailed(false)}
+                  inputRef={inputRef}
+                />
+              </>
             )}
           </div>
-          {showReferenceDrawer && allReferenceArticles.length > 0 && (
-            <ReferenceDrawer
-              articles={allReferenceArticles}
-              selectedArticleId={selectedReferenceId}
-              onSelectArticle={setSelectedReferenceId}
-              onQuickAsk={handleQuickAsk}
-              onClose={() => setShowReferenceDrawer(false)}
-            />
-          )}
-          {mode === 'history' && histConversation && showSettings && (
-            <SettingsSidebar
-              conversation={histConversation}
-              onUpdate={(updates) =>
-                setHistConversation((prev) => (prev ? { ...prev, ...updates } : prev))
-              }
-              onExport={handleExport}
-              exporting={histExporting}
-            />
-          )}
+          {panelInline && openPanel === 'refs' && references('w-[360px] flex-shrink-0 border-l')}
+          {panelInline && openPanel === 'settings' && settings('w-64 flex-shrink-0 border-l')}
         </div>
       </div>
+
+      <SidePanel
+        open={!historyInline && drawer === 'history'}
+        onClose={() => setDrawer(null)}
+        side="left"
+        title={t('chat.history-title')}
+        closeLabel={t('chat.close-panel')}
+      >
+        {history('flex-1')}
+      </SidePanel>
+      <SidePanel
+        open={!panelInline && drawer === 'refs' && hasRefs}
+        onClose={() => setDrawer(null)}
+        side="right"
+        title={t('chat.contextual-drawer-title')}
+        closeLabel={t('chat.close-panel')}
+      >
+        {references('flex-1', true)}
+      </SidePanel>
+      <SidePanel
+        open={!panelInline && drawer === 'settings' && Boolean(conversation)}
+        onClose={() => setDrawer(null)}
+        side="right"
+        title={t('chat.settings-title')}
+        closeLabel={t('chat.close-panel')}
+      >
+        {settings('flex-1', true)}
+      </SidePanel>
     </div>
   );
 }

@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, Suspense } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { safeRedirect } from '@/lib/utils/safe-redirect';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthGuard } from '@/components/AuthGuard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Logo } from '@/components/Logo';
+import { SignalWave } from '@/components/SignalWave';
 import { PublicNavbar } from '@/components/PublicNavbar';
 import { useI18n } from '@/contexts/I18nContext';
 
@@ -53,7 +56,7 @@ function LoginPageInner() {
   const { isAuthenticated, loading, login } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/app/articles';
+  const redirect = safeRedirect(searchParams.get('redirect'));
   const { t } = useI18n();
 
   useEffect(() => {
@@ -75,75 +78,46 @@ function LoginPageInner() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/30">
-      {/* Background decoration */}
-      <div className="absolute inset-0 bg-grid-slate-100 [mask-image:linear-gradient(0deg,white,rgba(255,255,255,0.6))] dark:bg-grid-slate-700/25 dark:[mask-image:linear-gradient(0deg,rgba(255,255,255,0.1),rgba(255,255,255,0.5))] animate-in fade-in duration-2000" />
+    <div className="flex min-h-screen flex-col">
+      <PublicNavbar showBackButton />
 
-      {/* Header */}
-      <div className="animate-in slide-in-from-top-4 duration-500">
-        <PublicNavbar showBackButton={true} backHref="/" backText={t('pages.login.back-to-home')} />
-      </div>
-
-      {/* Main content */}
-      <main className="relative z-10 flex-1 flex items-center justify-center p-4 min-h-[calc(100vh-80px)]">
-        <div className="w-full max-w-md animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-300">
-          <Card className="shadow-2xl border-border/50 bg-background/80 backdrop-blur-sm hover:shadow-3xl transition-all duration-500 group">
-            <CardContent className="p-8">
-              {/* Logo */}
-              <div className="text-center mb-8">
-                <div className="flex justify-center mb-6 animate-in zoom-in-50 duration-1000 delay-500">
-                  <div className="relative group">
-                    <div className="absolute inset-0 blur-2xl bg-primary/20 rounded-full animate-pulse group-hover:bg-primary/30 transition-colors duration-500" />
-                    <div className="relative transform transition-transform duration-300 hover:scale-[1.05]">
-                      <Logo size={80} />
-                    </div>
-                  </div>
+      <main className="flex flex-1 items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <Card className="overflow-hidden rounded-3xl">
+            <SignalWave className="h-24 w-full" />
+            <CardContent className="px-8 pb-8">
+              <div className="mb-8 text-center">
+                <div className="mb-5 flex justify-center">
+                  <Logo size={64} />
                 </div>
-                <h1 className="text-2xl font-bold tracking-tight mb-2 animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-700">
-                  {t('pages.login.title')}
-                </h1>
-                <p className="text-muted-foreground animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-800">
-                  {t('pages.login.description')}
-                </p>
+                <h1 className="text-2xl font-bold tracking-tight mb-2">{t('pages.login.title')}</h1>
+                <p className="text-muted-foreground">{t('pages.login.description')}</p>
               </div>
 
               {/* Login Button */}
-              <div className="animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-1000">
+              <div>
                 <Button
                   onClick={handleLogin}
-                  className="w-full h-12 text-base font-semibold bg-[#5865F2] hover:bg-[#4752C4] text-white transition-all duration-300 shadow-lg hover:shadow-xl hover:scale-[1.02] group"
+                  className="w-full h-12 text-base font-semibold bg-[#5865F2] hover:bg-[#4752C4] text-white group"
                   size="lg"
                 >
-                  <DiscordIcon className="mr-3 h-5 w-5 transition-transform duration-300 group-hover:scale-[1.05]" />
+                  <DiscordIcon className="mr-3 h-5 w-5" />
                   {t('buttons.login-with-discord')}
                 </Button>
               </div>
 
-              {/* Features */}
-              <div className="mt-8 pt-6 border-t border-border/50 animate-in fade-in slide-in-from-bottom-4 duration-1000 delay-1200">
-                <p className="text-sm text-muted-foreground text-center mb-4">
-                  {t('pages.login.no-account')}
-                </p>
-                <div className="space-y-2 text-sm text-muted-foreground">
-                  {[
-                    t('pages.landing.features.ai-powered'),
-                    t('pages.landing.features.smart-reminders'),
-                    t('pages.landing.features.discord'),
-                  ].map((feature, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center gap-2 animate-in slide-in-from-left-2 duration-500"
-                      style={{ animationDelay: `${1400 + index * 150}ms` }}
-                    >
-                      <div
-                        className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse"
-                        style={{ animationDelay: `${1500 + index * 150}ms` }}
-                      />
-                      <span>{feature}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <p className="mt-6 border-t border-border/50 pt-4 text-sm leading-relaxed text-muted-foreground">
+                {t('pages.login.first-time')}
+              </p>
+              <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
+                <span>{t('pages.login.agreement')}</span>
+                <Link href="/terms" className="inline-flex min-h-11 items-center underline">
+                  {t('legal.terms.title')}
+                </Link>
+                <Link href="/privacy" className="inline-flex min-h-11 items-center underline">
+                  {t('legal.privacy.title')}
+                </Link>
+              </p>
             </CardContent>
           </Card>
         </div>

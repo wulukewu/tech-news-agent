@@ -76,7 +76,29 @@ async def get_llm_service() -> LLMService:
     return LLMService()
 
 
-@router.get("/goals/{goal_id}/progress", response_model=ProgressResponse)
+async def require_own_goal(
+    goal_id: str,
+    current_user: dict = Depends(get_current_user),
+    supabase: SupabaseService = Depends(get_supabase_service),
+) -> None:
+    """404 unless the goal belongs to the current user."""
+    response = (
+        supabase.client.table("learning_goals")
+        .select("id")
+        .eq("id", goal_id)
+        .eq("user_id", str(current_user["user_id"]))
+        .limit(1)
+        .execute()
+    )
+    if not response.data:
+        raise HTTPException(status_code=404, detail="學習目標不存在")
+
+
+@router.get(
+    "/goals/{goal_id}/progress",
+    response_model=ProgressResponse,
+    dependencies=[Depends(require_own_goal)],
+)
 async def get_learning_progress(
     goal_id: str,
     current_user: dict = Depends(get_current_user),
@@ -175,7 +197,11 @@ async def get_learning_progress(
         )
 
 
-@router.get("/goals/{goal_id}/recommendations", response_model=RecommendationResponse)
+@router.get(
+    "/goals/{goal_id}/recommendations",
+    response_model=RecommendationResponse,
+    dependencies=[Depends(require_own_goal)],
+)
 async def get_article_recommendations(
     goal_id: str,
     stage: Optional[int] = 1,
@@ -255,7 +281,9 @@ async def get_article_recommendations(
         )
 
 
-@router.post("/goals/{goal_id}/articles/{article_id}/complete")
+@router.post(
+    "/goals/{goal_id}/articles/{article_id}/complete", dependencies=[Depends(require_own_goal)]
+)
 async def mark_article_complete(
     goal_id: str,
     article_id: str,
@@ -305,7 +333,7 @@ async def mark_article_complete(
         )
 
 
-@router.put("/goals/{goal_id}/adjust")
+@router.put("/goals/{goal_id}/adjust", dependencies=[Depends(require_own_goal)])
 async def adjust_learning_plan(
     goal_id: str,
     request: AdjustPlanRequest,

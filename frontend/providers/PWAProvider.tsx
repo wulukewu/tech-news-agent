@@ -3,7 +3,6 @@
 import React, { useEffect } from 'react';
 import { usePWA } from '@/hooks/usePWA';
 import { OfflineIndicator } from '@/components/ui/offline-indicator';
-import { PWAInstallPrompt } from '@/components/ui/pwa-install-prompt';
 
 interface PWAProviderProps {
   children: React.ReactNode;
@@ -22,9 +21,10 @@ export function PWAProvider({ children }: PWAProviderProps) {
 
     // Handle service worker updates
     if ('serviceWorker' in navigator) {
+      // The first install also fires this event; only an update needs a reload.
+      const hadController = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Reload the page when a new service worker takes control
-        window.location.reload();
+        if (hadController) window.location.reload();
       });
     }
   }, [registerServiceWorker]);
@@ -35,7 +35,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
 
       {/* Global PWA components */}
       <OfflineIndicator variant="toast" />
-      <PWAInstallPrompt className="fixed bottom-4 left-4 right-4 z-40 lg:relative lg:bottom-auto lg:left-auto lg:right-auto lg:z-auto lg:mb-4" />
     </>
   );
 }

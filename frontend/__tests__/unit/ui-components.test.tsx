@@ -670,15 +670,15 @@ describe('ErrorMessage Component', () => {
 
     rerender(<ErrorMessage message="警告" type="warning" />);
     alert = screen.getByRole('alert');
-    expect(alert).toHaveClass('border-yellow-500/50');
+    expect(alert).toHaveClass('border-warning/50');
 
     rerender(<ErrorMessage message="資訊" type="info" />);
     alert = screen.getByRole('alert');
-    expect(alert).toHaveClass('border-blue-500/50');
+    expect(alert).toHaveClass('border-info/50');
 
     rerender(<ErrorMessage message="成功" type="success" />);
     alert = screen.getByRole('alert');
-    expect(alert).toHaveClass('border-green-500/50');
+    expect(alert).toHaveClass('border-success/50');
   });
 
   // Accessibility tests

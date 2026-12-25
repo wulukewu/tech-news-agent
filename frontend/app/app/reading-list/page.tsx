@@ -1,272 +1,303 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import { ProtectedRoute } from '@/components/ProtectedRoute';
-import { EmptyState } from '@/components/EmptyState';
-import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
-import { StatusFilterTabs } from '@/components/reading-list/StatusFilterTabs';
-import { ReadingListItem } from '@/components/reading-list/ReadingListItem';
-import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
-import { useReadingListArticles } from '@/lib/hooks/useReadingListArticles';
-import {
-  useUpdateReadingListStatus,
-  useUpdateReadingListRating,
-  useRemoveFromReadingList,
-} from '@/lib/hooks/useReadingList';
-import type { ReadingListStatus } from '@/types/readingList';
-import { BookMarked, CheckSquare, Square, Trash2 } from 'lucide-react';
+import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { cn } from '@/lib/utils';
+import { useSearchParams } from 'next/navigation';
+import { BookMarked, Trash2 } from 'lucide-react';
+import { ArticleListSkeleton } from '@/components/LoadingSkeleton';
+import { ProtectedRoute } from '@/components/ProtectedRoute';
+import { ReadingListItem } from '@/components/reading-list/ReadingListItem';
+import { StatusFilterTabs } from '@/components/reading-list/StatusFilterTabs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useI18n } from '@/contexts/I18nContext';
+import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
+import {
+  useAddToReadingList,
+  useReadingListFeed,
+  useRemoveFromReadingList,
+  useUpdateReadingListRating,
+  useUpdateReadingListStatus,
+} from '@/lib/hooks/useReadingList';
+import type { ReadingListItem as ReadingListEntry, ReadingListStatus } from '@/types/readingList';
 
-/**
- * Main reading list page component
- * Validates Requirements 7.1, 7.2, 7.3, 7.4, 7.5, 7.6, 7.8
- */
-export default function ReadingListPage() {
+const EMPTY_KEYS = {
+  all: ['reading-list-page.empty-title', 'reading-list-page.empty-description'],
+  Unread: ['reading-list-page.empty-unread-title', 'reading-list-page.empty-unread-desc'],
+  Read: ['reading-list-page.empty-read-title', 'reading-list-page.empty-read-desc'],
+  Archived: ['reading-list-page.empty-archived-title', 'reading-list-page.empty-archived-desc'],
+} as const;
+
+/** The selected tab is kept in the URL; "Unread" is the default */
+function statusFromParam(param: string | null): ReadingListStatus | null {
+  if (param === 'all') return null;
+  if (param === 'read') return 'Read';
+  if (param === 'archived') return 'Archived';
+  return 'Unread';
+}
+
+function ReadingListContent() {
   const { t } = useI18n();
-  const [selectedStatus, setSelectedStatus] = useState<ReadingListStatus | null>('Unread');
-  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
-  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const searchParams = useSearchParams();
+  const status = statusFromParam(searchParams.get('status'));
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [removed, setRemoved] = useState<ReadingListEntry[]>([]);
+  const [failed, setFailed] = useState(false);
 
-  // Use infinite scroll hook for articles
-  const { articles, loading, loadingMore, hasNextPage, totalCount, handleLoadMore, refetch } =
-    useReadingListArticles({ selectedStatus });
-
-  // Mutations
+  const feed = useReadingListFeed(status ?? undefined);
   const updateStatus = useUpdateReadingListStatus();
   const updateRating = useUpdateReadingListRating();
   const removeItem = useRemoveFromReadingList();
+  const addItem = useAddToReadingList();
 
-  // Handle status filter change
-  const handleStatusChange = useCallback((status: ReadingListStatus | null) => {
-    setSelectedStatus(status);
-    setSelectedItems(new Set()); // Clear selection when changing status
-  }, []);
+  const items = useMemo(() => feed.data?.pages.flatMap((page) => page.items) ?? [], [feed.data]);
+  const total = feed.data?.pages[0]?.totalCount ?? 0;
+  const isSelecting = selected !== null;
 
-  // Handle item selection
-  const toggleItemSelection = (articleId: string) => {
-    setSelectedItems((prev) => {
-      const next = new Set(prev);
-      if (next.has(articleId)) {
-        next.delete(articleId);
-      } else {
-        next.add(articleId);
-      }
-      return next;
-    });
-  };
-
-  const selectAll = () => {
-    setSelectedItems(new Set(articles.map((item) => item.articleId)));
-  };
-
-  const deselectAll = () => {
-    setSelectedItems(new Set());
-  };
-
-  // Batch operations
-  const handleBatchMarkAsRead = async () => {
-    for (const articleId of selectedItems) {
-      await updateStatus.mutateAsync({ articleId, status: 'Read' });
-    }
-    refetch();
-    setSelectedItems(new Set());
-    setIsSelectionMode(false);
-  };
-
-  const handleBatchRemove = async () => {
-    for (const articleId of selectedItems) {
-      await removeItem.mutateAsync(articleId);
-    }
-    refetch();
-    setSelectedItems(new Set());
-    setIsSelectionMode(false);
-  };
-
-  // Infinite scroll sentinel
   const sentinelRef = useInfiniteScroll({
-    onLoadMore: handleLoadMore,
-    hasMore: hasNextPage,
-    loading: loadingMore,
+    onLoadMore: () => void feed.fetchNextPage(),
+    hasMore: !!feed.hasNextPage && !feed.isFetchNextPageError,
+    loading: feed.isFetchingNextPage,
   });
 
-  // Loading state
-  if (loading) {
-    return (
-      <ProtectedRoute>
-        <div className="container mx-auto py-8 px-4 max-w-6xl">
-          <h1 className="text-3xl font-bold mb-6">{t('reading-list-page.loading-title')}</h1>
-          <ArticleListSkeleton />
-        </div>
-      </ProtectedRoute>
+  const changeStatus = (next: ReadingListStatus | null) => {
+    setSelected(null);
+    const param = next ? next.toLowerCase() : 'all';
+    window.history.replaceState(
+      null,
+      '',
+      param === 'unread' ? window.location.pathname : `?status=${param}`
     );
-  }
+  };
 
-  if (!articles || articles.length === 0) {
+  const attempt = async (action: () => Promise<unknown>) => {
+    setFailed(false);
+    try {
+      await action();
+    } catch (error) {
+      console.error('Reading list update failed:', error);
+      setFailed(true);
+    }
+  };
+
+  const remove = (targets: ReadingListEntry[]) =>
+    attempt(async () => {
+      setRemoved([]);
+      for (const item of targets) {
+        await removeItem.mutateAsync(item.articleId);
+        setRemoved((prev) => [...prev, item]);
+      }
+    });
+
+  const restore = () =>
+    attempt(async () => {
+      for (const item of removed) {
+        await addItem.mutateAsync(item.articleId);
+        if (item.status !== 'Unread') {
+          await updateStatus.mutateAsync({ articleId: item.articleId, status: item.status });
+        }
+        if (item.rating) {
+          await updateRating.mutateAsync({ articleId: item.articleId, rating: item.rating });
+        }
+      }
+      setRemoved([]);
+    });
+
+  const batch = async (action: (targets: ReadingListEntry[]) => Promise<unknown>) => {
+    const targets = items.filter((item) => selected?.has(item.articleId));
+    await action(targets);
+    setSelected(null);
+  };
+
+  const toggle = (articleId: string) => {
+    const next = new Set(selected);
+    if (!next.delete(articleId)) next.add(articleId);
+    setSelected(next);
+  };
+
+  const renderList = () => {
+    if (feed.isLoading) return <ArticleListSkeleton />;
+
+    if (feed.isError && items.length === 0) {
+      return (
+        <div role="alert" className="flex flex-col items-center gap-3 py-16 text-center">
+          <h2 className="text-xl font-semibold">{t('reading-list-page.error-title')}</h2>
+          <Button onClick={() => void feed.refetch()}>{t('buttons.retry')}</Button>
+        </div>
+      );
+    }
+
+    if (items.length === 0) {
+      const [title, description] = EMPTY_KEYS[status ?? 'all'];
+      return (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <BookMarked className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+          <h2 className="text-xl font-semibold">{t(title)}</h2>
+          <p className="max-w-md text-muted-foreground">{t(description)}</p>
+          <Button asChild>
+            <Link href="/app/articles">{t('reading-list-page.browse-articles')}</Link>
+          </Button>
+        </div>
+      );
+    }
+
     return (
-      <ProtectedRoute>
-        <div className="container mx-auto py-8 px-4 max-w-6xl">
-          <h1 className="text-3xl font-bold mb-6">{t('reading-list-page.title')}</h1>
-
-          <div className="mb-6">
-            <StatusFilterTabs selectedStatus={selectedStatus} onStatusChange={handleStatusChange} />
-          </div>
-
-          <EmptyState
-            title={t('reading-list-page.empty-title')}
-            description={t('reading-list-page.empty-description')}
-            icon={<BookMarked className="h-12 w-12" />}
-            action={
-              <Link
-                href="/app/articles"
-                className={cn(
-                  'inline-flex items-center px-4 py-2 rounded-md',
-                  'bg-primary text-primary-foreground',
-                  'hover:bg-primary/90 transition-colors',
-                  'focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2'
-                )}
-              >
-                {t('reading-list-page.browse-articles')}
-              </Link>
-            }
-          />
-        </div>
-      </ProtectedRoute>
-    );
-  }
-
-  return (
-    <ProtectedRoute>
-      <div className="container mx-auto py-8 px-4 max-w-6xl">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold">{t('reading-list-page.title')}</h1>
-          {articles && articles.length > 0 && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setIsSelectionMode(!isSelectionMode);
-                setSelectedItems(new Set());
-              }}
-            >
-              {isSelectionMode
-                ? t('reading-list-page.cancel-button')
-                : t('reading-list-page.select-button')}
-            </Button>
-          )}
-        </div>
-
-        {/* Status Filter Tabs */}
-        <div className="mb-6">
-          <StatusFilterTabs selectedStatus={selectedStatus} onStatusChange={handleStatusChange} />
-        </div>
-
-        {/* Batch Actions Bar */}
-        {isSelectionMode && articles && articles.length > 0 && (
-          <div className="mb-4 p-4 bg-muted rounded-lg flex items-center justify-between animate-in slide-in-from-top-4 fade-in duration-300 ease-out">
-            <div className="flex items-center gap-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={selectedItems.size === articles.length ? deselectAll : selectAll}
-              >
-                {selectedItems.size === articles.length ? (
-                  <>
-                    <CheckSquare className="h-4 w-4 mr-2" />
-                    {t('reading-list-page.deselect-all')}
-                  </>
-                ) : (
-                  <>
-                    <Square className="h-4 w-4 mr-2" />
-                    {t('reading-list-page.select-all')}
-                  </>
-                )}
-              </Button>
-              <span className="text-sm text-muted-foreground">
-                {t('reading-list-page.selected-count', { count: selectedItems.size })}
-              </span>
-            </div>
-            {selectedItems.size > 0 && (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={handleBatchMarkAsRead}
-                  disabled={updateStatus.isPending}
-                >
-                  {t('reading-list-page.batch-mark-read')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleBatchRemove}
-                  disabled={removeItem.isPending}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  {t('reading-list-page.batch-remove')}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Reading List Items */}
+      <>
         <div className="space-y-4">
-          {articles.map((item) => (
-            <div key={item.articleId} className="flex items-start gap-3">
-              {isSelectionMode && (
-                <div className="animate-in fade-in zoom-in-75 slide-in-from-left-4 duration-300 ease-out mt-6 shrink-0">
+          {items.map((item) => (
+            <div key={item.articleId} className="flex items-start gap-1">
+              {isSelecting && (
+                <label className="flex h-11 w-11 shrink-0 items-center justify-center">
                   <Checkbox
-                    checked={selectedItems.has(item.articleId)}
-                    onCheckedChange={() => toggleItemSelection(item.articleId)}
+                    className="h-5 w-5 min-h-0 min-w-0"
+                    checked={selected.has(item.articleId)}
+                    onCheckedChange={() => toggle(item.articleId)}
+                    aria-label={t('reading-list-page.select-item', { title: item.title })}
                   />
-                </div>
+                </label>
               )}
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <ReadingListItem
                   item={item}
-                  onStatusChange={async (articleId, status) => {
-                    await updateStatus.mutateAsync({ articleId, status });
-                    refetch();
-                  }}
-                  onRatingChange={async (articleId, rating) => {
-                    await updateRating.mutateAsync({ articleId, rating });
-                    refetch();
-                  }}
-                  onRemove={async (articleId) => {
-                    await removeItem.mutateAsync(articleId);
-                    refetch();
-                  }}
+                  showStatus={status === null}
+                  onStatusChange={(articleId, next) =>
+                    attempt(() => updateStatus.mutateAsync({ articleId, status: next }))
+                  }
+                  onRatingChange={(articleId, rating) =>
+                    attempt(() => updateRating.mutateAsync({ articleId, rating }))
+                  }
+                  onRemove={(target) => remove([target])}
                 />
               </div>
             </div>
           ))}
         </div>
-
-        {/* Infinite scroll sentinel */}
-        {hasNextPage && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
-
-        {/* Loading indicator for infinite scroll */}
-        {loadingMore && (
-          <div className="flex justify-center py-8" role="status" aria-live="polite">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-            <span className="sr-only">{t('reading-list-page.loading-more-sr')}</span>
+        {feed.hasNextPage && (
+          <div ref={sentinelRef} className="flex justify-center py-8">
+            <Button
+              variant="outline"
+              className="h-11"
+              onClick={() => void feed.fetchNextPage()}
+              disabled={feed.isFetchingNextPage}
+            >
+              {feed.isFetchingNextPage
+                ? t('reading-list-page.loading-more-sr')
+                : t('articles-page.load-more')}
+            </Button>
           </div>
         )}
+      </>
+    );
+  };
 
-        {!hasNextPage && articles.length > 0 && (
-          <div className="text-center py-8 text-muted-foreground" role="status">
-            {t('reading-list-page.no-more-articles')}
-          </div>
-        )}
-
-        {/* Pagination info */}
-        <div className="mt-4 text-center text-sm text-muted-foreground">
-          {t('reading-list-page.showing-count', { shown: articles.length, total: totalCount })}
+  return (
+    <div className="container mx-auto max-w-4xl px-4 py-8">
+      <div className="mb-6 flex items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">{t('reading-list-page.title')}</h1>
+          {feed.isSuccess && total > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {t('articles-page.total', { count: total })}
+            </p>
+          )}
         </div>
+        {items.length > 0 && (
+          <Button
+            variant="outline"
+            className="h-11"
+            onClick={() => setSelected(isSelecting ? null : new Set())}
+          >
+            {isSelecting
+              ? t('reading-list-page.cancel-button')
+              : t('reading-list-page.select-button')}
+          </Button>
+        )}
       </div>
+
+      <div className="mb-6">
+        <StatusFilterTabs selectedStatus={status} onStatusChange={changeStatus} />
+      </div>
+
+      {removed.length > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted p-3 text-sm"
+        >
+          <span className="min-w-0 break-words">
+            {removed.length === 1
+              ? t('reading-list-page.removed-one', { title: removed[0].title })
+              : t('reading-list-page.removed-many', { count: removed.length })}
+          </span>
+          <Button variant="outline" className="h-11" onClick={restore} disabled={addItem.isPending}>
+            {t('reading-list-page.undo')}
+          </Button>
+        </div>
+      )}
+
+      {failed && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          {t('reading-list-page.action-failed')}
+        </p>
+      )}
+
+      {isSelecting && items.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-muted p-3">
+          <Button
+            variant="ghost"
+            className="h-11"
+            onClick={() =>
+              setSelected(
+                selected.size === items.length
+                  ? new Set()
+                  : new Set(items.map((item) => item.articleId))
+              )
+            }
+          >
+            {selected.size === items.length
+              ? t('reading-list-page.deselect-all')
+              : t('reading-list-page.select-all')}
+          </Button>
+          <span className="mr-auto text-sm text-muted-foreground">
+            {t('reading-list-page.selected-count', { count: selected.size })}
+          </span>
+          <Button
+            className="h-11"
+            disabled={selected.size === 0 || updateStatus.isPending}
+            onClick={() =>
+              batch((targets) =>
+                attempt(async () => {
+                  for (const { articleId } of targets) {
+                    await updateStatus.mutateAsync({ articleId, status: 'Read' });
+                  }
+                })
+              )
+            }
+          >
+            {t('reading-list-page.batch-mark-read')}
+          </Button>
+          <Button
+            variant="destructive"
+            className="h-11 gap-1.5"
+            disabled={selected.size === 0 || removeItem.isPending}
+            onClick={() => batch(remove)}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            {t('reading-list-page.batch-remove')}
+          </Button>
+        </div>
+      )}
+
+      {renderList()}
+    </div>
+  );
+}
+
+export default function ReadingListPage() {
+  return (
+    <ProtectedRoute>
+      <Suspense fallback={<ArticleListSkeleton />}>
+        <ReadingListContent />
+      </Suspense>
     </ProtectedRoute>
   );
 }
