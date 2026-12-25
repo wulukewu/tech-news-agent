@@ -3,7 +3,6 @@
 import React, { useEffect } from 'react';
 import { usePWA } from '@/hooks/usePWA';
 import { OfflineIndicator } from '@/components/ui/offline-indicator';
-import { PWAInstallPrompt } from '@/components/ui/pwa-install-prompt';
 
 interface PWAProviderProps {
   children: React.ReactNode;
@@ -35,7 +34,6 @@ export function PWAProvider({ children }: PWAProviderProps) {
 
       {/* Global PWA components */}
       <OfflineIndicator variant="toast" />
-      <PWAInstallPrompt className="fixed bottom-4 left-4 right-4 z-40 lg:relative lg:bottom-auto lg:left-auto lg:right-auto lg:z-auto lg:mb-4" />
     </>
   );
 }
