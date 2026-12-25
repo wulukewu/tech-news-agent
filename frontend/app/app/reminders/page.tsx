@@ -184,7 +184,9 @@ export default function RemindersPage() {
                     title
                   )}
                 </h2>
-                <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{description}</p>
+                <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
+                  {description.replace(/^reminder:\s*/i, '')}
+                </p>
                 <div className="mt-2 flex gap-2">
                   {view === 'dismissed' ? (
                     <Button
