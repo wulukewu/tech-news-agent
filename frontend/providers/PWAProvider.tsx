@@ -22,9 +22,10 @@ export function PWAProvider({ children }: PWAProviderProps) {
 
     // Handle service worker updates
     if ('serviceWorker' in navigator) {
+      // The first install also fires this event; only an update needs a reload.
+      const hadController = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Reload the page when a new service worker takes control
-        window.location.reload();
+        if (hadController) window.location.reload();
       });
     }
   }, [registerServiceWorker]);

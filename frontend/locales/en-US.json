@@ -1482,5 +1482,12 @@
     "cancel-btn": "Cancel",
     "lock-interaction": "Lock Graph (Allow Page Scroll)",
     "unlock-interaction": "Unlock Graph (Enable Zoom/Pan)"
+  },
+  "depth": {
+    "label": "Technical depth {value} out of 5"
+  },
+  "toast": {
+    "region": "Notifications",
+    "close": "Dismiss notification"
   }
 }

@@ -1482,5 +1482,12 @@
     "cancel-btn": "取消",
     "lock-interaction": "鎖定圖表 (允許捲動頁面)",
     "unlock-interaction": "解鎖圖表 (進行拖曳縮放)"
+  },
+  "depth": {
+    "label": "技術深度 {value}，滿分 5"
+  },
+  "toast": {
+    "region": "通知",
+    "close": "關閉通知"
   }
 }

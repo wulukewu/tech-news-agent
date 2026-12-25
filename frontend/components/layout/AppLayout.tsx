@@ -41,12 +41,12 @@ export function AppLayout({
   };
 
   return (
-    <div className={cn('min-h-screen flex flex-col bg-background', className)}>
+    <div className={cn('min-h-screen flex flex-col', className)}>
       {/* Header */}
       {header && (
         <header
           id="app-header"
-          className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
+          className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/70 backdrop-blur-xl"
         >
           <div className="container mx-auto">{header}</div>
         </header>
