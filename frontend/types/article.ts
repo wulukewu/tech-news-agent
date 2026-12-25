@@ -11,6 +11,8 @@ export interface ReadingGuide {
   /** "partial" for long articles; "summary" when the page could not be read */
   basis: 'full' | 'partial' | 'summary';
   verdict: string;
+  /** For somebody who has never heard of the subject */
+  plain?: string | null;
   points: string[];
   /** The sentence of the article behind each point; missing in older guides */
   quotes?: string[];
@@ -19,6 +21,8 @@ export interface ReadingGuide {
   /** Heading of the section most worth reading in the original */
   section: string | null;
   section_reason: string | null;
+  /** Page that was read along with a short post */
+  linked_url?: string | null;
 }
 
 /**

@@ -23,6 +23,7 @@ from app.services.article_content import (
     excerpt,
     fetch_content,
     headings,
+    linked_url,
 )
 from app.services.article_depth import depth_index
 from app.services.llm_service import LLMService
@@ -32,6 +33,11 @@ logger = get_logger(__name__)
 # A request may use 8000 tokens a minute, counting the prompt and the reply.
 _ARTICLE_TOKENS = 5000
 _GUIDE_TOKENS = 1000
+MAX_POINTS = 4
+# A guide costs about 6000 tokens and the three models share 600 000 a day. The reserve in
+# groq_client counts requests only, so this keeps about half of the tokens for people.
+CATCH_UP_PER_HOUR = 2
+GUIDE_VERSION = 2
 
 _CONTENT_TYPES = ("tutorial", "guide", "reference", "project", "news", "opinion")
 
@@ -43,6 +49,7 @@ _SYSTEM_PROMPT = """你替沒有時間的人讀技術文章。讀完後，讓他
 只輸出一個 JSON 物件：
 {
   "verdict": "一句話結論，40 字以內，像跟不同領域的同事轉述：誰做了什麼、結果或影響是什麼。少用術語，不要用「本文」「這篇文章」開頭",
+  "plain": "2 到 3 句白話說明，讓沒聽過這個領域的人也懂：這東西是什麼、原本有什麼麻煩、它怎麼解決。術語要換成日常說法或馬上解釋",
   "points": [{"text": "重點，50 字以內，盡量帶數字、名稱或做法", "quote": "支持這個重點的原文句子，逐字照抄，不翻譯，取最短的一句"}],
   "prerequisites": [{"term": "讀之前要懂的名詞", "meaning": "白話解釋，25 字以內"}],
   "audience": "誰會用得到，25 字以內",
@@ -53,7 +60,8 @@ _SYSTEM_PROMPT = """你替沒有時間的人讀技術文章。讀完後，讓他
   "theoretical_depth": 1 到 5 的整數，1=新聞或產品消息，3=架構或效能分析，5=論文等級的理論,
   "actionability": 1 到 5 的整數，1=與開發無關，3=實用工具或做法，5=直接解決重大問題
 }
-points 給三個，只寫 quote 明說的事，不要推論影響或加上原文沒有的程度、數字、複雜度。
+points 給 3 到 4 個，挑最具體的步驟、數字、限制或結論，不要重複 verdict。只寫 quote 明說的事，不要推論影響或加上原文沒有的程度、數字、複雜度。
+如果內容有「連結的原文」，前面只是介紹它的短文；重點要來自連結的原文。
 prerequisites 最多 3 個，只列初學者會卡住的；一般人都懂就給空陣列。"""
 
 
@@ -69,7 +77,11 @@ class Prerequisite(BaseModel):
 class ReadingGuide(BaseModel):
     # "summary" means the page could not be read, so there is nothing to add.
     basis: Literal["full", "partial", "summary"] = "full"
+    # Raised when guides are made differently, so that older ones are made again
+    version: int = 1
     verdict: str = ""
+    # For somebody who has never heard of the subject
+    plain: str | None = None
     points: list[str] = Field(default_factory=list)
     # The sentence of the article behind each point; empty in guides from before this
     quotes: list[str] = Field(default_factory=list)
@@ -77,11 +89,13 @@ class ReadingGuide(BaseModel):
     audience: str | None = None
     section: str | None = None
     section_reason: str | None = None
+    # Page that was read along with a short post
+    linked_url: str | None = None
 
     @field_validator("points", "prerequisites", mode="before")
     @classmethod
     def _at_most_three(cls, value: Any) -> Any:
-        return value[:3] if isinstance(value, list) else []
+        return value[:MAX_POINTS] if isinstance(value, list) else []
 
 
 class _Reading(BaseModel):
@@ -95,13 +109,24 @@ def _tidy(text: str) -> str:
     return re.sub(r"[，,、；]?\s*(非常|十分)?(值得(關注|一讀|參考)|具有?重要意義)", "", text).strip()
 
 
+_SENTENCES = re.compile(r"(?<=[.!?。！？])\s+|\n")
+
+
+def _find_quote(quote: str, content: str) -> str | None:
+    """Where the article says this; of a quote of several sentences, the longest one found."""
+    parts = sorted(_SENTENCES.split(quote), key=len, reverse=True)
+    return next(
+        (found for part in [quote, *parts] if (found := _find_sentence(part, content))), None
+    )
+
+
 def _find_sentence(quote: str, content: str) -> str | None:
     """The sentence of the article that a model quoted, allowing for small slips."""
     wanted = set(re.findall(r"\w+", quote.lower()))
     if len(wanted) < 3:
         return None
     best, best_score = None, 0.0
-    for sentence in re.split(r"(?<=[.!?。！？])\s+|\n", content):
+    for sentence in _SENTENCES.split(content):
         words = set(re.findall(r"\w+", sentence.lower()))
         if not words:
             continue
@@ -112,6 +137,11 @@ def _find_sentence(quote: str, content: str) -> str | None:
         if score > best_score:
             best, best_score = sentence, score
     return best.strip(" -#")[:400] if best and best_score >= 0.6 else None
+
+
+def _same_name(heading: str, title: str) -> bool:
+    short, long = sorted((re.sub(r"\W+", "", s).casefold() for s in (heading, title)), key=len)
+    return bool(short) and short in long and len(short) >= 0.5 * len(long)
 
 
 def _is_chinese(text: str) -> bool:
@@ -126,14 +156,15 @@ def _figures_exist(point: str, content: str) -> bool:
 def _parse(raw: str, content: str, partial: bool) -> _Reading:
     data = json.loads(re.sub(r"^```\w*|```$", "", raw.strip()))
     points = data.pop("points", None) or []
-    data.pop("quotes", None)
+    for name in ("quotes", "version", "linked_url"):
+        data.pop(name, None)
     guide = ReadingGuide.model_validate(data)
     # Only what the article says: every point needs its sentence, and its figures.
-    for point in points[:3]:
+    for point in points[:MAX_POINTS]:
         text, quote = (
             (point.get("text"), point.get("quote")) if isinstance(point, dict) else ("", "")
         )
-        sentence = _find_sentence(str(quote or ""), content)
+        sentence = _find_quote(str(quote or ""), content)
         if text and _is_chinese(text) and sentence and _figures_exist(text, content):
             guide.points.append(_tidy(text))
             guide.quotes.append(sentence)
@@ -142,6 +173,10 @@ def _parse(raw: str, content: str, partial: bool) -> _Reading:
     if not guide.verdict or not guide.points:
         raise ValueError("The guide has no verdict or no point found in the article")
     guide.basis = "partial" if partial else "full"
+    guide.version = GUIDE_VERSION
+    guide.linked_url = linked_url(content)
+    if guide.plain and not (_is_chinese(guide.plain) and _figures_exist(guide.plain, content)):
+        guide.plain = None
     guide.verdict = _tidy(guide.verdict)
     if not _figures_exist(guide.verdict, content):
         raise ValueError("The guide has figures that are not in the article")
@@ -185,7 +220,11 @@ async def _read(llm: LLMService, title: str, content: str) -> _Reading | None:
 
     try:
         response = await llm._call_groq(call, context=f"read_article('{title[:60]}')")
-        return _parse(response.choices[0].message.content or "", content, partial)
+        reading = _parse(response.choices[0].message.content or "", content, partial)
+        guide = reading.guide
+        if guide.section and _same_name(guide.section, title):
+            guide.section = guide.section_reason = None  # that is the whole article
+        return reading
     except (APIConnectionError, APITimeoutError, RateLimitError) as exc:
         raise AIBusyError(exc) from exc
     except Exception as exc:
@@ -238,7 +277,7 @@ async def read_articles(llm: LLMService, articles: list[ArticleSchema]) -> None:
         )
 
 
-async def read_recent_articles(client: Any, limit: int = 5) -> int:
+async def read_recent_articles(client: Any, limit: int = CATCH_UP_PER_HOUR) -> int:
     """Read articles that have no guide yet, newest first.
 
     Returns how many were read. Stops when the background share of the quota is used up.
@@ -247,8 +286,10 @@ async def read_recent_articles(client: Any, limit: int = 5) -> int:
     rows = (
         client.table("articles")
         .select("id")
-        # No guide, or one from before points had to be found in the text
-        .or_("reading_guide.is.null,reading_guide->quotes.is.null")
+        # No guide, or one made the old way
+        .or_(
+            f"reading_guide.is.null,reading_guide->version.is.null,reading_guide->version.lt.{GUIDE_VERSION}"
+        )
         .order("published_at", desc=True, nullsfirst=False)
         .limit(limit * 4)  # some pages cannot be read, which costs no quota
         .execute()
@@ -268,8 +309,8 @@ async def read_recent_articles(client: Any, limit: int = 5) -> int:
 _reading_now: dict[str, asyncio.Lock] = {}
 
 
-async def get_content(client: Any, article_id: str) -> str | None:
-    """Stored text of an article, fetched and stored on first use.
+async def get_content(client: Any, article_id: str, again: bool = False) -> str | None:
+    """Stored text of an article, fetched and stored on first use or `again`.
 
     Raises PageUnreachableError when the page does not load for now.
     """
@@ -283,11 +324,18 @@ async def get_content(client: Any, article_id: str) -> str | None:
     if not rows:
         return None
     row = rows[0]
-    if row.get("content") or (row.get("reading_guide") or {}).get("basis") == "summary":
+    unreadable = (row.get("reading_guide") or {}).get("basis") == "summary"
+    if not again and (row.get("content") or unreadable):
         return row.get("content")
-    content = await fetch_content(row["url"])
-    if content:
-        client.table("articles").update({"content": content}).eq("id", article_id).execute()
+    try:
+        content = await fetch_content(row["url"])
+    except PageUnreachableError:
+        if row.get("content"):
+            return row["content"]
+        raise
+    if not content:
+        return row.get("content")  # what was read before is better than nothing
+    client.table("articles").update({"content": content}).eq("id", article_id).execute()
     return content
 
 
@@ -323,11 +371,11 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
     if not rows:
         return None
     stored = rows[0].get("reading_guide") and ReadingGuide.model_validate(rows[0]["reading_guide"])
-    if stored and (stored.quotes or stored.basis == "summary"):
+    if stored and stored.version == GUIDE_VERSION:
         return stored
 
     try:
-        content = await get_content(client, article_id)
+        content = await get_content(client, article_id, again=stored is not None)
     except PageUnreachableError:
         return ReadingGuide(basis="summary")  # not stored, so the next reader tries again
     if content:
@@ -346,7 +394,9 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
         if reading is None:
             if is_background():
                 # Not tried again every hour; the summary stays.
-                _store_guide(client, article_id, ReadingGuide(basis="summary"))
+                _store_guide(
+                    client, article_id, ReadingGuide(basis="summary", version=GUIDE_VERSION)
+                )
                 return ReadingGuide(basis="summary")
             raise AIBusyError()
         guide = reading.guide
@@ -358,6 +408,6 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
             "content_type": reading.content_type,
         }
     else:
-        guide, update = ReadingGuide(basis="summary"), {}
+        guide, update = ReadingGuide(basis="summary", version=GUIDE_VERSION), {}
     _store_guide(client, article_id, guide, **update)
     return guide

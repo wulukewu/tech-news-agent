@@ -55,4 +55,15 @@ describe('ArticleGuide', () => {
     toggle();
     expect(await screen.findByRole('alert')).toHaveTextContent('10 minutes');
   });
+
+  it('explains in plain words and names the page it also read', () => {
+    const linked = { plain: 'Like a stamp for charts', linked_url: 'https://other.example/video' };
+    render(<ArticleGuide article={{ id: 'a1', readingGuide: { ...guide, ...linked } }} />);
+    toggle();
+    expect(screen.getByText('Like a stamp for charts')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'other.example' })).toHaveAttribute(
+      'href',
+      'https://other.example/video'
+    );
+  });
 });

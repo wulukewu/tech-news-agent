@@ -753,6 +753,7 @@ export type TranslationKey =
   | 'reading-guide.busy'
   | 'reading-guide.failed'
   | 'reading-guide.full'
+  | 'reading-guide.linked'
   | 'reading-guide.no-full-text'
   | 'reading-guide.original'
   | 'reading-guide.partial'

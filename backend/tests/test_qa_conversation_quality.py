@@ -217,3 +217,9 @@ def test_commands_that_no_source_contains_are_flagged():
     )
     assert "官方文件" in synthesis.flag_unchecked_commands("編輯 `/etc/rancher/k3s.yaml` [1]", source)
     assert "官方文件" in synthesis.flag_unchecked_commands("這樣做 [1]\n```sh\nrm x\n```", source)
+
+
+def test_a_list_of_numbers_in_the_only_article_is_not_a_citation():
+    text = "把 [1, 2, 3] 畫成圖 [1]"
+    assert synthesis._clean_answer(text, one_article=True) == text
+    assert synthesis._clean_answer("見 [1, 2]") == "見 [1][2]"

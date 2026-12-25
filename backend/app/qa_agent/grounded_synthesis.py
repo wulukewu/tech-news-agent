@@ -61,9 +61,23 @@ _SYSTEM_PROMPT = f"""你是替使用者讀技術文章的助理。使用者沒�
 - 第一句就回答問題，不要打招呼、不要重複問題。
 - 具體：寫出改了什麼、數字、做法、影響誰。不要寫「具有重要意義」「值得關注」「提升效能」這類沒有資訊的話。
 - 有全文時，在最關鍵的一兩個說法下面另起一行，以「> 」開頭照抄原文的一句話（不翻譯、不改字），讓使用者能查證。
+- 有全文時要用到整篇的內容，不要只翻譯開頭幾句。
+- 術語第一次出現時，用括號加一句白話解釋；括號裡可以用你自己的知識，不標編號。
 - 列舉多篇時一篇一點，最多 5 點；與問題無關的文章不要提。
-- 總長 350 字以內，務必寫完最後一句。
+- 總長 350 字以內；講解單一篇全文時可到 500 字。務必寫完最後一句。
 - 用使用者提問的語言；中文一律用台灣的繁體中文。"""
+
+_WANTS_PLAIN = re.compile(
+    r"白話|簡單(說|講|來說)|聽得懂|看不懂|重點是什麼|\b(plain|simple) (words?|terms|english)\b|\bELI5\b"
+    r"|\bsimply\b",
+    re.IGNORECASE,
+)
+# Placed last in the prompt, where the models follow it.
+_PLAIN = """這題要講給不懂這個領域的人聽：
+1. 先用一兩句說這是什麼、原本有什麼麻煩，可以用日常的比喻。
+2. 再列 3 到 4 個重點，每點一到兩句，講發生了什麼、結果如何，要有文章裡的具體例子或數字，句尾標 [1]。
+3. 最後一句說對誰有用；跟寫程式無關的人可以略過就直說。
+不要放指令、程式碼、函式名、檔名。例如不寫「實作 render_cell hook」，改寫「讓它在畫每個格子之前先插手處理」。非用不可的術語，第一次出現時用括號白話解釋。不要在結尾再總結一次。300 字以內。"""
 
 _CITATION_RE = re.compile(r"\[\d{1,2}\]")
 _SENTENCE_END_RE = re.compile(r"[。！？!?](?:\s*\[\d{1,2}\])*|\.(?=\s)|\n")
@@ -149,6 +163,8 @@ def build_grounded_prompt(
     parts.append(
         f"使用者問題：{query}\n{lang_hint}" "每一句標了 [n] 的話，都必須能在第 n 篇的內容裡找到依據；找不到就刪掉那句，或改寫成「我的推測：」。"
     )
+    if full_text and _WANTS_PLAIN.search(query):
+        parts.append(_PLAIN)
     return "\n\n".join(parts)
 
 
@@ -173,16 +189,19 @@ def flag_unchecked_commands(answer: str, sources: str) -> str:
     return f"{answer}\n\n{_UNCHECKED if _is_chinese(answer) else _UNCHECKED_EN}"
 
 
-def _clean_answer(text: Optional[str], cut_off: bool = False) -> Optional[str]:
+def _clean_answer(
+    text: Optional[str], cut_off: bool = False, one_article: bool = False
+) -> Optional[str]:
     if not text:
         return None
     # Some models cite as 【1】 or 【1†source】 instead of [1].
     cleaned = re.sub(r"[【［](\d{1,2})[^】］\d]*[】］]", r"[\1]", text.strip())
-    cleaned = re.sub(
-        r"\[(\d{1,2}(?:\s*[,、]\s*\d{1,2})+)\]",
-        lambda m: "".join(f"[{n}]" for n in re.findall(r"\d+", m[1])),
-        cleaned,
-    )
+    if not one_article:  # with one, [1, 2, 3] is an example from the article
+        cleaned = re.sub(
+            r"\[(\d{1,2}(?:\s*[,、]\s*\d{1,2})+)\]",
+            lambda m: "".join(f"[{n}]" for n in re.findall(r"\d+", m[1])),
+            cleaned,
+        )
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```[a-zA-Z]*\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned).strip()
@@ -292,14 +311,12 @@ async def synthesize_grounded_answer(
         choice = response.choices[0]
         raw = choice.message.content
         cut_off = choice.finish_reason == "length"
-        if raw and full_text and not _CITATION_RE.search(raw):
-            # About one article and quoting it: the quote is the source.
-            quoted = keep_real_quotes(raw, full_text)
-            if re.search(r"^> ", quoted, flags=re.MULTILINE):
-                raw = f"{quoted} [1]"
+        if raw and full_text and not _CITATION_RE.search(raw) and GENERAL_KNOWLEDGE not in raw:
+            # It was given the text of one article, so there is only one possible source.
+            raw = f"{raw.rstrip()} [1]"
         if raw and full_text:
             raw = raw.replace("摘要沒有提到", "文章沒有提到").replace("摘要未提到", "文章沒有提到")
-        answer = _clean_answer(raw, cut_off)
+        answer = _clean_answer(raw, cut_off, one_article=bool(full_text))
         if not answer or answer in (NOT_FOUND, NOT_FOUND_EN):
             return answer
         return flag_unchecked_commands(keep_real_quotes(answer, full_text), user_prompt)

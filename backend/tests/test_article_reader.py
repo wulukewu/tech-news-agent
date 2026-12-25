@@ -97,7 +97,7 @@ def test_guide_is_checked_against_the_article():
     assert guide.points == ["編譯快 12.5%"]
     assert guide.quotes == ["Rust 1.99 makes builds 12.5% faster."]
     assert guide.section == "How to upgrade"
-    assert len(guide.prerequisites) == 3
+    assert len(guide.prerequisites) == article_reader.MAX_POINTS
     assert reading.depth == depth_index("guide", 3, 2, 5)
 
     invented = article_reader._parse(json.dumps({**REPLY, "section": "Nope"}), content, False)
@@ -145,7 +145,13 @@ def client_with(row):
 
 @pytest.mark.asyncio
 async def test_a_stored_guide_costs_nothing():
-    stored = {"basis": "full", "verdict": "V", "points": ["P"], "quotes": ["Q"]}
+    stored = {
+        "basis": "full",
+        "verdict": "V",
+        "points": ["P"],
+        "quotes": ["Q"],
+        "version": article_reader.GUIDE_VERSION,
+    }
     client, table = client_with({"title": "T", "reading_guide": stored})
     guide = await article_reader.get_guide(client, "a1")
     assert guide.verdict == "V"
@@ -244,11 +250,15 @@ async def test_catching_up_stops_when_the_quota_is_used_up():
         ("saves alot of work when you read data", "It saves a lot of work when you read data."),
         ("Reads drop to constant time in every case", None),
         ("read data", None),
+        (
+            "Something invented. It saves a lot of work when you read data.",
+            "It saves a lot of work when you read data.",
+        ),
     ],
 )
 def test_quotes_are_replaced_by_the_real_sentence(quote, found):
     content = "First line here.\nWe tried it. It saves a lot of work when you read data."
-    assert article_reader._find_sentence(quote, content) == found
+    assert article_reader._find_quote(quote, content) == found
 
 
 @pytest.mark.asyncio
@@ -303,10 +313,12 @@ async def test_unusable_replies_are_not_repeated_every_hour():
 
 
 @pytest.mark.asyncio
-async def test_a_guide_without_quotes_is_remade_but_kept_when_the_ai_is_busy():
+async def test_an_older_guide_is_remade_but_kept_when_the_ai_is_busy(monkeypatch):
     old = {"basis": "full", "verdict": "Old", "points": ["P"]}
     row = {"title": "T", "url": "https://x", "content": BODY, "reading_guide": old}
     client, table = client_with(row)
+    # The page is gone by now, so the stored text is used.
+    monkeypatch.setattr(article_reader, "fetch_content", AsyncMock(return_value=None))
     with patch.object(article_reader, "LLMService", return_value=llm_replying(REPLY)):
         assert (await article_reader.get_guide(client, "a1")).quotes
     table.update.reset_mock()
@@ -324,3 +336,76 @@ def test_a_guide_is_always_in_chinese():
     ).guide
     assert guide.points == ["編譯快 12.5%"]
     assert guide.verdict == "編譯快 12.5%"
+
+
+POST = f"""<html><body><main><h1>How I build plugins</h1>
+<p>{"My process for shipping a plugin. " * 8}<a href="https://other.example/video">Video</a></p>
+<h2>Recent articles</h2><ul>{"".join(f'<li><a href="/p{i}">Older post {i}</a> - 2026</li>' for i in range(30))}</ul>
+</main></body></html>"""
+LINKED = f"<html><body><article><h1>Transcript</h1><p>{'First we create the project. ' * 60}</p></article></body></html>"
+
+
+async def fetch(pages):
+    async def download(url):
+        page = pages[url]
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+    with patch.object(article_content, "_download", download):
+        return await article_content.fetch_content("https://blog.example/post")
+
+
+@pytest.mark.asyncio
+async def test_a_short_post_is_read_with_what_it_links_to():
+    text = await fetch({"https://blog.example/post": POST, "https://other.example/video": LINKED})
+    assert "My process" in text
+    assert "First we create the project." in text
+    assert "Older post" not in text and "Recent articles" not in text
+    assert article_content.linked_url(text) == "https://other.example/video"
+    assert not any("other.example" in heading for heading in article_content.headings(text))
+
+
+@pytest.mark.asyncio
+async def test_a_short_post_still_counts_when_its_link_does_not_load():
+    down = httpx.ConnectTimeout("slow")
+    text = await fetch({"https://blog.example/post": POST, "https://other.example/video": down})
+    assert "My process" in text
+    assert article_content.linked_url(text) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "links",
+    [
+        ["https://x.com/a", "https://www.youtube.com/watch?v=1", "https://en.wikipedia.org/wiki/B"],
+        [f"https://news{i}.example/" for i in range(12)],  # a newsletter, not a link post
+    ],
+)
+async def test_links_that_are_not_the_original_are_not_followed(links):
+    anchors = "".join(f'<a href="{link}">Story</a> ' for link in links)
+    page = f"<html><body><main><p>{'Short news of today. ' * 45}{anchors}</p></main></body></html>"
+    text = await fetch({"https://blog.example/post": page})  # any other address raises KeyError
+    assert text and article_content.linked_url(text) is None
+
+
+def test_plain_words_are_kept_only_when_they_match_the_article():
+    def plain(text):
+        reply = json.dumps({**REPLY, "plain": text})
+        return article_reader._parse(reply, article_content.extract_text(PAGE), False).guide.plain
+
+    assert plain("像換了更快的印表機") == "像換了更快的印表機"
+    assert plain("快了 80%") is None
+    assert plain("A faster printer") is None
+
+
+@pytest.mark.parametrize(
+    ("heading", "title", "same"),
+    [
+        ("How I build plugins", "How I build plugins (Advent Day 25)", True),
+        ("Getting started", "How I build plugins (Advent Day 25)", False),
+        ("plugins", "How I build plugins (Advent Day 25)", False),
+    ],
+)
+def test_the_title_is_not_a_section_worth_reading(heading, title, same):
+    assert article_reader._same_name(heading, title) is same
