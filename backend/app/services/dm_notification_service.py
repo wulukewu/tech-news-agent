@@ -7,7 +7,6 @@ DM 通知服務
 import asyncio
 import logging
 from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -16,7 +15,7 @@ import discord
 from app.core.config import settings
 from app.core.exceptions import SupabaseServiceError
 from app.schemas.article import ArticleSchema
-from app.services.stack_service import StackAlert, StackItem, describe, get_stack, urgent
+from app.services.stack_service import StackAlert, StackItem, describe, get_stack, news
 from app.services.supabase_service import SupabaseService
 from app.services.today_picks import TodayPick, TodayPicks, get_today_picks
 
@@ -213,12 +212,9 @@ class DMNotificationService:
                 for_digest=True,
                 min_depth=min_depth,
             )
-            # A daily message only repeats old news, such as support that ended, on Mondays.
-            today = datetime.now(UTC).date()
-            fresh_only = frequency == "daily" and today.weekday() != 0
-            stack = urgent(
+            stack = news(
                 await get_stack(supabase.client, str(user_id)),
-                since=today - timedelta(days=1) if fresh_only else None,
+                days=1 if frequency == "daily" else DIGEST_WINDOWS.get(frequency, (7,))[-1],
             )
             if not picks.articles and not stack:
                 logger.info(f"No articles found for user {discord_id}, skipping DM")

@@ -389,7 +389,7 @@ async def test_own_stack_question_is_answered_with_facts_and_no_model():
     ):
         result = await run_search(ctx)
     model.assert_not_called()
-    assert "**Proxmox VE 8** [已在 2026-08-31 停止支援" in result.answer
+    assert "**Proxmox VE 8** [原廠已在 2026-08-31 停止支援]" in result.answer
     assert "- 重點 [1]" in result.answer
     assert "查不到版本資料：mystery" in result.answer
     assert result.articles == [found]

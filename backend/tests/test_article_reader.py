@@ -10,7 +10,7 @@ import pytest
 from openai import APIConnectionError
 
 from app.core.ai_busy import AIBusyError
-from app.schemas.article import ArticleSchema, without_guesses
+from app.schemas.article import ArticleSchema, current_guide, trusted_summary
 from app.services import article_content, article_reader
 from app.services.article_depth import depth_index
 
@@ -212,7 +212,7 @@ def test_a_guide_with_only_invented_figures_is_refused():
 
 def recent(count):
     client = MagicMock()
-    query = client.table.return_value.select.return_value.is_.return_value
+    query = client.table.return_value.select.return_value.or_.return_value
     query.order.return_value.limit.return_value.execute.return_value.data = [
         {"id": f"a{i}"} for i in range(count)
     ]
@@ -264,17 +264,42 @@ async def test_reading_an_old_article_replaces_its_guessed_summary():
 
 
 @pytest.mark.parametrize(
-    ("summary", "shown"),
+    ("summary", "published", "guide", "shown"),
     [
-        ("作者把鳥類照片放上部落格。", True),
-        ("Kubernetes 可能不會再支援 cgroup v1，影響舊系統。", True),
-        ("這篇文章可能探討 AI 趨勢。", False),
-        ("由於缺乏具體內容，無法判斷細節。", False),
-        (None, False),
+        ("作者把鳥類照片放上部落格。", "2026-12-01T00:00:00Z", None, True),
+        ("Kubernetes 可能不會再支援 cgroup v1，影響舊系統。", "2026-12-01", None, True),
+        ("這篇文章可能探討 AI 趨勢。", "2026-12-01", None, False),
+        ("由於缺乏具體內容，無法判斷細節。", None, None, False),
+        # From when the model only saw the title: sounding sure means nothing
+        ("這是結合 AI 的平台。", "2026-05-01", None, False),
+        ("這是結合 AI 的平台。", "2026-05-01", {"basis": "summary"}, False),
+        ("讀過之後寫的摘要。", "2026-05-01", {"verdict": "V"}, True),
+        (None, None, None, False),
     ],
 )
-def test_guessed_summaries_are_not_shown(summary, shown):
-    assert bool(without_guesses(summary)) is shown
+def test_made_up_summaries_are_not_shown(summary, published, guide, shown):
+    assert bool(trusted_summary(summary, published, guide)) is shown
+
+
+def test_guides_without_quotes_are_not_shown():
+    assert current_guide({"basis": "full", "verdict": "V", "points": ["P"]}) is None
+    assert current_guide({"basis": "full", "quotes": ["Q"]})
+    assert current_guide({"basis": "summary"})
+
+
+@pytest.mark.asyncio
+async def test_unusable_replies_are_not_repeated_every_hour():
+    client, table = client_with(
+        {"title": "T", "url": "https://x", "content": BODY, "reading_guide": None}
+    )
+    with (
+        patch.object(article_reader, "LLMService", return_value=llm_replying({"nonsense": 1})),
+        patch.object(article_reader, "is_background", return_value=True),
+        patch.object(article_reader.background_pacer, "wait", AsyncMock()),
+    ):
+        guide = await article_reader.get_guide(client, "a1")
+    assert guide.basis == "summary"
+    assert table.update.call_args.args[0]["reading_guide"]["basis"] == "summary"
 
 
 @pytest.mark.asyncio
@@ -289,3 +314,13 @@ async def test_a_guide_without_quotes_is_remade_but_kept_when_the_ai_is_busy():
     with patch.object(article_reader, "LLMService", return_value=llm_replying(error=error)):
         assert (await article_reader.get_guide(client, "a1")).verdict == "Old"
     table.update.assert_not_called()
+
+
+def test_a_guide_is_always_in_chinese():
+    english = {"text": "Builds are faster", "quote": "Rust 1.99 makes builds 12.5% faster."}
+    reply = {**REPLY, "verdict": "Rust builds faster", "points": [english, REPLY["points"][0]]}
+    guide = article_reader._parse(
+        json.dumps(reply), article_content.extract_text(PAGE), False
+    ).guide
+    assert guide.points == ["編譯快 12.5%"]
+    assert guide.verdict == "編譯快 12.5%"

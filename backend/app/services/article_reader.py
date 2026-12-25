@@ -57,6 +57,10 @@ points 給三個，只寫 quote 明說的事，不要推論影響或加上原文
 prerequisites 最多 3 個，只列初學者會卡住的；一般人都懂就給空陣列。"""
 
 
+# Repeated last because an English article otherwise pulls the reply into English.
+_REMINDER = "（以上是文章。只有 quote 照抄原文，其他欄位一律用台灣的繁體中文寫。）"
+
+
 class Prerequisite(BaseModel):
     term: str
     meaning: str
@@ -110,6 +114,10 @@ def _find_sentence(quote: str, content: str) -> str | None:
     return best.strip(" -#")[:400] if best and best_score >= 0.6 else None
 
 
+def _is_chinese(text: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text))
+
+
 def _figures_exist(point: str, content: str) -> bool:
     """Percentages, decimals and O(n) are copied, never derived, so they must be in the text."""
     return all(n in content for n in re.findall(r"O\([^)]*\)|\d+\.\d+|\d+(?=\s*%)", point))
@@ -126,9 +134,11 @@ def _parse(raw: str, content: str, partial: bool) -> _Reading:
             (point.get("text"), point.get("quote")) if isinstance(point, dict) else ("", "")
         )
         sentence = _find_sentence(str(quote or ""), content)
-        if text and sentence and _figures_exist(text, content):
+        if text and _is_chinese(text) and sentence and _figures_exist(text, content):
             guide.points.append(_tidy(text))
             guide.quotes.append(sentence)
+    if not _is_chinese(guide.verdict) and guide.points:
+        guide.verdict = guide.points[0]
     if not guide.verdict or not guide.points:
         raise ValueError("The guide has no verdict or no point found in the article")
     guide.basis = "partial" if partial else "full"
@@ -166,7 +176,7 @@ async def _read(llm: LLMService, title: str, content: str) -> _Reading | None:
             model=llm.summarize_model,
             messages=[
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": f"標題：{title}\n{note}\n{text}"},
+                {"role": "user", "content": f"標題：{title}\n{note}\n{text}\n\n{_REMINDER}"},
             ],
             response_format={"type": "json_object"},
             temperature=0.2,
@@ -237,7 +247,8 @@ async def read_recent_articles(client: Any, limit: int = 5) -> int:
     rows = (
         client.table("articles")
         .select("id")
-        .is_("reading_guide", "null")
+        # No guide, or one from before points had to be found in the text
+        .or_("reading_guide.is.null,reading_guide->quotes.is.null")
         .order("published_at", desc=True, nullsfirst=False)
         .limit(limit * 4)  # some pages cannot be read, which costs no quota
         .execute()
@@ -295,6 +306,12 @@ async def get_guide(client: Any, article_id: str) -> ReadingGuide | None:
             _reading_now.pop(article_id, None)
 
 
+def _store_guide(client: Any, article_id: str, guide: ReadingGuide, **update: Any) -> None:
+    client.table("articles").update({"reading_guide": guide.model_dump(), **update}).eq(
+        "id", article_id
+    ).execute()
+
+
 async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | None:
     rows = (
         client.table("articles")
@@ -321,12 +338,16 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
         try:
             reading = await _read(LLMService(), rows[0]["title"], content)
         except AIBusyError:
-            if stored:
+            if stored and not is_background():
                 return stored
             raise
-        if reading is None and stored:
+        if reading is None and stored and not is_background():
             return stored
         if reading is None:
+            if is_background():
+                # Not tried again every hour; the summary stays.
+                _store_guide(client, article_id, ReadingGuide(basis="summary"))
+                return ReadingGuide(basis="summary")
             raise AIBusyError()
         guide = reading.guide
         # Replaces what was written from the title and a teaser.
@@ -338,7 +359,5 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
         }
     else:
         guide, update = ReadingGuide(basis="summary"), {}
-    client.table("articles").update({"reading_guide": guide.model_dump(), **update}).eq(
-        "id", article_id
-    ).execute()
+    _store_guide(client, article_id, guide, **update)
     return guide

@@ -1305,8 +1305,16 @@
     "sources": "From endoflife.date, GitHub and the CISA list of exploited vulnerabilities, not written by AI.",
     "more": "{count} more",
     "alert-exploited": "{label} is being exploited (listed {date}). Check your version",
-    "alert-eol": "reached end of support on {date}. No more security updates",
+    "alert-eol": "reached end of support on {date}",
     "alert-eol_soon": "reaches end of support on {date}",
-    "alert-release": "{label} was released on {date}"
+    "alert-release": "{label} was released on {date}",
+    "supported": "Still supported: {versions}",
+    "dismiss": "Got it",
+    "undo": "Put back",
+    "show-done": "{count} dealt with",
+    "hide-done": "Hide those dealt with",
+    "all-done": "Nothing new.",
+    "also": "Also in this product: {list}",
+    "distribution": "Packages from a distribution such as Ubuntu get security updates from it, on other dates."
   }
 }

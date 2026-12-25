@@ -4,7 +4,7 @@ import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
 import TodayPage from '@/app/app/today/page';
 import { fetchToday } from '@/lib/api/articles';
 import { batchUnsubscribe, fetchFeeds } from '@/lib/api/feeds';
-import { fetchStack, saveStack } from '@/lib/api/stack';
+import { dismissAlert, fetchStack, saveStack } from '@/lib/api/stack';
 import type { TodayPick } from '@/types/article';
 import type { Feed } from '@/types/feed';
 import type { StackItem } from '@/types/stack';
@@ -19,6 +19,7 @@ vi.mock('@/lib/api/articles', () => ({ fetchToday: vi.fn(), fetchReadingGuide: v
 vi.mock('@/lib/api/stack', () => ({
   fetchStack: vi.fn(),
   saveStack: vi.fn(),
+  dismissAlert: vi.fn().mockResolvedValue(undefined),
   fetchStackNames: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/lib/api/feeds', () => ({ fetchFeeds: vi.fn(), batchUnsubscribe: vi.fn() }));
@@ -57,7 +58,17 @@ const PROXMOX: StackItem = {
   known: true,
   latest: '9.3',
   alerts: [
-    { kind: 'eol', label: '8', date: '2026-08-31', url: 'https://example.com/eol', major: false },
+    {
+      id: 'pve|eol|8',
+      kind: 'eol',
+      label: '8',
+      date: '2026-08-31',
+      url: 'https://example.com/eol',
+      major: false,
+      supported: ['9'],
+      also: [],
+      dismissed: false,
+    },
   ],
   articles: [],
 };
@@ -150,10 +161,9 @@ describe('TodayPage', () => {
     await waitFor(() =>
       expect(vi.mocked(saveStack).mock.calls[0][0]).toEqual(['Docker', 'Proxmox VE 8', 'k3s'])
     );
-    expect(await screen.findByRole('link', { name: /Proxmox VE 8/ })).toHaveAttribute(
-      'href',
-      'https://example.com/eol'
-    );
+    expect(
+      await screen.findByRole('link', { name: /reached end of support on 2026-08-31/ })
+    ).toHaveAttribute('href', 'https://example.com/eol');
   });
 
   it('says plainly when nothing changed', async () => {
@@ -169,5 +179,17 @@ describe('TodayPage', () => {
     expect(fetchToday).toHaveBeenCalledWith(['old']);
     const shown = JSON.parse(localStorage.getItem('today-shown') ?? '{}');
     expect(Object.keys(shown).sort()).toEqual(['1', '2', '3']);
+  });
+
+  it('puts away what has been dealt with, and can bring it back', async () => {
+    vi.mocked(fetchStack).mockResolvedValue([PROXMOX]);
+    render(<TodayPage />);
+    expect(await screen.findByText(/Still supported: 9/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Got it/ }));
+    expect(await screen.findByText('Nothing new.')).toBeInTheDocument();
+    expect(dismissAlert).toHaveBeenCalledWith('pve|eol|8', true);
+    fireEvent.click(screen.getByRole('button', { name: '1 dealt with' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Put back/ }));
+    await waitFor(() => expect(dismissAlert).toHaveBeenLastCalledWith('pve|eol|8', false));
   });
 });

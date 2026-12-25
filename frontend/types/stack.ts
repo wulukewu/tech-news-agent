@@ -8,6 +8,13 @@ export interface StackAlert {
   url: string | null;
   /** Of a release: more than a patch */
   major: boolean;
+  /** When support ends: the newest versions still supported */
+  supported: string[];
+  /** Of flaws under attack: the earlier ones in the same product */
+  also: string[];
+  /** Identifies the alert when marking it as dealt with */
+  id: string;
+  dismissed: boolean;
 }
 
 export interface StackItem {

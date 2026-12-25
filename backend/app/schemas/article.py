@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_serializer, model_validator
 
 
 class RSSSource(BaseModel):
@@ -38,9 +38,25 @@ _GUESS = re.compile(
 )
 
 
-def without_guesses(summary: str | None) -> str | None:
-    """The summary, or None when the model was guessing what the article says."""
-    return None if summary and _GUESS.search(summary) else summary
+# Until this day the model was given the title and nothing else.
+_TITLE_ONLY_BEFORE = "2026-05-18"
+
+
+def current_guide(guide: dict | None) -> dict | None:
+    """The reading guide, unless it is from before its points had to be found in the text."""
+    return guide if guide and (guide.get("quotes") or guide.get("basis") == "summary") else None
+
+
+def trusted_summary(
+    summary: str | None, published_at: datetime | str | None, guide: dict | None
+) -> str | None:
+    """The summary, or None when it was made up from the title."""
+    if (guide or {}).get("verdict"):
+        return summary  # written after reading the article
+    day = str(published_at or "")[:10]
+    if (day and day < _TITLE_ONLY_BEFORE) or (summary and _GUESS.search(summary)):
+        return None
+    return summary
 
 
 class ArticleSchema(BaseModel):
@@ -157,11 +173,6 @@ class ArticleResponse(BaseModel):
         None, description="1秒核心技術精華", serialization_alias="actionableTakeaway"
     )
 
-    @field_validator("ai_summary", "actionable_takeaway")
-    @classmethod
-    def _no_guesses(cls, value: str | None) -> str | None:
-        return without_guesses(value)
-
     reading_guide: dict | None = Field(
         None, description="AI 導讀", serialization_alias="readingGuide"
     )
@@ -175,6 +186,14 @@ class ArticleResponse(BaseModel):
     )
 
     model_config = ConfigDict(populate_by_name=True, by_alias=True)
+
+    @model_validator(mode="after")
+    def _only_what_the_ai_read(self) -> "ArticleResponse":
+        for name in ("ai_summary", "actionable_takeaway"):
+            value = trusted_summary(getattr(self, name), self.published_at, self.reading_guide)
+            setattr(self, name, value)
+        self.reading_guide = current_guide(self.reading_guide)
+        return self
 
     @field_serializer("published_at")
     def serialize_published_at(self, value: datetime | None, _info) -> str | None:

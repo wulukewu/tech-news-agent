@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.schemas.article import ArticleResponse
-from app.services.stack_service import get_items, mentions, split_version
+from app.services.stack_service import get_items, mentions, related_names, split_version
 
 MAX_PICKS = 5
 MIN_PICKS = 3
@@ -80,7 +80,7 @@ def _reason(
     row: dict[str, Any], stack: list[str], skills: list[str], saved: Counter[str]
 ) -> PickReason | None:
     for name in stack:
-        if _mentions(row, name):
+        if any(_mentions(row, related) for related in related_names(name)):
             return PickReason(kind="stack", value=name)
     for skill in skills:
         if _mentions(row, skill):
@@ -104,11 +104,13 @@ def choose(
 ) -> list[tuple[dict[str, Any], PickReason | None]]:
     """The best rows, without letting one source or topic take over."""
 
+    wanted = [related for name in stack for related in related_names(name)] + skills
+
     def score(row: dict[str, Any]) -> float:
         guide = row.get("reading_guide") or {}
         age_days = (now - _published(row)).total_seconds() / 86400
         return (
-            (3 if any(_mentions(row, name) for name in stack + skills) else 0)
+            (3 if any(_mentions(row, name) for name in wanted) else 0)
             + 0.4 * min(saved[row["feeds"]["category"]], 5)
             + (1.5 if guide.get("verdict") else 0)
             + (1 if _SECURITY.search(row["title"]) else 0.6 if _RELEASE.search(row["title"]) else 0)

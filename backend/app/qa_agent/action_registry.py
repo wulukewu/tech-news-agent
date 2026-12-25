@@ -19,6 +19,7 @@ the caller wraps it into QAQueryResponse once).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -227,7 +228,9 @@ async def _own_stack_answer(ctx: ActionContext) -> ActionResult:
         )
         return ActionResult(insights=[text], intent="question", answer=text)
 
-    lines = [f"- {describe(item, a, english)}" for item in items for a in item.alerts]
+    lines = [
+        f"- {describe(item, a, english)}" for item in items for a in item.alerts if not a.dismissed
+    ]
     found = {article.id: article for item in items for article in item.articles}
     articles = (await helpers._articles_by_id(list(found)))[:5] if found else []
     parts = []
@@ -255,6 +258,27 @@ async def _own_stack_answer(ctx: ActionContext) -> ActionResult:
     )
 
 
+async def _own_stack_note(ctx: ActionContext) -> str:
+    """What the user runs, so that "does this affect me?" can be answered."""
+    from app.services.stack_service import describe, get_stack
+
+    try:
+        items = await get_stack(ctx.supabase.client, ctx.user_id)
+    except Exception as exc:  # noqa: BLE001 - the question can be answered without it
+        logger.warning(f"Could not load the technologies of the user: {exc}")
+        return ""
+    if not items:
+        return ""
+    lines = [item.name for item in items]
+    lines += [
+        re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", describe(item, alert))
+        for item in items
+        for alert in item.alerts
+        if alert.kind != "release"
+    ]
+    return "\n（使用者在用的技術，可以直接引用，不需要標編號。文章要求的版本比使用者的新時要明說：" + "；".join(lines) + "）"
+
+
 async def run_search(ctx: ActionContext) -> ActionResult:
     from app.api._qa_helpers import _get_article_index_stats
     from app.core.ai_busy import AIBusyError
@@ -264,7 +288,7 @@ async def run_search(ctx: ActionContext) -> ActionResult:
         keep_cited,
         synthesize_grounded_answer,
     )
-    from app.qa_agent.query_routing import about_own_stack
+    from app.qa_agent.query_routing import about_own_stack, concerns_user
 
     if ctx.article_id is None and about_own_stack(ctx.query):
         return await _own_stack_answer(ctx)
@@ -295,6 +319,8 @@ async def run_search(ctx: ActionContext) -> ActionResult:
     if outcome.mode == "previous" and len(articles) == 1:
         # The article is numbered [1] below, whatever its number was before.
         question += f"\n（使用者指的是《{articles[0].title}》）"
+    if concerns_user(ctx.query):
+        question += await _own_stack_note(ctx)
     answer: Optional[str] = None
     try:
         answer = await synthesize_grounded_answer(

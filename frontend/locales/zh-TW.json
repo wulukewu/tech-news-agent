@@ -1305,8 +1305,16 @@
     "sources": "資料來自 endoflife.date、GitHub 與 CISA 已遭利用漏洞清單，不是 AI 寫的。",
     "more": "再看 {count} 項",
     "alert-exploited": "{label} 已被實際攻擊（{date} 列入清單），請確認你的版本",
-    "alert-eol": "已在 {date} 停止支援，不再有安全更新",
-    "alert-eol_soon": "將在 {date} 停止支援",
-    "alert-release": "{date} 發布 {label}"
+    "alert-eol": "原廠已在 {date} 停止支援",
+    "alert-eol_soon": "原廠將在 {date} 停止支援",
+    "alert-release": "{date} 發布 {label}",
+    "supported": "仍受支援的版本：{versions}",
+    "dismiss": "知道了",
+    "undo": "放回來",
+    "show-done": "已知道的 {count} 項",
+    "hide-done": "收起已知道的",
+    "all-done": "沒有新的事。",
+    "also": "同產品還有：{list}",
+    "distribution": "如果你裝的是發行版（例如 Ubuntu）的套件，安全更新由發行版提供，日期可能不同。"
   }
 }

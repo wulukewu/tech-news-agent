@@ -5,7 +5,8 @@ Facts come from public lists, never from a model:
 - GitHub release feeds: anything written as owner/repo, plus a few common tools
 - CISA's list of vulnerabilities known to be exploited
 
-The user's list is kept in user_profiles.preferred_topics as "Name" or "Name 1.2".
+The user's list is kept in user_profiles.preferred_topics as "Name" or "Name 1.2", and
+the alerts they have dealt with in user_profiles.interaction_patterns.
 """
 
 import asyncio
@@ -26,7 +27,8 @@ logger = get_logger(__name__)
 MAX_ITEMS = 20
 NEW_DAYS = 14
 EOL_SOON_DAYS = 90
-EXPLOITED_DAYS = 60
+EXPLOITED_DAYS = 365
+MAX_DISMISSED = 200
 MAX_ARTICLES = 3
 
 _CATALOG_URL = "https://endoflife.date/api/v1/products"
@@ -46,6 +48,14 @@ _GITHUB = {
     "vite": "vitejs/vite",
     "helm": "helm/helm",
     "uv": "astral-sh/uv",
+    "litellm": "BerriAI/litellm",
+}
+# Distributions of another product: same versions, same support dates
+_FOLLOWS = {
+    "k3s": "kubernetes",
+    "k0s": "kubernetes",
+    "rke2": "kubernetes",
+    "microk8s": "kubernetes",
 }
 _REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 _PRERELEASE = re.compile(
@@ -62,6 +72,13 @@ class StackAlert(BaseModel):
     url: str | None = None
     # Of a release: more than a patch
     major: bool = False
+    # When support ends: the newest versions that are still supported
+    supported: list[str] = []
+    # Of flaws under attack: the earlier ones in the same product
+    also: list[str] = []
+    # Identifies the alert when the user says it is dealt with
+    id: str = ""
+    dismissed: bool = False
 
 
 class StackArticle(BaseModel):
@@ -227,20 +244,40 @@ def _is_patch(version: str) -> bool:
     return len(numbers) >= 3 and int(numbers[2]) > 0
 
 
-def product_status(product: dict[str, Any], version: str | None) -> tuple[str, list[StackAlert]]:
-    """The newest version, and what the user should know about theirs."""
-    releases = product["releases"]
-    newest = releases[0]
-    latest = (newest.get("latest") or {}).get("name") or newest["name"]
-    alerts: list[StackAlert] = []
-    mine = next((r for r in releases if version and _same_line(r["name"], version)), None)
+def _line(product: dict[str, Any], version: str | None) -> dict[str, Any] | None:
+    """The release line the user is on."""
+    if not version:
+        return None
+    return next((r for r in product["releases"] if _same_line(r["name"], version)), None)
 
-    if mine and (ends := mine.get("eolFrom")):
-        day = date.fromisoformat(ends)
-        if day <= _today() + timedelta(days=EOL_SOON_DAYS):
-            kind: Literal["eol", "eol_soon"] = "eol" if day <= _today() else "eol_soon"
-            url = (product.get("links") or {}).get("html")
-            alerts.append(StackAlert(kind=kind, label=mine["name"], date=day, url=url))
+
+def support_alert(product: dict[str, Any], version: str | None) -> StackAlert | None:
+    """When support for the version in use has ended or soon will."""
+    mine = _line(product, version)
+    if not mine or not mine.get("eolFrom"):
+        return None
+    day = date.fromisoformat(mine["eolFrom"])
+    if day > _today() + timedelta(days=EOL_SOON_DAYS):
+        return None
+    return StackAlert(
+        kind="eol" if day <= _today() else "eol_soon",
+        label=mine["name"],
+        date=day,
+        url=(product.get("links") or {}).get("html"),
+        supported=[
+            r["name"] for r in product["releases"] if r.get("isMaintained") and r is not mine
+        ][:3],
+    )
+
+
+def product_status(product: dict[str, Any], version: str | None) -> tuple[str, list[StackAlert]]:
+    """The newest build of the user's version, and what they should know about it."""
+    newest = product["releases"][0]
+    mine = _line(product, version)
+    current = (mine or newest).get("latest") or {}
+    latest = current.get("name") or (mine or newest)["name"]
+    support = support_alert(product, version)
+    alerts = [support] if support else []
 
     for release in [mine] if mine and mine is not newest else [newest]:
         build = release.get("latest") or {}
@@ -251,25 +288,28 @@ def product_status(product: dict[str, Any], version: str | None) -> tuple[str, l
             if alert and build["name"] != version:
                 alerts.append(alert)
     if mine and mine is not newest and newest.get("releaseDate"):
+        build = newest.get("latest") or {}
         alert = _release_alert(
-            latest, newest["releaseDate"], (newest.get("latest") or {}).get("link"), True
+            build.get("name") or newest["name"], newest["releaseDate"], build.get("link"), True
         )
         if alert:
             alerts.append(alert)
     return latest, alerts
 
 
-def _exploited_alerts(names: list[str], rows: list[dict[str, Any]]) -> list[StackAlert]:
-    return [
-        StackAlert(
-            kind="exploited",
-            label=row["cveID"],
-            date=date.fromisoformat(row["dateAdded"]),
-            url=f"https://nvd.nist.gov/vuln/detail/{row['cveID']}",
-        )
-        for row in rows
-        if mentions(f"{row['vendorProject']} {row['product']}", names)
-    ]
+def _exploited_alert(names: list[str], rows: list[dict[str, Any]]) -> StackAlert | None:
+    """One alert for all flaws of a product, or a single product would fill the list."""
+    found = [row for row in rows if mentions(f"{row['vendorProject']} {row['product']}", names)]
+    if not found:
+        return None
+    newest, *earlier = sorted(found, key=lambda row: row["dateAdded"], reverse=True)
+    return StackAlert(
+        kind="exploited",
+        label=newest["cveID"],
+        date=date.fromisoformat(newest["dateAdded"]),
+        url=f"https://nvd.nist.gov/vuln/detail/{newest['cveID']}",
+        also=[row["cveID"] for row in earlier],
+    )
 
 
 def _article(row: dict[str, Any]) -> StackArticle:
@@ -280,6 +320,12 @@ def _article(row: dict[str, Any]) -> StackArticle:
         url=row["url"],
         point=guide.get("verdict") or row.get("actionable_takeaway"),
     )
+
+
+def related_names(name: str) -> list[str]:
+    """What to look for in articles: k3s users care about Kubernetes."""
+    follows = _FOLLOWS.get(_plain(name))
+    return [name, follows.capitalize()] if follows else [name]
 
 
 def _names_in(row: dict[str, Any]) -> str:
@@ -297,26 +343,36 @@ async def _check(
     result = StackItem(name=item)
     names = [name]
 
+    follows = _FOLLOWS.get(_plain(name))
+    if follows and version and (product := await _product(follows)):
+        if alert := support_alert(product, version):
+            result.alerts.append(alert)
     entry = find_product(name, products)
     repo = name if _REPO.match(name) else _GITHUB.get(_plain(name))
     if entry:
         names += [entry["label"], *entry["aliases"]]
         if product := await _product(entry["name"]):
             result.known = True
-            result.latest, result.alerts = product_status(product, version)
+            result.latest, alerts = product_status(product, version)
+            result.alerts += alerts
     elif repo:
         names.append(repo.split("/")[1])
         releases = await _github_releases(repo)
         stable = [r for r in releases or [] if not _PRERELEASE.search(r["name"])]
+        own_line = [r for r in stable if version and _same_line(version, r["name"].lstrip("v"))]
         if stable:
-            newest = stable[0]
+            newest = (own_line or stable)[0]
             result.known = True
             result.latest = newest["name"]
             major = not _is_patch(newest["name"])
             if alert := _release_alert(newest["name"], newest["date"], newest["url"], major):
                 result.alerts.append(alert)
 
-    result.alerts = _exploited_alerts(names, exploited) + result.alerts
+    if flaws := _exploited_alert(names, exploited):
+        result.alerts.insert(0, flaws)
+    for alert in result.alerts:
+        alert.id = f"{item}|{alert.kind}|{alert.label}"
+    names += related_names(name)
     found = [row for row in articles if mentions(_names_in(row), names)]
     result.articles = [_article(row) for row in found[:MAX_ARTICLES]]
     return result
@@ -325,11 +381,30 @@ async def _check(
 # ---- the user's list
 
 
-def get_items(client: Any, user_id: str) -> list[str]:
+def _profile(client: Any, user_id: str) -> dict[str, Any]:
     rows = (
-        client.table("user_profiles").select("preferred_topics").eq("user_id", user_id).execute()
+        client.table("user_profiles")
+        .select("preferred_topics, interaction_patterns")
+        .eq("user_id", user_id)
+        .execute()
     ).data
-    return (rows[0].get("preferred_topics") or []) if rows else []
+    return rows[0] if rows else {}
+
+
+def get_items(client: Any, user_id: str) -> list[str]:
+    return _profile(client, user_id).get("preferred_topics") or []
+
+
+def dismiss(client: Any, user_id: str, alert_id: str, dismissed: bool) -> None:
+    """Remember that the user has dealt with an alert, or take that back."""
+    patterns = _profile(client, user_id).get("interaction_patterns") or {}
+    ids = [i for i in patterns.get("dismissed_alerts", []) if i != alert_id]
+    if dismissed:
+        ids = [*ids, alert_id][-MAX_DISMISSED:]
+    client.table("user_profiles").upsert(
+        {"user_id": user_id, "interaction_patterns": {**patterns, "dismissed_alerts": ids}},
+        on_conflict="user_id",
+    ).execute()
 
 
 def save_items(client: Any, user_id: str, items: list[str]) -> None:
@@ -352,17 +427,23 @@ def _recent_articles(client: Any) -> list[dict[str, Any]]:
 
 async def get_stack(client: Any, user_id: str) -> list[StackItem]:
     """Each technology of the user, those needing attention first."""
-    items = await asyncio.to_thread(get_items, client, user_id)
+    profile = await asyncio.to_thread(_profile, client, user_id)
+    items = profile.get("preferred_topics") or []
     if not items:
         return []
+    dismissed = set((profile.get("interaction_patterns") or {}).get("dismissed_alerts", []))
     products, exploited, articles = await asyncio.gather(
         catalog(), _exploited(), asyncio.to_thread(_recent_articles, client)
     )
     checked = await asyncio.gather(*(_check(item, products, exploited, articles) for item in items))
+    for item in checked:
+        for alert in item.alerts:
+            alert.dismissed = alert.id in dismissed
     urgency = {"exploited": 0, "eol": 1, "eol_soon": 2, "release": 3}
 
     def order(item: StackItem) -> int:
-        return min((urgency[a.kind] for a in item.alerts), default=4 if item.articles else 5)
+        open_alerts = [urgency[a.kind] for a in item.alerts if not a.dismissed]
+        return min(open_alerts, default=4 if item.articles else 5)
 
     return sorted(checked, key=order)
 
@@ -375,11 +456,11 @@ _WORDING = {
         "{label} is being exploited (listed {date}); check your version",
     ),
     "eol": (
-        "已在 {date} 停止支援，不再有安全更新",
-        "reached end of support on {date}; no more security updates",
+        "原廠已在 {date} 停止支援",
+        "reached end of support on {date}",
     ),
     "eol_soon": (
-        "將在 {date} 停止支援",
+        "原廠將在 {date} 停止支援",
         "reaches end of support on {date}",
     ),
     "release": ("{date} 發布 {label}", "{label} was released on {date}"),
@@ -392,15 +473,30 @@ def describe(item: StackItem, alert: StackAlert, english: bool = False) -> str:
         text = f"[{text}]({alert.url})"
     # Support ends for the version in use; a release or a flaw has its own number.
     name = item.name if alert.kind in ("eol", "eol_soon") else split_version(item.name)[0]
+    if alert.supported:
+        versions = ", ".join(alert.supported) if english else "、".join(alert.supported)
+        text += f" (still supported: {versions})" if english else f"（仍受支援：{versions}）"
+    if alert.also:
+        listed = ", ".join(alert.also) if english else "、".join(alert.also)
+        text += f" (also {listed})" if english else f"（還有 {listed}）"
     return f"**{name}** {text}"
 
 
-def urgent(items: list[StackItem], since: date | None = None) -> list[tuple[StackItem, StackAlert]]:
-    """Alerts worth a message: not mere patches and, with `since`, not already old news."""
+def news(items: list[StackItem], days: int) -> list[tuple[StackItem, StackAlert]]:
+    """Alerts worth a message: what became news in the last `days` days, without mere
+    patches and what the user has dealt with."""
+    since = _today() - timedelta(days=days)
+
+    def became_news(alert: StackAlert) -> bool:
+        if alert.kind != "eol_soon":
+            return since < alert.date <= _today()
+        # Once when it comes within sight, and twice more as it gets close
+        reminders = [alert.date - timedelta(days=n) for n in (EOL_SOON_DAYS, 30, 7)]
+        return any(since < day <= _today() for day in reminders)
+
     return [
         (item, alert)
         for item in items
         for alert in item.alerts
-        if (alert.kind != "release" or alert.major)
-        and (since is None or since <= alert.date <= _today())
+        if not alert.dismissed and (alert.kind != "release" or alert.major) and became_news(alert)
     ]

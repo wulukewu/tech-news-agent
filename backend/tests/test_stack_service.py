@@ -24,6 +24,7 @@ def release(name, latest, built, eol=None, started="2026-01-01"):
         "name": name,
         "releaseDate": started,
         "eolFrom": eol,
+        "isMaintained": eol is None or eol > "2026-12-25",
         "latest": {"name": latest, "date": built, "link": "https://x"},
     }
 
@@ -88,9 +89,13 @@ def test_find_product(name, found):
     ],
 )
 def test_product_status(version, expected):
-    latest, alerts = stack.product_status(KUBERNETES, version)
-    assert latest == "1.38.0"
+    _, alerts = stack.product_status(KUBERNETES, version)
     assert [(a.kind, a.label, a.major) for a in alerts] == expected
+
+
+def test_latest_is_that_of_the_version_in_use():
+    assert stack.product_status(KUBERNETES, None)[0] == "1.38.0"
+    assert stack.product_status(KUBERNETES, "1.35")[0] == "1.35.9"
 
 
 @pytest.mark.parametrize(
@@ -124,6 +129,7 @@ def pages(url):
     if "github.com" in url:
         return httpx.Response(200, text=ATOM)
     rows = [
+        {"vendorProject": "Rancher", "product": "k3s", "cveID": "CVE-2", "dateAdded": "2026-11-20"},
         {"vendorProject": "Rancher", "product": "k3s", "cveID": "CVE-1", "dateAdded": "2026-12-20"},
         {"vendorProject": "Rancher", "product": "k3s", "cveID": "CVE-0", "dateAdded": "2020-01-01"},
     ]
@@ -134,7 +140,7 @@ async def check(items, get):
     article = {"id": "a1", "title": "Kubernetes news", "url": "https://x", "reading_guide": None}
     with (
         patch.object(stack, "_get", get),
-        patch.object(stack, "get_items", return_value=items),
+        patch.object(stack, "_profile", return_value={"preferred_topics": items}),
         patch.object(stack, "_recent_articles", return_value=[article]),
     ):
         return await stack.get_stack(MagicMock(), "u1")
@@ -153,6 +159,7 @@ async def test_most_urgent_first_and_unknown_names_are_admitted():
         ("exploited", "CVE-1"),
         ("release", "v1.37.4+k3s1"),  # not the release candidate
     ]
+    assert items[0].alerts[0].also == ["CVE-2"]
     assert [a.title for a in items[1].articles] == ["Kubernetes news"]
 
     calls = get.await_count
@@ -169,21 +176,62 @@ async def test_sources_that_are_down_do_not_break_the_page():
     ]
 
 
-def test_urgent_leaves_out_patches_and_old_news():
-    def alert(kind, day, major=False):
-        return StackAlert(kind=kind, label="x", date=day, major=major)
+def test_news_is_only_what_is_new_and_open():
+    def alert(kind, day, **extra):
+        return StackAlert(kind=kind, label="x", date=day, **extra)
 
-    item = StackItem(
-        name="k3s",
-        alerts=[
-            alert("eol", date(2026, 8, 1)),
-            alert("eol_soon", date(2027, 1, 1)),
-            alert("release", TODAY),
-            alert("release", TODAY, major=True),
-        ],
-    )
-    assert [a.kind for _, a in stack.urgent([item])] == ["eol", "eol_soon", "release"]
-    assert [a.kind for _, a in stack.urgent([item], since=TODAY)] == ["release"]
+    old = alert("eol", date(2026, 8, 1))
+    ended = alert("eol", date(2026, 12, 22))
+    in_sight = alert("eol_soon", date(2027, 3, 23))  # 88 days left
+    known = alert("eol_soon", date(2027, 3, 1))  # 66 days left
+    patch_release = alert("release", TODAY)
+    release = alert("release", TODAY, major=True)
+    done = alert("exploited", TODAY, dismissed=True)
+    item = StackItem(name="k3s", alerts=[old, ended, in_sight, known, patch_release, release, done])
+    assert [a for _, a in stack.news([item], days=7)] == [ended, in_sight, release]
+    assert [a for _, a in stack.news([item], days=1)] == [release]
+
+
+@pytest.mark.asyncio
+async def test_k3s_follows_kubernetes_support():
+    [item] = await check(["k3s 1.35"], AsyncMock(side_effect=pages))
+    support = next(a for a in item.alerts if a.kind == "eol_soon")
+    assert support.date == date(2027, 2, 28)
+    assert support.supported == ["1.38", "1.37"]
+    assert [a.title for a in item.articles] == ["Kubernetes news"]
+
+
+@pytest.mark.asyncio
+async def test_dismissed_alerts_are_marked_and_no_longer_urgent():
+    profile = {
+        "preferred_topics": ["k3s 1.35", "Kubernetes 1.38"],
+        "interaction_patterns": {
+            "dismissed_alerts": ["k3s 1.35|exploited|CVE-1", "k3s 1.35|eol_soon|1.35"]
+        },
+    }
+    with (
+        patch.object(stack, "_get", AsyncMock(side_effect=pages)),
+        patch.object(stack, "_profile", return_value=profile),
+        patch.object(stack, "_recent_articles", return_value=[]),
+    ):
+        items = await stack.get_stack(MagicMock(), "u1")
+    k3s = next(i for i in items if i.name == "k3s 1.35")
+    assert {a.kind for a in k3s.alerts if a.dismissed} == {"exploited", "eol_soon"}
+
+
+def test_dismissing_keeps_the_other_settings():
+    client = MagicMock()
+    profile = {"interaction_patterns": {"other": 1, "dismissed_alerts": ["a"]}}
+    with patch.object(stack, "_profile", return_value=profile):
+        stack.dismiss(client, "u1", "b", True)
+        stack.dismiss(client, "u1", "a", False)
+    saved = [
+        c.args[0]["interaction_patterns"] for c in client.table.return_value.upsert.call_args_list
+    ]
+    assert saved == [
+        {"other": 1, "dismissed_alerts": ["a", "b"]},
+        {"other": 1, "dismissed_alerts": []},
+    ]
 
 
 def test_update_is_tidied_and_limited():

@@ -2,12 +2,20 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarX, ExternalLink, PackageCheck, Pencil, ShieldAlert } from 'lucide-react';
+import {
+  CalendarX,
+  Check,
+  ExternalLink,
+  PackageCheck,
+  Pencil,
+  ShieldAlert,
+  Undo2,
+} from 'lucide-react';
 import { ROW_LIST } from '@/components/layout';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/contexts/I18nContext';
-import { fetchStack, saveStack } from '@/lib/api/stack';
+import { dismissAlert, fetchStack, saveStack } from '@/lib/api/stack';
 import { articleKeys } from '@/lib/hooks/useArticles';
 import { cn } from '@/lib/utils';
 import type { StackAlert, StackItem } from '@/types/stack';
@@ -15,6 +23,7 @@ import { StackEditor } from './StackEditor';
 
 export const stackKey = ['stack', 'items'] as const;
 const SHOWN = 5;
+const URGENCY: StackAlert['kind'][] = ['exploited', 'eol', 'eol_soon', 'release'];
 
 const LOOK = {
   exploited: { icon: ShieldAlert, tone: 'text-destructive' },
@@ -29,6 +38,7 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [showDone, setShowDone] = useState(false);
   const {
     data: items,
     isLoading,
@@ -46,6 +56,22 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
       setEditing(false);
     },
   });
+
+  const dismiss = useMutation({
+    mutationFn: ({ id, dismissed }: StackAlert) => dismissAlert(id, !dismissed),
+    // At once, and undone when the server refuses
+    onMutate: ({ id }) => toggleDismissed(id),
+    onError: (_error, { id }) => toggleDismissed(id),
+  });
+  const toggleDismissed = (id: string) =>
+    queryClient.setQueryData<StackItem[]>(stackKey, (old) =>
+      old?.map((item) => ({
+        ...item,
+        alerts: item.alerts.map((alert) =>
+          alert.id === id ? { ...alert, dismissed: !alert.dismissed } : alert
+        ),
+      }))
+    );
 
   if (isLoading) return <Skeleton className="h-28 rounded-xl" />;
   // The articles below are still useful without this.
@@ -83,10 +109,14 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
     );
   }
 
-  const alerts = items.flatMap((item) => item.alerts.map((alert) => ({ item, alert })));
-  const shown = showAll ? alerts : alerts.slice(0, SHOWN);
+  const every = items
+    .flatMap((item) => item.alerts.map((alert) => ({ item, alert })))
+    .sort((a, b) => URGENCY.indexOf(a.alert.kind) - URGENCY.indexOf(b.alert.kind));
+  const alerts = every.filter(({ alert }) => !alert.dismissed);
+  const done = every.filter(({ alert }) => alert.dismissed);
+  const shown = [...(showAll ? alerts : alerts.slice(0, SHOWN)), ...(showDone ? done : [])];
   const quiet = items.filter((item) => item.known && item.alerts.length === 0);
-  const unknown = items.filter((item) => !item.known);
+  const unknown = items.filter((item) => !item.known && item.alerts.length === 0);
 
   return (
     <section aria-labelledby="stack-title">
@@ -105,9 +135,18 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
       </div>
       <ul className={ROW_LIST}>
         {shown.map(({ item, alert }) => (
-          <AlertRow key={`${item.name}-${alert.kind}-${alert.label}`} item={item} alert={alert} />
+          <AlertRow
+            key={alert.id}
+            item={item}
+            alert={alert}
+            onToggle={() => dismiss.mutate(alert)}
+          />
         ))}
-        {alerts.length === 0 && <li className="px-4 py-4 text-sm sm:px-5">{t('stack.nothing')}</li>}
+        {alerts.length === 0 && (
+          <li className="px-4 py-4 text-sm sm:px-5">
+            {t(done.length > 0 ? 'stack.all-done' : 'stack.nothing')}
+          </li>
+        )}
         <li className="space-y-1 px-4 py-3 text-xs text-muted-foreground sm:px-5">
           {alerts.length > 0 && quiet.length > 0 && (
             <p>{t('stack.quiet', { names: quiet.map(withLatest).join('、') })}</p>
@@ -118,54 +157,95 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
           {unknown.length > 0 && (
             <p>{t('stack.unknown', { names: unknown.map((item) => item.name).join('、') })}</p>
           )}
+          {shown.some(({ alert }) => alert.kind.startsWith('eol')) && (
+            <p>{t('stack.distribution')}</p>
+          )}
           <p>{t('stack.sources')}</p>
         </li>
       </ul>
-      {alerts.length > SHOWN && (
-        <Button variant="ghost" className="mt-1 h-11" onClick={() => setShowAll(!showAll)}>
-          {showAll ? t('buttons.collapse') : t('stack.more', { count: alerts.length - SHOWN })}
-        </Button>
-      )}
+      <div className="mt-1 flex flex-wrap">
+        {alerts.length > SHOWN && (
+          <Button variant="ghost" className="h-11" onClick={() => setShowAll(!showAll)}>
+            {showAll ? t('buttons.collapse') : t('stack.more', { count: alerts.length - SHOWN })}
+          </Button>
+        )}
+        {done.length > 0 && (
+          <Button
+            variant="ghost"
+            className="h-11 text-muted-foreground"
+            aria-expanded={showDone}
+            onClick={() => setShowDone(!showDone)}
+          >
+            {t(showDone ? 'stack.hide-done' : 'stack.show-done', { count: done.length })}
+          </Button>
+        )}
+      </div>
     </section>
   );
 }
 
 const withLatest = (item: StackItem) => (item.latest ? `${item.name} (${item.latest})` : item.name);
 
-function AlertRow({ item, alert }: { item: StackItem; alert: StackAlert }) {
+function AlertRow({
+  item,
+  alert,
+  onToggle,
+}: {
+  item: StackItem;
+  alert: StackAlert;
+  onToggle: () => void;
+}) {
   const { t } = useI18n();
   const { icon: Icon, tone } = LOOK[alert.kind];
-  const text = (
-    <>
-      <span className="font-semibold">{item.name}</span>
-      <span className="ml-2">
-        {t(`stack.alert-${alert.kind}`, { label: alert.label, date: alert.date })}
-      </span>
-    </>
-  );
-  const row = 'flex min-h-12 items-center gap-3 px-4 py-3 text-sm sm:px-5';
+  const text = t(`stack.alert-${alert.kind}`, { label: alert.label, date: alert.date });
+  const toggle = t(alert.dismissed ? 'stack.undo' : 'stack.dismiss');
   return (
-    <li>
-      {alert.url ? (
-        <a
-          href={alert.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn(
-            row,
-            'hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
-          )}
-        >
-          <Icon className={cn('h-4 w-4 shrink-0', tone)} aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-words leading-relaxed">{text}</span>
-          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </a>
-      ) : (
-        <div className={row}>
-          <Icon className={cn('h-4 w-4 shrink-0', tone)} aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-words leading-relaxed">{text}</span>
-        </div>
+    <li
+      className={cn(
+        'flex items-start gap-3 py-2 pl-4 pr-1 text-sm sm:pl-5',
+        alert.dismissed && 'opacity-60'
       )}
+    >
+      <Icon className={cn('mt-3.5 h-4 w-4 shrink-0', tone)} aria-hidden="true" />
+      <div className="min-w-0 flex-1 break-words py-2.5 leading-relaxed">
+        <span className="mr-2 font-semibold">{item.name}</span>
+        {alert.url ? (
+          <a
+            href={alert.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {text}
+            <ExternalLink className="ml-1.5 inline h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+          </a>
+        ) : (
+          text
+        )}
+        {alert.also.length > 0 && (
+          <span className="block text-xs text-muted-foreground">
+            {t('stack.also', { list: alert.also.join('、') })}
+          </span>
+        )}
+        {alert.supported.length > 0 && (
+          <span className="block text-xs text-muted-foreground">
+            {t('stack.supported', { versions: alert.supported.join('、') })}
+          </span>
+        )}
+      </div>
+      <Button
+        variant="ghost"
+        className="h-11 shrink-0 px-3 text-muted-foreground"
+        aria-label={`${toggle}: ${item.name} ${text}`}
+        onClick={onToggle}
+      >
+        {alert.dismissed ? (
+          <Undo2 className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Check className="h-4 w-4" aria-hidden="true" />
+        )}
+        <span className="ml-1.5 hidden sm:inline">{toggle}</span>
+      </Button>
     </li>
   );
 }

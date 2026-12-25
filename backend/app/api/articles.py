@@ -60,10 +60,17 @@ async def get_categories(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Failed to retrieve categories: {e!s}")
 
 
+_SYNONYMS = {
+    term: r"資安|資訊安全|漏洞|安全更新|\msecurity|\mvulnerabilit|\mCVE-" for term in ("資安", "資訊安全", "漏洞")
+}
+
+
 def search_filter(term: str) -> str:
     """PostgREST filter on title and summary. Latin words match from their start, so
     "rust" finds "Rust" but not "trust"."""
-    if re.match(r"[A-Za-z0-9]", term):
+    if term in _SYNONYMS:
+        operator, pattern = "imatch", _SYNONYMS[term]
+    elif re.match(r"[A-Za-z0-9]", term):
         operator, pattern = "imatch", r"\m" + re.sub(r"([^\w\s])", r"\\\1", term)
     else:
         operator, pattern = "ilike", f"%{term}%"
@@ -138,6 +145,9 @@ async def get_my_articles(
                 query = query.in_("feeds.category", category)
             if min_tinkering:
                 query = query.gte("tinkering_index", min_tinkering)
+            if min_tinkering or sort == "tinkering":
+                # Depth is a guess until the AI has read the article.
+                query = query.neq("reading_guide->>basis", "summary")
             if search and search.strip():
                 query = query.or_(search_filter(search.strip()))
             return query

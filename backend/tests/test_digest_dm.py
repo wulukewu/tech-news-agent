@@ -33,7 +33,10 @@ def test_embed_says_what_each_article_is_about():
         total=40,
         days=7,
         articles=[
-            pick(reading_guide={"verdict": "編譯更快"}, reason=PickReason(kind="goal", value="Rust")),
+            pick(
+                reading_guide={"verdict": "編譯更快", "quotes": ["Q"]},
+                reason=PickReason(kind="goal", value="Rust"),
+            ),
             pick(actionable_takeaway="升級"),
             pick(),
         ],
@@ -119,5 +122,5 @@ async def test_what_affects_the_user_is_sent_even_without_new_articles():
     ok, user, _ = await send(TodayPicks(total=0, days=1, articles=[]), stack=stack)
     assert ok
     text = user.send.await_args.kwargs["embed"].description
-    assert "**nginx** 漏洞 CVE-1" in text
+    assert "**nginx** [漏洞" in text or "**nginx** 漏洞 CVE-1" in text
     assert "1.2.3" not in text

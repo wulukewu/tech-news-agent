@@ -62,6 +62,11 @@ _CHANGES = re.compile(
 )
 
 
+def concerns_user(query: str) -> bool:
+    """Asks what something means for the user's own technologies."""
+    return bool(_OWN_STACK.search(query))
+
+
 def about_own_stack(query: str) -> bool:
     """Asks what changed for the technologies the user runs, not about one article."""
     return bool(
