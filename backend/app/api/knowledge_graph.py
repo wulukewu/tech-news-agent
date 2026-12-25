@@ -67,17 +67,13 @@ async def list_domains(
     user_id = current_user["user_id"]
     domains = await db.get_all_domains(user_id)
 
-    result = []
+    counts = await db.count_nodes(user_id, [domain.id for domain in domains])
     for domain in domains:
-        progress_map = await db.get_user_progress(user_id, domain.id)
-        nodes = await db.get_nodes_by_domain(domain.id)
-        total = len(nodes)
-        completed = sum(1 for n in nodes if progress_map.get(str(n.id)) == NodeStatus.COMPLETED)
+        total, completed = counts.get(str(domain.id), (0, 0))
         domain.node_count = total
         domain.user_progress_pct = (completed / total * 100) if total > 0 else 0.0
-        result.append(domain.to_dict())
 
-    return result
+    return [domain.to_dict() for domain in domains]
 
 
 @router.post("/domains")

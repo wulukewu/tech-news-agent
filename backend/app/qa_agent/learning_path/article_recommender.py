@@ -16,7 +16,13 @@ from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
 
-logger = logging.getLogger(__name__)
+MAX_CANDIDATES = 50
+
+
+def _any_match(fields: tuple[str, ...], terms: List[str]) -> str:
+    """PostgREST `or` filter: any of the fields contains any of the terms."""
+    quoted = [term.replace("\\", "\\\\").replace('"', '\\"') for term in terms]
+    return ",".join(f'{field}.ilike."%{term}%"' for field in fields for term in quoted)
 
 
 @dataclass
@@ -82,21 +88,20 @@ class ArticleRecommender:
             missing_ids = read_articles - candidate_ids
             if missing_ids:
                 select_fields = "id, feed_id, title, url, published_at, tinkering_index, ai_summary, created_at, category, content_type"
-                for aid in missing_ids:
-                    resp = (
-                        self.supabase.client.table("articles")
-                        .select(select_fields)
-                        .eq("id", aid)
-                        .execute()
-                    )
-                    for record in resp.data or []:
-                        try:
-                            record.setdefault("feed_name", record.get("category") or "")
-                            if isinstance(record.get("embedding"), str):
-                                record["embedding"] = None
-                            candidate_articles.append(ArticleSchema(**record))
-                        except Exception as exc:
-                            logger.warning("Skipping malformed article record: %s", exc)
+                resp = (
+                    self.supabase.client.table("articles")
+                    .select(select_fields)
+                    .in_("id", sorted(missing_ids))
+                    .execute()
+                )
+                for record in resp.data or []:
+                    try:
+                        record.setdefault("feed_name", record.get("category") or "")
+                        if isinstance(record.get("embedding"), str):
+                            record["embedding"] = None
+                        candidate_articles.append(ArticleSchema(**record))
+                    except Exception as exc:
+                        logger.warning("Skipping malformed article record: %s", exc)
 
         # Score and rank articles; completed articles always pass the threshold
         scored_articles = []
@@ -226,46 +231,35 @@ class ArticleRecommender:
                             logger.warning("Skipping malformed article record: %s", exc)
 
             select_fields = "id, feed_id, title, url, published_at, tinkering_index, ai_summary, created_at, category, content_type"
-            skill_names = [skill.name.replace("-", " ") for skill in stage.skills]
-            for skill_name in skill_names:
-                for field in ("title", "ai_summary"):
-                    resp = (
-                        self.supabase.client.table("articles")
-                        .select(select_fields)
-                        .ilike(field, f"%{skill_name}%")
-                        .limit(20)
-                        .execute()
-                    )
-                    add_articles(resp.data or [])
-
-            # 2. Search by skill tags in category and ai_summary
-            for skill in stage.skills:
-                for tag in skill.tags:
-                    for field in ("category", "ai_summary"):
-                        resp = (
-                            self.supabase.client.table("articles")
-                            .select(select_fields)
-                            .ilike(field, f"%{tag}%")
-                            .limit(10)
-                            .execute()
-                        )
-                        add_articles(resp.data or [])
+            # 1. Skill names in the text, then 2. skill tags. Only the first
+            # MAX_CANDIDATES are used, so stop querying once there are enough.
+            searches = [
+                (("title", "ai_summary"), [skill.name.replace("-", " ")]) for skill in stage.skills
+            ] + [(("category", "ai_summary"), skill.tags) for skill in stage.skills if skill.tags]
+            for fields, terms in searches:
+                if len(articles) >= MAX_CANDIDATES:
+                    break
+                resp = (
+                    self.supabase.client.table("articles")
+                    .select(select_fields)
+                    .or_(_any_match(fields, terms))
+                    .limit(40)
+                    .execute()
+                )
+                add_articles(resp.data or [])
 
             # 3. Fallback: use target_skill keyword against title + category
-            if not articles and target_skill:
-                for keyword in target_skill.replace("-", " ").split():
-                    if len(keyword) < 3:
-                        continue
-                    for field in ("title", "ai_summary", "category"):
-                        resp = (
-                            self.supabase.client.table("articles")
-                            .select(select_fields)
-                            .ilike(field, f"%{keyword}%")
-                            .order("tinkering_index", desc=True)
-                            .limit(20)
-                            .execute()
-                        )
-                        add_articles(resp.data or [])
+            keywords = [k for k in target_skill.replace("-", " ").split() if len(k) >= 3]
+            if not articles and keywords:
+                resp = (
+                    self.supabase.client.table("articles")
+                    .select(select_fields)
+                    .or_(_any_match(("title", "ai_summary", "category"), keywords))
+                    .order("tinkering_index", desc=True)
+                    .limit(MAX_CANDIDATES)
+                    .execute()
+                )
+                add_articles(resp.data or [])
 
             # 4. Last resort: top articles by tinkering_index
             if not articles:
@@ -289,7 +283,7 @@ class ArticleRecommender:
                 )
                 add_articles(resp.data or [])
 
-            return articles[:50]
+            return articles[:MAX_CANDIDATES]
         except Exception as exc:
             logger.warning("Failed to find relevant articles for stage: %s", exc)
             return []
