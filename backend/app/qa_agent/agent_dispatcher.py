@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.groq_pacing import background_pacer
 from app.core.logger import get_logger
 from app.core.model_config import fast_model, smart_model
 from app.qa_agent.action_registry import render_actions_catalog
@@ -227,6 +228,7 @@ class QAAgentDispatcher:
         user_prompt = f"使用者目前輸入：{query}"
 
         # 5. Call LLM
+        background_pacer.note_interactive()
         try:
 
             async def make_api_call():

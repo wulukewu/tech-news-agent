@@ -19,6 +19,7 @@ import logging
 import re
 from typing import Any, List, Optional, Tuple
 
+from app.core.groq_pacing import background_pacer
 from app.core.model_config import smart_model
 
 logger = logging.getLogger(__name__)
@@ -156,6 +157,7 @@ async def synthesize_grounded_answer(
         if built is None:
             return None
         user_prompt = built
+        background_pacer.note_interactive()
 
         async def make_api_call():
             return await service.client.chat.completions.create(

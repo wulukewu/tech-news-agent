@@ -14,6 +14,7 @@ from tenacity import (
 
 from app.core.config import settings
 from app.core.exceptions import LLMServiceError
+from app.core.groq_pacing import background_pacer
 from app.core.model_config import fast_model, smart_model
 from app.schemas.article import AIAnalysis, ArticleSchema
 
@@ -721,13 +722,14 @@ class LLMService:
         user_query: str,
     ) -> str:
         """Generate answer with System Prompt + Summary + RAG + Recent dialog."""
+        background_pacer.note_interactive()
         try:
             messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
 
             if summary:
                 messages.append({"role": "system", "content": f"摘要記憶：\n{summary}"})
             if rag_context:
-                messages.append({"role": "system", "content": f"RAG 內容：\n{rag_context}"})
+                messages.append({"role": "system", "content": f"相關文章：\n{rag_context}"})
 
             for msg in recent_messages[-12:]:
                 role = msg.get("role")
