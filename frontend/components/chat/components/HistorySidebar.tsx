@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useId } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { getConversations, type ConversationSummary } from '@/lib/api/conversations';
-import { formatDistanceToNow } from 'date-fns';
+import { relativeTime } from '../relativeTime';
 import { Plus, Search, MessageSquare, Loader2, Star } from 'lucide-react';
 
 export function HistorySidebar({
@@ -15,16 +15,20 @@ export function HistorySidebar({
   onNewChat,
   onSelect,
   refreshKey,
+  className,
 }: {
   activeId: string | null;
   onNewChat: () => void;
   onSelect: (id: string) => void;
   refreshKey: number;
+  className?: string;
 }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const searchId = useId();
+  const { t, locale } = useI18n();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -39,6 +43,7 @@ export function HistorySidebar({
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const result = await getConversations({
         limit: 40,
@@ -48,7 +53,7 @@ export function HistorySidebar({
       });
       setConversations(result.items);
     } catch {
-      /* non-critical */
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -60,14 +65,13 @@ export function HistorySidebar({
 
   return (
     <aside
-      className="flex flex-col h-full border-r bg-muted/20 w-64 flex-shrink-0"
+      className={cn('flex min-h-0 flex-col bg-muted/20', className)}
       aria-label={t('chat.history-sidebar-label')}
     >
       <div className="flex-shrink-0 px-3 py-3 border-b">
         <Button
           onClick={onNewChat}
-          size="sm"
-          className="w-full cursor-pointer justify-start gap-2 active-tap"
+          className="h-11 w-full cursor-pointer justify-start gap-2 active-tap"
           aria-label={t('chat.new-conversation-aria')}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -80,16 +84,16 @@ export function HistorySidebar({
             className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none"
             aria-hidden="true"
           />
-          <label htmlFor="sidebar-search" className="sr-only">
+          <label htmlFor={searchId} className="sr-only">
             {t('chat.search-conversations')}
           </label>
           <Input
-            id="sidebar-search"
+            id={searchId}
             type="search"
             placeholder={t('chat.search-placeholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-8 h-8 text-xs"
+            className="pl-8"
           />
         </div>
       </div>
@@ -100,7 +104,15 @@ export function HistorySidebar({
             <span className="sr-only">{t('chat.loading')}</span>
           </div>
         )}
-        {!loading && conversations.length === 0 && (
+        {!loading && loadError && (
+          <div role="alert" className="px-3 py-6 text-center text-xs text-destructive">
+            <p>{t('chat.error-load-failed')}</p>
+            <Button variant="outline" onClick={load} className="mt-2 h-11 cursor-pointer">
+              {t('chat.retry')}
+            </Button>
+          </div>
+        )}
+        {!loading && !loadError && conversations.length === 0 && (
           <p className="px-3 py-8 text-center text-xs text-muted-foreground">
             {debouncedSearch
               ? t('chat.no-results', { query: debouncedSearch })
@@ -111,13 +123,7 @@ export function HistorySidebar({
           <ul role="list">
             {conversations.map((conv) => {
               const isActive = conv.id === activeId;
-              let timeDisplay = '';
-              try {
-                const d = new Date(conv.last_message_at);
-                if (!isNaN(d.getTime())) timeDisplay = formatDistanceToNow(d, { addSuffix: true });
-              } catch {
-                /* ignore */
-              }
+              const timeDisplay = relativeTime(conv.last_message_at, locale);
               return (
                 <li key={conv.id} role="listitem">
                   <button
@@ -165,8 +171,7 @@ export function HistorySidebar({
       <div className="flex-shrink-0 px-3 py-2 border-t">
         <button
           onClick={() => router.push('/app/chat/conversations')}
-          className="w-full text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center py-1"
-          aria-label={t('chat.view-all-aria')}
+          className="min-h-11 w-full cursor-pointer text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {t('chat.view-all-conversations')}
         </button>

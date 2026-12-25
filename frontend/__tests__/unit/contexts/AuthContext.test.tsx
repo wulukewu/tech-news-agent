@@ -250,7 +250,8 @@ describe('AuthContext', () => {
         expect(result.current.isAuthenticated).toBe(true);
       });
 
-      // Simulate unauthorized event
+      // Simulate unauthorized event on a page that needs a session
+      (window as any).location = { href: '', pathname: '/app/articles' };
       act(() => {
         window.dispatchEvent(new Event('unauthorized'));
       });
@@ -258,6 +259,37 @@ describe('AuthContext', () => {
       await waitFor(() => {
         expect(result.current.isAuthenticated).toBe(false);
         expect(mockPush).toHaveBeenCalledWith('/login');
+      });
+    });
+
+    it('should not leave a public page on an unauthorized event', async () => {
+      vi.mocked(authApi.checkAuthStatus).mockResolvedValue({
+        id: 'user-123',
+        username: 'testuser',
+        email: 'test@example.com',
+        avatar: null,
+        discord_id: 'discord-123',
+        created_at: new Date().toISOString(),
+      });
+
+      const { result } = renderHook(() => useAuth(), {
+        wrapper: AuthProvider,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true);
+      });
+
+      mockPush.mockClear();
+      // Simulate unauthorized event on a public page
+      (window as any).location = { href: '', pathname: '/privacy' };
+      act(() => {
+        window.dispatchEvent(new Event('unauthorized'));
+      });
+
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(false);
+        expect(mockPush).not.toHaveBeenCalled();
       });
     });
 

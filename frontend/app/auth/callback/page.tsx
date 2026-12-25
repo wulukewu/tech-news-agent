@@ -31,8 +31,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { AuthGuard } from '@/components/AuthGuard';
 import { setToken } from '@/lib/api/auth';
+import { safeRedirect } from '@/lib/utils/safe-redirect';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { useI18n } from '@/contexts/I18nContext';
 
 /**
@@ -71,9 +72,9 @@ function ErrorDisplay({ error, onRetry }: { error: string; onRetry: () => void }
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-background to-muted p-4">
       <Card className="w-full max-w-md shadow-lg border-destructive">
         <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl font-bold text-destructive">
+          <h1 className="text-2xl font-bold text-destructive">
             {t('auth-callback.verification-failed')}
-          </CardTitle>
+          </h1>
           <CardDescription>{t('auth-callback.authentication-error')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -85,9 +86,14 @@ function ErrorDisplay({ error, onRetry }: { error: string; onRetry: () => void }
             <Button onClick={onRetry} className="w-full" size="lg">
               {t('auth-callback.back-to-login')}
             </Button>
-            <p className="text-xs text-center text-muted-foreground">
+            <a
+              href="https://github.com/wulukewu/tech-news-agent/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-11 items-center justify-center text-center text-xs text-muted-foreground underline"
+            >
               {t('auth-callback.contact-support')}
-            </p>
+            </a>
           </div>
         </CardContent>
       </Card>
@@ -114,7 +120,8 @@ function CallbackPageContent() {
   const { checkAuth } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [error, setError] = useState<string | null>(null);
+  // Stored as a key so it renders correctly once translations have loaded
+  const [error, setError] = useState<'access-denied' | 'auth-failed' | 'no-token' | null>(null);
   const [isProcessing, setIsProcessing] = useState(true);
   const { t } = useI18n();
 
@@ -140,19 +147,10 @@ function CallbackPageContent() {
         // Check for OAuth error parameters
         // Requirement 4.6: Handle user denial of authorization
         const errorParam = searchParams.get('error');
-        const errorDescription = searchParams.get('error_description');
 
         if (errorParam) {
-          // User denied authorization or OAuth error occurred
-          let errorMessage = t('errors.server-error');
-
-          if (errorParam === 'access_denied') {
-            errorMessage = t('auth-callback.access-denied');
-          } else if (errorDescription) {
-            errorMessage = t('auth-callback.auth-error', { description: errorDescription });
-          }
-
-          setError(errorMessage);
+          // The backend forwards Discord's English description in `error`
+          setError(/denied/i.test(errorParam) ? 'access-denied' : 'auth-failed');
           setIsProcessing(false);
           return;
         }
@@ -161,7 +159,7 @@ function CallbackPageContent() {
         const token = searchParams.get('token');
 
         if (!token) {
-          setError(t('auth-callback.no-token'));
+          setError('no-token');
           setIsProcessing(false);
           return;
         }
@@ -180,19 +178,20 @@ function CallbackPageContent() {
         const storedRedirect =
           typeof window !== 'undefined' ? sessionStorage.getItem('auth_redirect') : null;
 
-        const redirectPath = redirectParam || storedRedirect || '/app/articles';
+        const redirectPath = safeRedirect(redirectParam || storedRedirect);
 
         // Clear stored redirect after using it
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('auth_redirect');
         }
 
-        router.push(redirectPath);
+        // replace keeps the URL that carries the token out of the history
+        router.replace(redirectPath);
       } catch (err) {
         // Requirement 4.5: Display error message on failure
         // Authentication callback error occurred
 
-        setError(t('auth-callback.auth-failed'));
+        setError('auth-failed');
         setIsProcessing(false);
       }
     };
@@ -216,7 +215,7 @@ function CallbackPageContent() {
 
   // Display error if authentication failed
   if (error) {
-    return <ErrorDisplay error={error} onRetry={handleRetry} />;
+    return <ErrorDisplay error={t(`auth-callback.${error}`)} onRetry={handleRetry} />;
   }
 
   // This state should not be reached, but provide fallback

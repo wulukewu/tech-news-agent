@@ -2,7 +2,6 @@
 
 import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/Logo';
-import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeCycleToggle } from '@/components/ThemeCycleToggle';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -11,46 +10,47 @@ import { useI18n } from '@/contexts/I18nContext';
 
 interface PublicNavbarProps {
   showBackButton?: boolean;
-  backHref?: string;
-  backText?: string;
 }
 
-export function PublicNavbar({
-  showBackButton = false,
-  backHref = '/',
-  backText = 'Back to Home',
-}: PublicNavbarProps) {
+export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
   const { isAuthenticated, loading } = useAuth();
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
 
   return (
     <header className="border-b bg-background/80 backdrop-blur-sm sticky top-0 z-50">
-      <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-        {/* Left: Logo or Back Button */}
-        <div className="flex items-center gap-3">
-          {showBackButton ? (
-            <Link href={backHref}>
-              <Button variant="ghost" size="sm">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                {backText}
-              </Button>
+      <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-2">
+        {showBackButton ? (
+          <Button asChild variant="ghost" className="h-11 px-2">
+            <Link href="/">
+              <ArrowLeft className="h-4 w-4 mr-2" aria-hidden="true" />
+              {t('pages.login.back-to-home')}
             </Link>
-          ) : (
-            <>
-              <Logo size={32} />
-              <span className="font-bold text-xl">Tech News Agent</span>
-            </>
-          )}
-        </div>
+          </Button>
+        ) : (
+          <Link href="/" className="flex min-h-11 items-center gap-2 whitespace-nowrap">
+            <Logo size={28} />
+            <span className="font-bold text-sm sm:text-xl">Tech News Agent</span>
+          </Link>
+        )}
 
-        {/* Right: Controls */}
-        <div className="flex items-center gap-3">
-          <LanguageToggle />
+        <div className="flex items-center gap-1 sm:gap-3">
+          {/* The label names the language you switch to, written in that language */}
+          <Button
+            variant="ghost"
+            className="h-11 min-w-11 px-2"
+            onClick={() => setLocale(locale === 'zh-TW' ? 'en-US' : 'zh-TW')}
+            aria-label={t('language.toggle-language-aria')}
+            lang={locale === 'zh-TW' ? 'en' : 'zh-TW'}
+          >
+            {locale === 'zh-TW' ? 'EN' : '中文'}
+          </Button>
           <ThemeCycleToggle />
 
-          {!loading && (
-            <Button asChild>
-              <Link href="/app">{isAuthenticated ? t('nav.open-app') : t('nav.get-started')}</Link>
+          {!loading && !showBackButton && (
+            <Button asChild className="h-11 px-3">
+              <Link href={isAuthenticated ? '/app' : '/login'}>
+                {isAuthenticated ? t('nav.open-app') : t('buttons.login')}
+              </Link>
             </Button>
           )}
         </div>

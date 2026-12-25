@@ -106,7 +106,6 @@ function ConversationsPageContent() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasNextPage, setHasNextPage] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
   const [offset, setOffset] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -126,7 +125,7 @@ function ConversationsPageContent() {
 
   const PLATFORM_FILTERS: { id: PlatformFilter; label: string }[] = [
     { id: 'all', label: t('chat.filter-all') },
-    { id: 'web', label: 'Web' },
+    { id: 'web', label: t('chat.platform-web') },
     { id: 'discord', label: 'Discord' },
   ];
 
@@ -178,7 +177,6 @@ function ConversationsPageContent() {
       const result = await getConversations(buildFilters(0));
       setConversations(result.items);
       setHasNextPage(result.has_next);
-      setTotalCount(result.total_count);
       setOffset(result.items.length);
     } catch (err) {
       console.error('Failed to load conversations:', err);
@@ -200,14 +198,14 @@ function ConversationsPageContent() {
       const result = await getConversations(buildFilters(offset));
       setConversations((prev) => [...prev, ...result.items]);
       setHasNextPage(result.has_next);
-      setTotalCount(result.total_count);
       setOffset((prev) => prev + result.items.length);
     } catch (err) {
       console.error('Failed to load more conversations:', err);
+      setError(t('chat.error-load-failed'));
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasNextPage, buildFilters, offset]);
+  }, [loadingMore, hasNextPage, buildFilters, offset, t]);
 
   // Infinite scroll observer
   useEffect(() => {
@@ -216,7 +214,7 @@ function ConversationsPageContent() {
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !loadingMore) {
+        if (entries[0].isIntersecting && hasNextPage && !loadingMore && !error) {
           loadMore();
         }
       },
@@ -225,12 +223,24 @@ function ConversationsPageContent() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, loadingMore, loadMore]);
+  }, [hasNextPage, loadingMore, loadMore, error]);
 
   // Handle card update (favorite/archive toggled from card)
-  const handleConversationUpdate = useCallback((updated: ConversationSummary) => {
-    setConversations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-  }, []);
+  const handleConversationUpdate = useCallback(
+    (updated: ConversationSummary) => {
+      const belongs =
+        updated.is_archived === (activeTab === 'archived') &&
+        (activeTab !== 'favorites' || updated.is_favorite);
+      setConversations((prev) =>
+        belongs
+          ? prev.map((c) => (c.id === updated.id ? updated : c))
+          : prev.filter((c) => c.id !== updated.id)
+      );
+      // Keep the next page aligned with what the server now filters out
+      if (!belongs) setOffset((prev) => Math.max(0, prev - 1));
+    },
+    [activeTab]
+  );
 
   // Create new conversation — navigate to chat page to start fresh
   const handleNewConversation = () => {
@@ -245,40 +255,30 @@ function ConversationsPageContent() {
   };
 
   return (
-    <div className="container mx-auto py-8 px-4 max-w-4xl">
+    <div className="mx-auto w-full max-w-4xl py-2 md:px-4 md:py-8">
       {/* Page header */}
-      <header className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => router.push('/app/chat')}
-            className="cursor-pointer"
+            className="h-11 w-11 cursor-pointer p-0"
             aria-label={t('chat.back-to-new')}
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </Button>
           <div
-            className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center"
+            className="hidden h-9 w-9 rounded-full bg-primary/10 items-center justify-center sm:flex"
             aria-hidden="true"
           >
             <MessageSquare className="h-5 w-5 text-primary" />
           </div>
           <div>
             <h1 className="text-2xl font-bold leading-tight">{t('chat.conversations-title')}</h1>
-            {!loading && (
-              <p className="text-xs text-muted-foreground">
-                {t('chat.conversations-count', { count: totalCount })}
-              </p>
-            )}
           </div>
         </div>
 
-        <Button
-          onClick={handleNewConversation}
-          aria-label={t('chat.new-conversation-btn-aria')}
-          className="cursor-pointer"
-        >
+        <Button onClick={handleNewConversation} className="h-11 cursor-pointer">
           <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
           {t('chat.new-conversation')}
         </Button>
@@ -299,7 +299,6 @@ function ConversationsPageContent() {
           placeholder={t('chat.search-placeholder')}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label={t('chat.search-aria')}
           className="pl-9"
         />
       </div>
@@ -317,7 +316,7 @@ function ConversationsPageContent() {
             aria-selected={activeTab === tab.id}
             onClick={() => handleTabChange(tab.id)}
             className={cn(
-              'px-4 py-2 text-sm font-medium transition-colors cursor-pointer',
+              'min-h-11 px-4 py-2 text-sm font-medium transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
               'border-b-2 -mb-px',
               activeTab === tab.id
@@ -334,7 +333,7 @@ function ConversationsPageContent() {
       <div
         role="group"
         aria-label={t('chat.platform-filter-aria')}
-        className="flex items-center gap-2 mb-6"
+        className="mb-6 flex flex-wrap items-center gap-2"
       >
         <span className="text-xs text-muted-foreground mr-1">{t('chat.platform-label')}</span>
         {PLATFORM_FILTERS.map((pf) => (
@@ -343,7 +342,7 @@ function ConversationsPageContent() {
             onClick={() => setPlatformFilter(pf.id)}
             aria-pressed={platformFilter === pf.id}
             className={cn(
-              'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer',
+              'inline-flex min-h-11 items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
               platformFilter === pf.id
                 ? 'bg-primary text-primary-foreground'
@@ -366,11 +365,14 @@ function ConversationsPageContent() {
           <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           <span>{error}</span>
           <button
-            onClick={() => setError(null)}
-            className="ml-auto text-xs underline cursor-pointer hover:no-underline"
-            aria-label={t('chat.close-error-btn-aria')}
+            onClick={() => {
+              setError(null);
+              if (conversations.length) loadMore();
+              else loadConversations();
+            }}
+            className="ml-auto min-h-11 min-w-11 cursor-pointer text-xs underline hover:no-underline"
           >
-            {t('chat.close-error')}
+            {t('chat.retry')}
           </button>
         </div>
       )}
@@ -387,7 +389,7 @@ function ConversationsPageContent() {
           ))}
           <span className="sr-only">{t('chat.loading-conversations-aria')}</span>
         </div>
-      ) : conversations.length === 0 ? (
+      ) : conversations.length === 0 && !error ? (
         <EmptyState
           tab={activeTab}
           searchQuery={debouncedSearch}
@@ -421,7 +423,7 @@ function ConversationsPageContent() {
           {/* End of list */}
           {!hasNextPage && conversations.length > 0 && (
             <p role="status" className="text-center text-xs text-muted-foreground py-6">
-              {t('chat.end-of-list', { shown: conversations.length, total: totalCount })}
+              {t('chat.end-of-list', { count: conversations.length })}
             </p>
           )}
         </>
