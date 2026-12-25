@@ -316,18 +316,17 @@ class ProgressTracker:
     async def get_current_stage(self, user_id: str, goal_id: str) -> Optional[int]:
         """Get user's current learning stage"""
         try:
-            report = await self.get_progress_report(user_id, goal_id)
-
-            # Find first incomplete stage
-            for stage in report.stages:
-                if stage.status != ProgressStatus.COMPLETED:
-                    return stage.stage_order
-
-            # All stages completed
-            return len(report.stages)
-
+            return self.current_stage_of(await self.get_progress_report(user_id, goal_id))
         except Exception:
             return 1  # Default to first stage
+
+    @staticmethod
+    def current_stage_of(report: LearningProgressReport) -> int:
+        """First stage that is not completed, or the last one."""
+        for stage in report.stages:
+            if stage.status != ProgressStatus.COMPLETED:
+                return stage.stage_order
+        return len(report.stages)
 
     async def get_learning_streak(self, user_id: str, goal_id: str) -> int:
         """Calculate consecutive days of learning activity"""

@@ -56,11 +56,10 @@ async def test_pause_of_unknown_goal_is_404():
     assert error.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_progress_endpoints_reject_other_users_goals():
+def test_progress_endpoints_reject_other_users_goals():
     supabase, _ = supabase_returning([])
 
     with pytest.raises(HTTPException) as error:
-        await progress.require_own_goal("g1", {"user_id": uuid4()}, supabase)
+        progress.require_own_goal("g1", {"user_id": uuid4()}, supabase)
 
     assert error.value.status_code == 404

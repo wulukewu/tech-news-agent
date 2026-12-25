@@ -1,5 +1,6 @@
 """Learning Path API — shared models, dependencies, and router."""
 
+import asyncio
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -68,7 +69,9 @@ class AdjustPlanRequest(BaseModel):
 
 
 # Dependency injection
-async def get_supabase_service() -> SupabaseService:
+# The Supabase client blocks, so these and the slow endpoints below are plain
+# functions: FastAPI runs them in a worker thread instead of on the event loop.
+def get_supabase_service() -> SupabaseService:
     return SupabaseService()
 
 
@@ -76,7 +79,7 @@ async def get_llm_service() -> LLMService:
     return LLMService()
 
 
-async def require_own_goal(
+def require_own_goal(
     goal_id: str,
     current_user: dict = Depends(get_current_user),
     supabase: SupabaseService = Depends(get_supabase_service),
@@ -99,18 +102,22 @@ async def require_own_goal(
     response_model=ProgressResponse,
     dependencies=[Depends(require_own_goal)],
 )
-async def get_learning_progress(
+def get_learning_progress(
     goal_id: str,
     current_user: dict = Depends(get_current_user),
     supabase: SupabaseService = Depends(get_supabase_service),
 ):
     """Get learning progress for a specific goal"""
+    return asyncio.run(_learning_progress(goal_id, current_user, supabase))
+
+
+async def _learning_progress(goal_id: str, current_user: dict, supabase: SupabaseService):
     try:
         user_id = str(current_user["user_id"])
 
         progress_tracker = ProgressTracker(supabase)
         progress_report = await progress_tracker.get_progress_report(user_id, goal_id)
-        current_stage = await progress_tracker.get_current_stage(user_id, goal_id)
+        current_stage = progress_tracker.current_stage_of(progress_report)
 
         # Get actual recommendation count to use as articles_total
         recs = []
@@ -202,7 +209,7 @@ async def get_learning_progress(
     response_model=RecommendationResponse,
     dependencies=[Depends(require_own_goal)],
 )
-async def get_article_recommendations(
+def get_article_recommendations(
     goal_id: str,
     stage: Optional[int] = 1,
     limit: Optional[int] = 10,
@@ -210,6 +217,12 @@ async def get_article_recommendations(
     supabase: SupabaseService = Depends(get_supabase_service),
 ):
     """Get article recommendations for current learning stage"""
+    return asyncio.run(_article_recommendations(goal_id, stage, limit, current_user, supabase))
+
+
+async def _article_recommendations(
+    goal_id: str, stage: int, limit: int, current_user: dict, supabase: SupabaseService
+):
     try:
         user_id = str(current_user["user_id"])
 
