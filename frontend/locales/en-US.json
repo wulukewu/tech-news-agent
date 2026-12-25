@@ -77,77 +77,23 @@
     "reminders": {
       "title": "Smart Reminders",
       "description": "Manage your personalized article recommendation reminders",
-      "page": {
-        "title": "Smart Reminders",
-        "description": "Intelligent notifications based on your reading patterns and interests"
-      },
-      "stats": {
-        "this-week": "This Week",
-        "read-rate": "Read Rate",
-        "avg-priority": "Avg Priority",
-        "pending": "Pending"
-      },
-      "settings": {
-        "title": "Reminder Settings",
-        "description": "Manage your reminder preferences",
-        "enable": "Enable Reminders",
-        "enable-desc": "Receive personalized article recommendations",
-        "daily-limit": "Daily Limit",
-        "daily-limit-desc": "Maximum reminders per day",
-        "daily-limit-value": "{count} per day",
-        "frequency": "Frequency",
-        "frequency-desc": "How often to send reminders",
-        "channels": "Channels",
-        "channels-desc": "Where to receive reminders"
-      },
-      "frequency": {
-        "smart": "Smart",
-        "daily": "Daily",
-        "weekly": "Weekly",
-        "disabled": "Disabled"
-      },
-      "types": {
-        "article-relation": "Related Article",
-        "personalized-article": "Personalized",
-        "version-update": "Version Update",
-        "learning-path": "Learning Path"
-      },
-      "list": {
-        "title": "Reminder List",
-        "description": "View and manage your reminders"
-      },
       "filters": {
         "all": "All",
-        "pending": "Pending",
-        "sent": "Sent",
         "read": "Read",
-        "dismissed": "Dismissed"
-      },
-      "sort": {
-        "time": "Time",
-        "priority": "Priority",
-        "desc": "Descending",
-        "asc": "Ascending"
+        "dismissed": "Dismissed",
+        "unread": "Unread"
       },
       "actions": {
-        "mark-read": "Mark Read",
-        "mark-unread": "Mark Unread",
+        "mark-read": "Mark read",
+        "mark-unread": "Mark unread",
         "dismiss": "Dismiss",
-        "batch-read": "Mark Read ({count})",
-        "batch-dismiss": "Dismiss ({count})",
-        "select-all": "Select All",
-        "deselect-all": "Deselect All"
+        "read-all": "Mark all read",
+        "restore": "Restore"
       },
       "empty": {
-        "title": "No Reminders",
-        "description": "When the system finds relevant articles for you, reminders will appear here. Keep reading and rating articles to help us understand your preferences!"
+        "title": "Nothing here",
+        "description": "Save or rate articles and related reminders will show up here."
       },
-      "priority-label": "Priority",
-      "reading-time": "Est. reading time: ~{minutes} min",
-      "related-articles": "Related Articles",
-      "version-update": "Version Update",
-      "breaking-changes": "Breaking Changes",
-      "match-percentage": "{percentage}% match",
       "enable": "Enable Smart Reminders",
       "enable-desc": "Automatically recommend related articles based on your reading preferences",
       "triggers": "Trigger Conditions",
@@ -190,7 +136,17 @@
         "testing": "Sending...",
         "test-reminder": "Test Reminder",
         "view-history": "View History"
-      }
+      },
+      "inbox": {
+        "intro": "Articles picked from your reading list. New reminders are created when you save or rate an article.",
+        "settings-link": "Reminder settings",
+        "filter": "Filter reminders",
+        "update-failed": "Update failed. Please try again.",
+        "load-failed": "Failed to load reminders.",
+        "retry": "Retry",
+        "load-more": "Load more ({count} left)"
+      },
+      "match-percentage": "{percentage}% match"
     },
     "articles": {
       "title": "Articles",
@@ -1342,25 +1298,49 @@
   },
   "insights": {
     "title": "Weekly Insights",
-    "description": "AI-powered analysis of this week's tech articles",
+    "description": "Themes and trends from the last seven days of articles",
     "generate": "Generate Report",
     "generating": "Generating…",
-    "executive-summary": "Executive Summary",
-    "articles-analysed": "{count} articles analysed",
+    "executive-summary": "Summary",
     "period": "Period: {start} – {end}",
     "generated": "Generated: {date}",
     "trends-title": "Technology Trends",
     "mentions": "{count} mentions",
     "clusters-title": "Theme Clusters",
     "articles-count": "{count} articles",
-    "missed-title": "You Might Have Missed",
-    "tinkering-index": "Tinkering index: {value}",
+    "missed-title": "You might have missed",
+    "tinkering-index": "Technical depth: {value}/5",
     "history-title": "Report History",
     "no-report": "No insights report yet.",
-    "no-report-description": "Generate your first report to see trends and themes from your articles. Works even without AI — uses keyword analysis as fallback.",
-    "generate-first": "Generate First Report",
+    "no-report-description": "Select Generate Report to summarise the last seven days.",
     "load-failed": "Failed to load insights.",
-    "generate-failed": "Generation failed — showing last available data."
+    "generate-failed": "The last generation failed.",
+    "rising": "Rising",
+    "declining": "Declining",
+    "stable": "Stable",
+    "summary-count": "This report covers {count} articles.",
+    "summary-themes": "Top themes: {themes}.",
+    "summary-trends": "Rising: {trends}.",
+    "pending-title": "Generating. This takes 10 to 20 minutes; you can leave this page.",
+    "pending-description": "The new report appears here when it is ready.",
+    "started-at": "Started at {time}",
+    "retry": "Retry",
+    "empty-result": "There were no new articles in the last seven days, so there is no new report.",
+    "back-to-latest": "Back to the latest report",
+    "load-more": "Load more",
+    "show-all": "Show all {count}",
+    "show-less": "Show less",
+    "domain": {
+      "frontend": "Frontend",
+      "backend": "Backend",
+      "devops": "DevOps",
+      "ai_ml": "AI/ML",
+      "security": "Security",
+      "mobile": "Mobile",
+      "database": "Database",
+      "cloud": "Cloud",
+      "other": "Other"
+    }
   },
   "learning": {
     "title": "Learning Paths",

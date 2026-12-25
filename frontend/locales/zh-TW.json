@@ -77,77 +77,23 @@
     "reminders": {
       "title": "智能提醒",
       "description": "管理您的個性化文章推薦提醒",
-      "page": {
-        "title": "智能提醒",
-        "description": "基於你的閱讀模式和興趣的智能通知"
-      },
-      "stats": {
-        "this-week": "本週提醒",
-        "read-rate": "已讀率",
-        "avg-priority": "平均優先級",
-        "pending": "待處理"
-      },
-      "settings": {
-        "title": "提醒設定",
-        "description": "管理您的提醒偏好設定",
-        "enable": "啟用提醒",
-        "enable-desc": "接收個性化文章推薦",
-        "daily-limit": "每日上限",
-        "daily-limit-desc": "每天最多接收的提醒數量",
-        "daily-limit-value": "每天 {count} 個",
-        "frequency": "提醒頻率",
-        "frequency-desc": "提醒發送的頻率",
-        "channels": "通知渠道",
-        "channels-desc": "接收提醒的渠道"
-      },
-      "frequency": {
-        "smart": "智能",
-        "daily": "每日",
-        "weekly": "每週",
-        "disabled": "已停用"
-      },
-      "types": {
-        "article-relation": "相關文章",
-        "personalized-article": "個性化推薦",
-        "version-update": "版本更新",
-        "learning-path": "學習路徑"
-      },
-      "list": {
-        "title": "提醒列表",
-        "description": "查看和管理您的提醒"
-      },
       "filters": {
         "all": "全部",
-        "pending": "待處理",
-        "sent": "已發送",
         "read": "已讀",
-        "dismissed": "已忽略"
-      },
-      "sort": {
-        "time": "時間",
-        "priority": "優先級",
-        "desc": "降序",
-        "asc": "升序"
+        "dismissed": "已忽略",
+        "unread": "未讀"
       },
       "actions": {
-        "mark-read": "標記已讀",
-        "mark-unread": "標記未讀",
+        "mark-read": "標為已讀",
+        "mark-unread": "標為未讀",
         "dismiss": "忽略",
-        "batch-read": "標記已讀 ({count})",
-        "batch-dismiss": "忽略 ({count})",
-        "select-all": "全選",
-        "deselect-all": "取消全選"
+        "read-all": "全部標為已讀",
+        "restore": "還原"
       },
       "empty": {
-        "title": "沒有提醒",
-        "description": "當系統為您找到相關文章時，會在這裡顯示提醒。繼續閱讀和評分文章，幫助我們了解您的偏好！"
+        "title": "這裡沒有提醒",
+        "description": "把文章加入閱讀清單或評分後，相關提醒會出現在這裡。"
       },
-      "priority-label": "優先級",
-      "reading-time": "預估閱讀時間: ~{minutes} 分鐘",
-      "related-articles": "相關文章",
-      "version-update": "版本更新",
-      "breaking-changes": "重大變更",
-      "match-percentage": "{percentage}% 匹配",
       "enable": "啟用智能提醒",
       "enable-desc": "根據您的閱讀偏好自動推薦相關文章",
       "triggers": "觸發條件",
@@ -190,7 +136,17 @@
         "testing": "發送中...",
         "test-reminder": "測試提醒",
         "view-history": "查看歷史"
-      }
+      },
+      "inbox": {
+        "intro": "依你的閱讀清單挑出的文章。把文章加入清單或評分時會產生新提醒。",
+        "settings-link": "提醒設定",
+        "filter": "篩選提醒",
+        "update-failed": "更新失敗，請再試一次。",
+        "load-failed": "載入提醒失敗。",
+        "retry": "重試",
+        "load-more": "載入更多（還有 {count} 則）"
+      },
+      "match-percentage": "{percentage}% 匹配"
     },
     "articles": {
       "title": "文章",
@@ -1110,25 +1066,49 @@
   },
   "insights": {
     "title": "每週洞察",
-    "description": "本週技術文章的 AI 驅動分析",
+    "description": "整理最近七天文章的主題與趨勢",
     "generate": "生成報告",
     "generating": "生成中…",
-    "executive-summary": "執行摘要",
-    "articles-analysed": "{count} 篇文章已分析",
+    "executive-summary": "本期摘要",
     "period": "期間：{start} – {end}",
     "generated": "生成時間：{date}",
     "trends-title": "技術趨勢",
     "mentions": "{count} 次提及",
     "clusters-title": "主題群組",
     "articles-count": "{count} 篇文章",
-    "missed-title": "您可能錯過了",
-    "tinkering-index": "技術深度：{value}",
+    "missed-title": "你可能錯過了",
+    "tinkering-index": "技術深度：{value}/5",
     "history-title": "報告歷史",
     "no-report": "尚無洞察報告。",
-    "no-report-description": "生成您的第一份報告，查看文章的趨勢和主題。即使沒有 AI 也能運作——使用關鍵字分析作為備援。",
-    "generate-first": "生成第一份報告",
+    "no-report-description": "按「生成報告」整理最近七天的文章。",
     "load-failed": "載入洞察失敗。",
-    "generate-failed": "生成失敗 — 顯示最後可用資料。"
+    "generate-failed": "上次產生失敗。",
+    "rising": "上升中",
+    "declining": "下降中",
+    "stable": "持平",
+    "summary-count": "本期涵蓋 {count} 篇文章。",
+    "summary-themes": "主要主題：{themes}。",
+    "summary-trends": "上升趨勢：{trends}。",
+    "pending-title": "正在產生，約需十幾分鐘，可以離開這頁。",
+    "pending-description": "完成後回到這頁就會看到新報告。",
+    "started-at": "開始時間：{time}",
+    "retry": "重試",
+    "empty-result": "最近七天沒有新文章，所以沒有產生新報告。",
+    "back-to-latest": "回到最新報告",
+    "load-more": "載入更多",
+    "show-all": "顯示全部 {count} 項",
+    "show-less": "收合",
+    "domain": {
+      "frontend": "前端",
+      "backend": "後端",
+      "devops": "DevOps",
+      "ai_ml": "AI",
+      "security": "資安",
+      "mobile": "行動開發",
+      "database": "資料庫",
+      "cloud": "雲端",
+      "other": "其他"
+    }
   },
   "examples": {
     "language-switcher": "語言切換器範例",
