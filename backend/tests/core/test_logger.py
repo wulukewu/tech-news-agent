@@ -337,3 +337,34 @@ class TestGetRequestContext:
 
         assert context["request_id"] is None
         assert context["user_id"] is None
+
+
+@pytest.mark.parametrize("level", ["info", "warning", "error", "critical"])
+def test_percent_style_arguments_are_formatted(level, capsys):
+    """Stdlib-style calls inside except blocks must log, not raise TypeError."""
+    logger = StructuredLogger(f"percent_style_{level}")
+
+    getattr(logger, level)("operation failed: %s", ValueError("boom"), thread_id="t1")
+
+    log_data = json.loads(capsys.readouterr().out)
+    assert log_data["message"] == "operation failed: boom"
+    assert log_data["extra"] == {"thread_id": "t1"}
+
+
+def test_percent_style_arguments_with_exc_info(capsys):
+    logger = StructuredLogger("percent_style_exc_info")
+
+    try:
+        raise ValueError("boom")
+    except ValueError as exc:
+        logger.error("operation failed: %s", exc, exc_info=True)
+
+    log_data = json.loads(capsys.readouterr().out)
+    assert log_data["message"] == "operation failed: boom"
+    assert "ValueError: boom" in log_data["exception"]
+
+
+def test_literal_percent_without_arguments(capsys):
+    StructuredLogger("literal_percent").info("50% done")
+
+    assert json.loads(capsys.readouterr().out)["message"] == "50% done"
