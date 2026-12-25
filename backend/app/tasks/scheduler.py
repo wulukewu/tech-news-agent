@@ -46,7 +46,14 @@ _scheduler_health = {
 # Track feed changes between executions (Requirement 16.5)
 _last_feed_urls = set()
 
-from app.tasks._fetch_job import background_fetch_job  # noqa: E402
+from app.tasks._fetch_job import _scheduler_health as _shared_run_health  # noqa: E402
+from app.tasks._fetch_job import background_fetch_job
+
+# Single source of truth: the fetch job owns run accounting. Historically this
+# module kept its own dict that background_fetch_job never wrote, so
+# /health/scheduler read stale zeros while the pipeline silently dropped data
+# (the Aug-Dec 2026 outage). Alias it to the shared dict.
+_scheduler_health = _shared_run_health
 from app.tasks._notify_jobs import cleanup_token_blacklist  # noqa: E402
 
 
@@ -281,6 +288,11 @@ async def get_scheduler_health() -> dict:
         "articles_processed": articles_processed,
         "failed_operations": failed_operations,
         "total_operations": total_operations,
+        # Pipeline observability (final-project minimal version, 2026-12-25)
+        "last_run": dict(_scheduler_health.get("last_run", {})),
+        "totals": dict(_scheduler_health.get("totals", {})),
+        "consecutive_zero_insert_runs": _scheduler_health.get("consecutive_zero_insert_runs", 0),
+        "last_successful_insert_at": _scheduler_health.get("last_successful_insert_at"),
         "status_code": status_code,
         "is_healthy": is_healthy,
         "is_enabled": is_enabled,
