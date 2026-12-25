@@ -17,6 +17,12 @@ from ..qa_agent.knowledge_graph import (
     ProgressTracker,
     RecommendationEngine,
 )
+from ..qa_agent.knowledge_graph.article_matching import (
+    MIN_SIMILARITY,
+    is_relevant,
+    mentions,
+    subject_tags,
+)
 from ..qa_agent.knowledge_graph.graph_database import GraphDatabase
 
 logger = logging.getLogger(__name__)
@@ -224,72 +230,85 @@ async def get_node_articles(
     limit: int = Query(default=5, ge=1, le=20),
     db: GraphDatabase = Depends(_get_db),
 ) -> List[Dict]:
-    """
-    Get articles related to a knowledge node.
-    Uses semantic search (pgvector cosine similarity) when node embedding exists,
-    falls back to keyword matching otherwise.
-    See docs/improvements/knowledge-graph-article-linking.md
-    """
-    user_id = current_user["user_id"]
+    """Get articles related to a knowledge node, best match first. May be empty."""
+    client = db.db.client
 
-    # Get node info
-    result = db.db.client.table("knowledge_nodes").select("*").eq("id", node_id).execute()
+    result = (
+        client.table("knowledge_nodes")
+        .select("*, technical_domains(name)")
+        .eq("id", node_id)
+        .execute()
+    )
     if not result.data:
         raise HTTPException(status_code=404, detail="Node not found")
-
     node = result.data[0]
-    node_embedding = node.get("embedding")
+    domain = (node.get("technical_domains") or {}).get("name") or ""
 
-    matched_articles: List[Dict] = []
+    embedding = node.get("embedding") or await _embed_node(client, node)
+    if embedding:
+        response = client.rpc(
+            "match_articles",
+            {
+                "query_embedding": embedding,
+                "match_count": 20,
+                "match_threshold": MIN_SIMILARITY,
+            },
+        ).execute()
+        articles = [a for a in response.data or [] if is_relevant(a, domain, node.get("tags"))]
+    else:
+        articles = _find_by_title(client, node)
+    articles = articles[:limit]
+    if not articles:
+        return []
 
-    # ── Semantic search (preferred) ───────────────────────────────────────────
-    if node_embedding:
-        try:
-            sem_result = db.db.client.rpc(
-                "match_articles_by_embedding",
-                {
-                    "query_embedding": node_embedding,
-                    "match_threshold": 0.6,
-                    "match_count": limit,
-                },
-            ).execute()
-            matched_articles = sem_result.data or []
-        except Exception:
-            pass  # Fall through to keyword search
+    saved = (
+        client.table("reading_list")
+        .select("article_id, status")
+        .eq("user_id", str(current_user["user_id"]))
+        .in_("article_id", [a["id"] for a in articles])
+        .execute()
+    )
+    status = {row["article_id"]: row["status"] for row in saved.data or []}
+    return [
+        {
+            "id": a["id"],
+            "title": a["title"],
+            "url": a["url"],
+            "published_at": a.get("published_at"),
+            "reading_status": status.get(a["id"]),
+        }
+        for a in articles
+    ]
 
-    # ── Keyword fallback ──────────────────────────────────────────────────────
-    if not matched_articles:
-        terms = [node["display_name"], node["name"].replace("_", " ")]
-        terms.extend((node.get("tags") or [])[:3])
-        seen_ids: set = set()
-        for term in terms:
-            if len(matched_articles) >= limit:
-                break
-            res = (
-                db.db.client.table("articles")
-                .select("id, title, url, published_at")
-                .ilike("title", f"%{term}%")
-                .order("published_at", desc=True)
-                .limit(limit)
-                .execute()
-            )
-            for row in res.data or []:
-                if row["id"] not in seen_ids:
-                    seen_ids.add(row["id"])
-                    matched_articles.append(row)
 
-    # ── Attach reading status ─────────────────────────────────────────────────
-    for article in matched_articles[:limit]:
-        rl = (
-            db.db.client.table("reading_list")
-            .select("status")
-            .eq("user_id", str(user_id))
-            .eq("article_id", article["id"])
+async def _embed_node(client, node: Dict[str, Any]) -> List[float] | None:
+    """Embed a topic that has no vector yet, and keep it for next time."""
+    from app.services.voyage_embedding import embed_text
+
+    embedding = await embed_text(f"{node['display_name']} {node.get('description') or ''}")
+    if embedding:
+        client.table("knowledge_nodes").update({"embedding": embedding}).eq(
+            "id", node["id"]
+        ).execute()
+    return embedding
+
+
+def _find_by_title(client, node: Dict[str, Any]) -> List[Dict]:
+    """Used when embeddings are unavailable: the title must name the topic."""
+    found: Dict[str, Dict] = {}
+    for term in [node["display_name"], *subject_tags(node.get("tags"))][:4]:
+        response = (
+            client.table("articles")
+            .select("id, title, url, published_at")
+            .ilike("title", f"%{term}%")
+            .order("published_at", desc=True)
+            .limit(20)
             .execute()
         )
-        article["reading_status"] = rl.data[0]["status"] if rl.data else None
-
-    return matched_articles[:limit]
+        for row in response.data or []:
+            if mentions(term, row["title"]):
+                found.setdefault(row["id"], row)
+    return list(found.values())
 
 
 # ── GraphML export helper ─────────────────────────────────────────────────────
