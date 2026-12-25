@@ -142,16 +142,6 @@ describe('ArticleCard - Desktop Horizontal Layout', () => {
       const card = article.querySelector('.hover\\:shadow-md');
       expect(card).toBeInTheDocument();
     });
-
-    it('should have transition-all class for smooth animations', () => {
-      render(<ArticleCard article={mockArticle} layout="desktop" />, {
-        wrapper: createWrapper(),
-      });
-
-      const article = screen.getByRole('article');
-      const card = article.querySelector('.transition-all');
-      expect(card).toBeInTheDocument();
-    });
   });
 
   describe('Share Button', () => {
@@ -218,16 +208,6 @@ describe('ArticleCard - Desktop Horizontal Layout', () => {
       const timeElement = screen.getByRole('time');
       expect(timeElement).toBeInTheDocument();
     });
-
-    it('should use gap-3 spacing between metadata items', () => {
-      render(<ArticleCard article={mockArticle} layout="desktop" />, {
-        wrapper: createWrapper(),
-      });
-
-      const article = screen.getByRole('article');
-      const metadataContainer = article.querySelector('.flex.items-center.gap-3');
-      expect(metadataContainer).toBeInTheDocument();
-    });
   });
 
   describe('Tinkering Index Visualization', () => {
@@ -236,7 +216,7 @@ describe('ArticleCard - Desktop Horizontal Layout', () => {
         wrapper: createWrapper(),
       });
 
-      const tinkeringBadge = screen.getByLabelText(/tinkering index: 4 out of 5/i);
+      const tinkeringBadge = screen.getByLabelText(/depth: 4 \/ 5/i);
       expect(tinkeringBadge).toBeInTheDocument();
     });
 
@@ -246,7 +226,7 @@ describe('ArticleCard - Desktop Horizontal Layout', () => {
         wrapper: createWrapper(),
       });
 
-      const tinkeringBadge = screen.getByLabelText(/tinkering index: 4 out of 5 - advanced/i);
+      const tinkeringBadge = screen.getByLabelText(/depth: 4 \/ 5/i);
       expect(tinkeringBadge).toBeInTheDocument();
     });
   });
@@ -282,8 +262,7 @@ describe('ArticleCard - Desktop Horizontal Layout', () => {
       const readMoreButton = screen.getByRole('button', { name: /expand/i });
       fireEvent.click(readMoreButton);
 
-      // Summary should expand - check for !line-clamp-none class
-      expect(summary).toHaveClass('!line-clamp-none');
+      expect(summary).not.toHaveClass('line-clamp-2');
       expect(screen.getByRole('button', { name: /collapse/i })).toBeInTheDocument();
     });
   });

@@ -36,7 +36,7 @@ export function StatusFilterTabs({
   const currentValue = selectedStatus || 'all';
 
   return (
-    <nav aria-label="Reading list status filter">
+    <nav aria-label={t('reading-list-page.filter-aria')}>
       <Tabs.Root
         value={currentValue}
         onValueChange={(value) => {
@@ -45,7 +45,7 @@ export function StatusFilterTabs({
       >
         <Tabs.List
           className={cn(
-            'flex gap-4 border-b border-border',
+            'flex gap-1 border-b border-border',
             'overflow-x-auto scrollbar-hide',
             'md:overflow-x-visible',
             // Mobile horizontal scroll styling

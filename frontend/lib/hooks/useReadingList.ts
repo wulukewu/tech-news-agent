@@ -11,6 +11,8 @@
  */
 
 import {
+  keepPreviousData,
+  useInfiniteQuery,
   useQuery,
   useMutation,
   useQueryClient,
@@ -82,6 +84,19 @@ export function useReadingList(
     queryFn: () => fetchReadingList(page, pageSize, status),
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 5 * 60 * 1000, // 5 minutes
+  });
+}
+
+/**
+ * Reading list for the reading list page; pages are appended as the user scrolls
+ */
+export function useReadingListFeed(status?: ReadingListStatus) {
+  return useInfiniteQuery({
+    queryKey: [...readingListKeys.lists(), 'feed', status ?? 'all'],
+    queryFn: ({ pageParam }) => fetchReadingList(pageParam, 20, status),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -175,6 +190,8 @@ export function useUpdateReadingListStatus(): UseMutationResult<
     onSuccess: () => {
       // Invalidate reading list cache to refetch updated data
       queryClient.invalidateQueries({ queryKey: readingListKeys.all });
+      // Article cards show the read state too
+      queryClient.invalidateQueries({ queryKey: articleKeys.all });
     },
   });
 }

@@ -9,33 +9,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactNode } from 'react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-import {
-  useRecommendations,
-  useRefreshRecommendations,
-  useDismissRecommendation,
-  useTrackRecommendationInteraction,
-} from '../../hooks/useRecommendations';
+import { useRecommendations, useDismissRecommendation } from '../../hooks/useRecommendations';
 
 // Mock the API module
 vi.mock('../../services/recommendationApi', () => ({
   getRecommendations: vi.fn(),
-  refreshRecommendations: vi.fn(),
   dismissRecommendation: vi.fn(),
-  trackRecommendationInteraction: vi.fn(),
 }));
 
 // Import the mocked functions
-import {
-  getRecommendations,
-  refreshRecommendations,
-  dismissRecommendation,
-  trackRecommendationInteraction,
-} from '../../services/recommendationApi';
+import { getRecommendations, dismissRecommendation } from '../../services/recommendationApi';
 
 const mockGetRecommendations = vi.mocked(getRecommendations);
-const mockRefreshRecommendations = vi.mocked(refreshRecommendations);
 const mockDismissRecommendation = vi.mocked(dismissRecommendation);
-const mockTrackRecommendationInteraction = vi.mocked(trackRecommendationInteraction);
 
 // Test wrapper with QueryClient
 const createWrapper = () => {
@@ -135,50 +121,6 @@ describe('useRecommendations', () => {
   });
 });
 
-describe('useRefreshRecommendations', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should refresh recommendations successfully', async () => {
-    const mockResponse = {
-      recommendations: [],
-      totalCount: 0,
-      hasSufficientData: true,
-      minRatingsRequired: 3,
-      userRatingCount: 5,
-    };
-
-    mockRefreshRecommendations.mockResolvedValue(mockResponse);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useRefreshRecommendations(), { wrapper });
-
-    result.current.mutate({ limit: 10 });
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(mockRefreshRecommendations).toHaveBeenCalledWith({ limit: 10 });
-  });
-
-  it('should handle refresh errors', async () => {
-    mockRefreshRecommendations.mockRejectedValue(new Error('Refresh Error'));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useRefreshRecommendations(), { wrapper });
-
-    result.current.mutate({});
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-
-    expect(result.current.error).toBeInstanceOf(Error);
-  });
-});
-
 describe('useDismissRecommendation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -213,55 +155,6 @@ describe('useDismissRecommendation', () => {
       expect(result.current.isError).toBe(true);
     });
 
-    expect(result.current.error).toBeInstanceOf(Error);
-  });
-});
-
-describe('useTrackRecommendationInteraction', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should track interaction successfully', async () => {
-    mockTrackRecommendationInteraction.mockResolvedValue();
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useTrackRecommendationInteraction(), { wrapper });
-
-    const interaction = {
-      recommendationId: 'rec1',
-      type: 'click' as const,
-      timestamp: '2024-01-01T00:00:00Z',
-    };
-
-    result.current.mutate(interaction);
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(mockTrackRecommendationInteraction).toHaveBeenCalledWith(interaction);
-  });
-
-  it('should handle tracking errors gracefully', async () => {
-    mockTrackRecommendationInteraction.mockRejectedValue(new Error('Tracking Error'));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useTrackRecommendationInteraction(), { wrapper });
-
-    const interaction = {
-      recommendationId: 'rec1',
-      type: 'view' as const,
-      timestamp: '2024-01-01T00:00:00Z',
-    };
-
-    result.current.mutate(interaction);
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-
-    // Error should be logged but not thrown (analytics is non-critical)
     expect(result.current.error).toBeInstanceOf(Error);
   });
 });

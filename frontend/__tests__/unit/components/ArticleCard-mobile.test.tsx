@@ -150,93 +150,18 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
       const badge = screen.getByText(mockArticle.category);
       expect(badge).toBeInTheDocument();
       // Badge should have inline styles for semantic colors
-      expect(badge).toHaveAttribute('style');
+      expect(badge.parentElement).toHaveAttribute('style');
     });
   });
 
-  describe('Tinkering Index Visualization', () => {
-    it('should display 5 stars for tinkering index', () => {
-      const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
+  describe('Technical depth', () => {
+    it.each([2, 3, 5])('should fill one bar per level (%i)', (level) => {
+      render(<ArticleCard article={{ ...mockArticle, tinkeringIndex: level }} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      // Find the tinkering index container
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 3 out of 5/i);
-      expect(tinkeringIndex).toBeInTheDocument();
-
-      // Should have 1 badge icon + 5 stars = 6 SVGs
-      const svgs = container.querySelectorAll('svg');
-      const starIcons = Array.from(svgs).filter((svg) => {
-        const roleImgContainer = svg.closest('[role="img"]');
-        return (
-          roleImgContainer &&
-          roleImgContainer.getAttribute('aria-label')?.toLowerCase().includes('tinkering index') &&
-          ![
-            'lucide-cpu',
-            'lucide-book-open',
-            'lucide-terminal',
-            'lucide-layers',
-            'lucide-zap',
-          ].some((cls) => svg.classList.contains(cls))
-        );
-      });
-      expect(starIcons.length).toBe(5);
-    });
-
-    it('should color stars based on index value (3 = yellow)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 3 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 3 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // First 3 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-      expect(stars[2]).toHaveClass('fill-yellow-400');
-
-      // Last 2 stars should be unfilled
-      expect(stars[3]).toHaveClass('text-muted-foreground/20');
-      expect(stars[4]).toHaveClass('text-muted-foreground/20');
-    });
-
-    it('should use gray for beginner level (1-2 stars)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 2 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 2 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // First 2 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-    });
-
-    it('should use orange for advanced level (4-5 stars)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 5 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 5 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // All 5 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-      expect(stars[2]).toHaveClass('fill-yellow-400');
-      expect(stars[3]).toHaveClass('fill-yellow-400');
-      expect(stars[4]).toHaveClass('fill-yellow-400');
+      const depth = screen.getByRole('img', { name: new RegExp(`depth: ${level} / 5`, 'i') });
+      expect(depth.querySelectorAll('[data-filled="true"]')).toHaveLength(level);
     });
   });
 
@@ -374,7 +299,7 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
         wrapper: createWrapper(),
       });
 
-      expect(screen.getByLabelText(/tinkering index: 3 out of 5/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/depth: 3 \/ 5/i)).toBeInTheDocument();
     });
 
     it('should have semantic time element for date', () => {

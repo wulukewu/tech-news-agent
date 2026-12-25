@@ -20,18 +20,12 @@ export interface Feed {
   category: string;
   /** Whether the current user is subscribed to this feed */
   is_subscribed: boolean;
-  /** Whether this feed is recommended for new users */
-  is_recommended?: boolean;
-  /** Priority for recommendation sorting (higher = more recommended) */
-  recommendation_priority?: number;
-  /** Description of the feed */
-  description?: string;
-  /** Last update time */
+  /** Last successful fetch time */
   last_updated?: string | null;
   /** Feed health status */
   health_status?: 'healthy' | 'warning' | 'error' | 'unknown';
-  /** Error message if feed has issues */
-  error_message?: string;
+  /** Publication time of the newest article from this feed */
+  latest_article_at?: string | null;
   /** Total number of articles from this feed */
   total_articles?: number;
   /** Number of articles published this week */
@@ -40,8 +34,6 @@ export interface Feed {
   average_tinkering_index?: number;
   /** Whether this is a user-created custom feed (only visible to the creator) */
   is_custom?: boolean;
-  /** Custom tags for feed organization */
-  tags?: string[];
   /** Notification preferences for this feed */
   notification_enabled?: boolean;
 }
