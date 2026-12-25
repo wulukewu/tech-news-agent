@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 
 const redirectOf = (path: string) =>
-  middleware(new NextRequest(`http://localhost${path}`)).headers.get('location');
+  proxy(new NextRequest(`http://localhost${path}`)).headers.get('location');
 
-describe('middleware redirects', () => {
+describe('proxy redirects', () => {
   it.each([
     ['/app/profile', '/app/settings/account'],
     ['/app/preferences', '/app/settings/preferences'],

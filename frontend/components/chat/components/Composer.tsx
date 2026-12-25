@@ -21,7 +21,7 @@ export function Composer({
   sending: boolean;
   failed: boolean;
   onDismissError: () => void;
-  inputRef: React.RefObject<HTMLInputElement>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useI18n();
   return (

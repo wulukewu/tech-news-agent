@@ -61,7 +61,7 @@ function OnboardingCard({
   const toggle = (cat: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
-      next.has(cat) ? next.delete(cat) : next.add(cat);
+      if (!next.delete(cat)) next.add(cat);
       return next;
     });
 

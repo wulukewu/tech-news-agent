@@ -12,7 +12,7 @@ const REDIRECTS: Record<string, string> = {
   '/app/settings/reminders/history': '/app/reminders',
 };
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   let pathname = request.nextUrl.pathname;
 
   if (pathname.startsWith('/dashboard')) {
