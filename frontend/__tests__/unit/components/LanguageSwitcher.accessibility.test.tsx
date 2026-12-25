@@ -562,18 +562,16 @@ describe('LanguageSwitcher Accessibility Tests', () => {
       const chineseOption = screen.getByLabelText('Switch to Traditional Chinese');
       await user.click(chineseOption);
 
-      // Wait for language change and announcement
-      await waitFor(() => {
+      // The announcement follows the lang attribute, once the translations are loaded,
+      // and must be in the new language.
+      const latestAnnouncement = await waitFor(() => {
         expect(document.documentElement.lang).toBe('zh-TW');
+        const announcement = Array.from(
+          document.querySelectorAll('[role="status"][aria-live="polite"]')
+        ).at(-1);
+        expect(announcement).toHaveTextContent('語言已切換為繁體中文');
+        return announcement;
       });
-
-      // Check that announcement element was created
-      const announcements = document.querySelectorAll('[role="status"][aria-live="polite"]');
-      expect(announcements.length).toBeGreaterThan(0);
-
-      // Check announcement content (should be in the NEW language - Chinese)
-      const latestAnnouncement = announcements[announcements.length - 1];
-      expect(latestAnnouncement.textContent).toBe('語言已切換為繁體中文');
 
       // Check ARIA attributes
       expect(latestAnnouncement).toHaveAttribute('aria-atomic', 'true');

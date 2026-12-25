@@ -205,9 +205,7 @@ export function Markdown({
     if (headerMatch) {
       const level = headerMatch[1].length;
       const text = headerMatch[2];
-      const HeadingTag = `h${level}` as keyof JSX.IntrinsicElements;
-
-      const levelKey = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+      const HeadingTag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
       const sizeMap = {
         h1: 'text-xl font-bold mt-4 mb-2 border-b pb-1',
         h2: 'text-lg font-bold mt-3 mb-2',
@@ -216,7 +214,7 @@ export function Markdown({
         h5: 'text-xs font-semibold mt-1 mb-1',
         h6: 'text-xs font-semibold mt-1 mb-1',
       };
-      const sizeClasses = sizeMap[levelKey] || 'text-sm font-bold';
+      const sizeClasses = sizeMap[HeadingTag];
 
       elements.push(
         <HeadingTag key={`h-${i}`} className={cn(sizeClasses, 'text-foreground')}>

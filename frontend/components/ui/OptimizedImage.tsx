@@ -69,7 +69,7 @@ const DEFAULT_BLUR_DATA_URL =
  * Intersection Observer hook for lazy loading
  */
 function useIntersectionObserver(
-  elementRef: React.RefObject<HTMLElement>,
+  elementRef: React.RefObject<HTMLElement | null>,
   options: IntersectionObserverInit = {}
 ) {
   const [isIntersecting, setIsIntersecting] = useState(false);

@@ -243,7 +243,7 @@ export function CollapsibleGroup({
   return (
     <div className={cn(spacingClasses[spacing], className)}>
       {React.Children.map(children, (child, index) => {
-        if (!React.isValidElement(child)) return child;
+        if (!React.isValidElement<CollapsibleSectionProps>(child)) return child;
 
         if (!allowMultiple) {
           return React.cloneElement(child, {
