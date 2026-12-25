@@ -44,9 +44,6 @@ from app.api import (
     intelligent_reminder as intelligent_reminder_api,
 )
 from app.api import (
-    internal as internal_api,
-)
-from app.api import (
     knowledge_graph as knowledge_graph_api,
 )
 from app.api import (
@@ -425,7 +422,6 @@ app.include_router(knowledge_graph_api.router, tags=["knowledge-graph"])
 app.include_router(platforms_api.router, prefix="/api/user/platforms", tags=["platforms"])
 # NOTE: Conversation sync endpoint is now handled by conversations API
 # Removed duplicate router registration that was causing 405 errors
-app.include_router(internal_api.router)
 
 
 @app.get("/")

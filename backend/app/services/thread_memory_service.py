@@ -6,8 +6,6 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 from uuid import UUID
 
-import httpx
-
 from app.core.logger import get_logger
 from app.repositories.conversation import ConversationRepository
 from app.repositories.message import MessageRepository
@@ -21,7 +19,9 @@ DEFAULT_RECENT_MESSAGE_COUNT = 8
 DEFAULT_SYSTEM_PROMPT = (
     "你是 Tech News Agent 的技術助理。請根據提供的摘要記憶、相關文章脈絡與最近對話，" "給出準確、可行、可追溯到脈絡的回答。若資訊不足，請明確說明。"
 )
-_INTERNAL_BASE_URL = "http://localhost:8000"
+
+# The event loop only keeps weak references to tasks; hold them until done.
+_background_tasks: set[asyncio.Task[None]] = set()
 
 
 class ThreadMemoryService:
@@ -211,21 +211,21 @@ class ThreadMemoryService:
             schedule_func(self.compress_history, conversation_id, thread_id)
             return
 
-        # Delegate to FastAPI BackgroundTasks via internal endpoint so the
-        # compression lifecycle is managed by the web process, not the bot loop.
+        # The bot shares the web process's event loop, so run it in-process.
+        task = asyncio.create_task(self._compress_in_background(conversation_id, thread_id))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+
+    async def _compress_in_background(self, conversation_id: str | UUID, thread_id: str) -> None:
         try:
-            async with httpx.AsyncClient(base_url=_INTERNAL_BASE_URL, timeout=5.0) as client:
-                await client.post(
-                    "/internal/compress-thread",
-                    json={"conversation_id": str(conversation_id), "thread_id": thread_id},
-                )
+            await self.compress_history(conversation_id, thread_id)
         except Exception as exc:
-            # Fall back to asyncio task if the HTTP call fails (e.g. bot-only mode).
-            logger.warning(
-                "Internal compress-thread call failed, falling back to asyncio.create_task: %s",
-                exc,
+            logger.error(
+                "Thread history compression failed",
+                exc_info=True,
+                thread_id=thread_id,
+                error=str(exc),
             )
-            asyncio.create_task(self.compress_history(conversation_id, thread_id))
 
     async def process_thread_query(
         self,
@@ -254,11 +254,20 @@ class ThreadMemoryService:
             user_query=query,
         )
         await self.save_assistant_message(conversation.id, thread_id, answer)
-        await self.maybe_schedule_compression(
-            conversation_id=conversation.id,
-            thread_id=thread_id,
-            schedule_func=schedule_func,
-        )
+        # Compression is housekeeping: it must never cost the user their answer.
+        try:
+            await self.maybe_schedule_compression(
+                conversation_id=conversation.id,
+                thread_id=thread_id,
+                schedule_func=schedule_func,
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to schedule thread history compression",
+                exc_info=True,
+                thread_id=thread_id,
+                error=str(exc),
+            )
         return {
             "conversation_id": str(conversation.id),
             "answer": answer,
