@@ -8,13 +8,14 @@ when they are fetched; older ones the first time somebody asks.
 import asyncio
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from openai import APIConnectionError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.ai_busy import AIBusyError
-from app.core.groq_pacing import background_pacer
+from app.core.groq_pacing import background_pacer, is_background, mark_background
 from app.core.logger import get_logger
 from app.schemas.article import AIAnalysis, ArticleSchema
 from app.services.article_content import (
@@ -196,6 +197,33 @@ async def read_articles(llm: LLMService, articles: list[ArticleSchema]) -> None:
         )
 
 
+async def read_recent_articles(client: Any, limit: int = 5) -> int:
+    """Read articles of the past week that have no guide yet, newest first.
+
+    Returns how many were read. Stops when the background share of the quota is used up.
+    """
+    mark_background()
+    rows = (
+        client.table("articles")
+        .select("id")
+        .is_("reading_guide", "null")
+        .gte("published_at", (datetime.now(UTC) - timedelta(days=7)).isoformat())
+        .order("published_at", desc=True)
+        .limit(limit * 4)  # some pages cannot be read, which costs no quota
+        .execute()
+    ).data
+    read = 0
+    for row in rows:
+        try:
+            guide = await get_guide(client, row["id"])
+        except AIBusyError:
+            break
+        read += guide is not None and guide.basis != "summary"
+        if read == limit:
+            break
+    return read
+
+
 _reading_now: dict[str, asyncio.Lock] = {}
 
 
@@ -254,7 +282,10 @@ async def _get_or_make_guide(client: Any, article_id: str) -> ReadingGuide | Non
     except PageUnreachableError:
         return ReadingGuide(basis="summary")  # not stored, so the next reader tries again
     if content:
-        background_pacer.note_interactive()
+        if is_background():
+            await background_pacer.wait()
+        else:
+            background_pacer.note_interactive()
         reading = await _read(LLMService(), rows[0]["title"], content)
         if reading is None:
             raise AIBusyError()

@@ -202,3 +202,30 @@ def test_a_guide_with_only_invented_figures_is_refused():
     reply = {**REPLY, "points": ["記憶體少 99.9%"]}
     with pytest.raises(ValueError, match="figures"):
         article_reader._parse(json.dumps(reply), article_content.extract_text(PAGE), False)
+
+
+def recent(count):
+    client = MagicMock()
+    query = client.table.return_value.select.return_value.is_.return_value.gte.return_value
+    query.order.return_value.limit.return_value.execute.return_value.data = [
+        {"id": f"a{i}"} for i in range(count)
+    ]
+    return client
+
+
+@pytest.mark.asyncio
+async def test_catching_up_stops_at_the_limit_not_counting_unreadable_pages():
+    full = article_reader.ReadingGuide(verdict="V", points=["P"])
+    unreadable = article_reader.ReadingGuide(basis="summary")
+    get_guide = AsyncMock(side_effect=[full, unreadable, full, full])
+    with patch.object(article_reader, "get_guide", get_guide):
+        assert await article_reader.read_recent_articles(recent(8), limit=2) == 2
+    assert get_guide.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_catching_up_stops_when_the_quota_is_used_up():
+    get_guide = AsyncMock(side_effect=AIBusyError())
+    with patch.object(article_reader, "get_guide", get_guide):
+        assert await article_reader.read_recent_articles(recent(8)) == 0
+    assert get_guide.await_count == 1

@@ -22,6 +22,7 @@ from app.services.supabase_service import SupabaseService
 from app.tasks._jobs import (
     preference_summary_job,
     proactive_learning_job,
+    read_articles_job,
     version_tracking_job,
     weekly_insights_job,
 )
@@ -117,6 +118,12 @@ def setup_scheduler():
             trigger,
             "background_fetch",
             "Background Article Fetch and Analysis",
+        ),
+        (
+            read_articles_job,
+            CronTrigger(minute=20, timezone=scheduler_tz),
+            "read_articles",
+            "Read Recent Articles",
         ),
         (
             cleanup_token_blacklist,

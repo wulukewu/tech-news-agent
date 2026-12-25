@@ -74,7 +74,7 @@ describe('safeRedirect', () => {
   it('only allows in-site paths', () => {
     expect(safeRedirect('/app/chat?x=1')).toBe('/app/chat?x=1');
     for (const bad of ['https://evil.test', '//evil.test', '/\\evil.test', null]) {
-      expect(safeRedirect(bad)).toBe('/app/articles');
+      expect(safeRedirect(bad)).toBe('/app/today');
     }
   });
 });

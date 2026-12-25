@@ -16,6 +16,7 @@ import { useArticleFeed, useCategories } from '@/lib/hooks/useArticles';
 import { useFeeds } from '@/lib/hooks/useFeeds';
 import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
 import { cn } from '@/lib/utils';
+import { articleChatHref } from '@/lib/utils/article-chat';
 import { useScrollRestoration } from '@/lib/hooks/useScrollRestoration';
 import { DepthSelector } from './components/DepthSelector';
 import { EmptyState } from './components/EmptyState';
@@ -59,10 +60,8 @@ function ArticlesContent() {
   });
 
   const handleAnalyze = (articleId: string) => {
-    const params = new URLSearchParams({ articleId });
-    const title = articles.find((article) => article.id === articleId)?.title;
-    if (title) params.set('articleTitle', title);
-    router.push(`/app/chat?${params.toString()}`);
+    const article = articles.find((item) => item.id === articleId);
+    router.push(articleChatHref(article ?? { id: articleId, title: '' }));
   };
 
   const renderList = () => {

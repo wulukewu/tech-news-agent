@@ -15,6 +15,7 @@ const TITLES: [string, TranslationKey][] = [
   ['/app/settings/account', 'settings.account.title'],
   ['/app/settings/appearance', 'pages.appearance.title'],
   ['/app/settings/system-status', 'pages.system-status.title'],
+  ['/app/today', 'nav.today'],
   ['/app/articles', 'nav.articles'],
   ['/app/reading-list', 'nav.reading-list'],
   ['/app/subscriptions', 'nav.subscriptions'],

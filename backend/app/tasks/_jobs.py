@@ -16,6 +16,17 @@ async def weekly_news_job() -> None:
     pass
 
 
+async def read_articles_job() -> None:
+    """Every hour: let the AI read recent articles that have no reading guide yet."""
+    from app.services.article_reader import read_recent_articles
+
+    try:
+        count = await read_recent_articles(SupabaseService(validate_connection=False).client)
+        logger.info(f"Read {count} recent articles")
+    except Exception as e:
+        logger.error(f"Reading recent articles failed: {e}", exc_info=True)
+
+
 async def version_tracking_job() -> None:
     """Check for technology version updates every 6 hours."""
     logger.info("Starting version tracking job...")

@@ -8,6 +8,7 @@
     "verifying": "正在驗證身份..."
   },
   "nav": {
+    "today": "今天",
     "articles": "文章",
     "open-app": "開啟 App",
     "get-started": "立即開始",
@@ -1247,5 +1248,32 @@
     "full": "AI 讀過全文後整理，可能有誤。",
     "partial": "文章很長，AI 只讀了節錄，可能有誤。",
     "no-full-text": "這篇的原文需要付費或無法讀取，AI 只有摘要。"
+  },
+  "today": {
+    "title": "今天重點",
+    "summary-day": "過去 24 小時有 {total} 篇新文章，替你挑出 {count} 篇。",
+    "summary-days": "最近 {days} 天有 {total} 篇新文章，替你挑出 {count} 篇。",
+    "why-goal": "和你的學習目標「{goal}」有關",
+    "why-saved": "你存過 {count} 篇這類文章",
+    "why-audience": "適合：{audience}",
+    "done": "看完這幾篇，今天就夠了。",
+    "more": "還想看：其餘 {count} 篇",
+    "browse": "看所有文章",
+    "empty-title": "最近沒有新文章",
+    "empty-desc": "你訂閱的來源這一週沒有新文章，或你都讀完了。",
+    "topics-title": "你想看哪些主題？",
+    "topics-desc": "你現在訂閱了全部 {count} 個來源。選幾個主題，其他來源會取消訂閱，之後隨時可以加回來。",
+    "topics-save": "只看這些主題",
+    "topics-all": "全部都看",
+    "topics-saved": "已保留 {count} 個來源。",
+    "topics-adjust": "調整訂閱",
+    "topics-failed": "沒有存成功，請再試一次。",
+    "topic-ai": "AI 與機器學習",
+    "topic-code": "程式語言與網頁開發",
+    "topic-cloud": "雲端與維運",
+    "topic-systems": "系統設計",
+    "topic-security": "資訊安全",
+    "topic-tools": "開發工具與官方更新",
+    "topic-industry": "產業與工程文化"
   }
 }

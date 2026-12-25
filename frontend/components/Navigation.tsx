@@ -15,6 +15,7 @@ import {
   Menu,
   MessageSquare,
   Network,
+  Newspaper,
   Rss,
   Settings,
   X,
@@ -50,7 +51,8 @@ interface NavGroup {
 }
 
 const navItems: (NavLink | NavGroup)[] = [
-  { href: '/app/articles', labelKey: 'nav.articles', icon: Home },
+  { href: '/app/today', labelKey: 'nav.today', icon: Home },
+  { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
   { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
   { href: '/app/subscriptions', labelKey: 'nav.subscriptions', icon: Rss },
   { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },

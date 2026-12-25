@@ -10,7 +10,7 @@ export default function AppPage() {
 
   useEffect(() => {
     if (pathname === '/app') {
-      router.replace('/app/articles');
+      router.replace('/app/today');
     }
   }, [router, pathname]);
 
