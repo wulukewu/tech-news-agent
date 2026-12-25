@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Article, ArticleListResponse, ReadingGuide } from '@/types/article';
+import type { Article, ArticleListResponse, ReadingGuide, TodayPicks } from '@/types/article';
 
 /**
  * Articles API functions
@@ -166,6 +166,14 @@ export async function fetchReadingGuide(id: string): Promise<ReadingGuide> {
     `/api/articles/${id}/guide`,
     null,
     { timeout: 90_000 }
+  );
+  return response.data.data;
+}
+
+/** The few new articles the user should know about today */
+export async function fetchToday(): Promise<TodayPicks> {
+  const response = await apiClient.get<{ success: boolean; data: TodayPicks }>(
+    '/api/articles/today'
   );
   return response.data.data;
 }

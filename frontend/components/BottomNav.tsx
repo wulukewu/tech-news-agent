@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookMarked, Brain, Lightbulb, MessageSquare, Newspaper } from 'lucide-react';
+import { BookMarked, Brain, Home, MessageSquare, Newspaper } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 import { cn } from '@/lib/utils';
 
 const ITEMS = [
+  { href: '/app/today', labelKey: 'nav.today', icon: Home },
   { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
-  { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
   { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
   {
     href: '/app/learning',
@@ -16,7 +16,7 @@ const ITEMS = [
     icon: Brain,
     also: '/app/knowledge-graph',
   },
-  { href: '/app/insights', labelKey: 'nav.insights', icon: Lightbulb },
+  { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
 ] as const;
 
 /** The composer needs the bottom of the screen while a chat is open. */

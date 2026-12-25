@@ -27,6 +27,7 @@ from app.schemas.responses import (
 )
 from app.services.article_reader import ReadingGuide, get_guide
 from app.services.supabase_service import SupabaseService
+from app.services.today_picks import TodayPicks, get_today_picks
 
 router = APIRouter()
 
@@ -56,6 +57,13 @@ async def get_categories(current_user: dict = Depends(get_current_user)):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to retrieve categories: {e!s}")
+
+
+@router.get("/today", response_model=SuccessResponse[TodayPicks])
+def get_today(current_user: dict = Depends(get_current_user)):
+    """The few new articles this user should know about today."""
+    client = SupabaseService(validate_connection=False).client
+    return success_response(get_today_picks(client, str(current_user["user_id"])))
 
 
 @router.get("/me", response_model=PaginatedResponse[ArticleResponse])

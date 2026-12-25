@@ -8,6 +8,7 @@
     "verifying": "Verifying identity..."
   },
   "nav": {
+    "today": "Today",
     "articles": "Articles",
     "open-app": "Open App",
     "get-started": "Get Started",
@@ -1247,5 +1248,32 @@
     "full": "Written by AI after reading the full text. It can be wrong.",
     "partial": "Long article: the AI read excerpts. It can be wrong.",
     "no-full-text": "The original is behind a paywall or could not be read, so the AI only has the summary."
+  },
+  "today": {
+    "title": "Today",
+    "summary-day": "{total} new articles in the past 24 hours. Here are {count} picked for you.",
+    "summary-days": "{total} new articles in the past {days} days. Here are {count} picked for you.",
+    "why-goal": "Related to your learning goal: {goal}",
+    "why-saved": "You have saved {count} articles like this",
+    "why-audience": "For: {audience}",
+    "done": "That is enough for today.",
+    "more": "Want more? {count} other articles",
+    "browse": "See all articles",
+    "empty-title": "Nothing new lately",
+    "empty-desc": "Your sources published nothing new this week, or you have read it all.",
+    "topics-title": "What do you want to read about?",
+    "topics-desc": "You are subscribed to all {count} sources. Choose some topics and the other sources are unsubscribed. You can add them back at any time.",
+    "topics-save": "Only these topics",
+    "topics-all": "Keep everything",
+    "topics-saved": "{count} sources kept.",
+    "topics-adjust": "Change subscriptions",
+    "topics-failed": "That was not saved. Try again.",
+    "topic-ai": "AI and machine learning",
+    "topic-code": "Languages and web development",
+    "topic-cloud": "Cloud and operations",
+    "topic-systems": "System design",
+    "topic-security": "Security",
+    "topic-tools": "Developer tools and official updates",
+    "topic-industry": "Industry and engineering culture"
   }
 }

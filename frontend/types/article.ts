@@ -99,3 +99,15 @@ export interface ArticleFilters {
   /** Filter by sources (optional) - supports multiple sources */
   sources?: string[];
 }
+
+/** An article chosen for the user, with the reason when there is a personal one */
+export interface TodayPick extends Article {
+  reason: { kind: 'goal' | 'saved'; value: string; count: number | null } | null;
+}
+
+export interface TodayPicks {
+  articles: TodayPick[];
+  /** New articles from the user's sources in the last `days` days */
+  total: number;
+  days: number;
+}

@@ -36,8 +36,8 @@ interface ArticleCardProps {
   onAnalyze?: (articleId: string) => void;
   /** Callback when article is added to reading list */
   onAddToReadingList?: (articleId: string) => void;
-  /** mobile (grid card), desktop (list row), compact (dense), or lead (top story) */
-  layout?: 'mobile' | 'desktop' | 'compact' | 'lead';
+  /** mobile (grid card), desktop (list row), compact (dense), lead (top story), or banner (full-width top story) */
+  layout?: 'mobile' | 'desktop' | 'compact' | 'lead' | 'banner';
   /** Hide all action buttons (useful on landing page) */
   hideActions?: boolean;
   /** Why this article is shown, e.g. a recommendation reason */
@@ -132,7 +132,7 @@ export function ArticleCard({
 
   const isCompact = layout === 'compact';
   const isList = layout === 'desktop';
-  const isLead = layout === 'lead';
+  const isLead = layout === 'lead' || layout === 'banner';
   // Grid cards repeat many times, so their actions are icons on one line with the depth.
   const isGrid = layout === 'mobile';
   const iconOnly = isCompact || isGrid;
@@ -275,7 +275,14 @@ export function ArticleCard({
           )}
         >
           {isLead && (
-            <SignalWave className="h-28 w-full shrink-0 sm:h-40 lg:h-auto lg:min-h-48 lg:flex-1" />
+            <SignalWave
+              className={cn(
+                'w-full shrink-0',
+                layout === 'banner'
+                  ? 'h-16 sm:h-24'
+                  : 'h-28 sm:h-40 lg:h-auto lg:min-h-48 lg:flex-1'
+              )}
+            />
           )}
           {article.imageUrl && !isCompact && !isLead && (
             <div
@@ -305,7 +312,8 @@ export function ArticleCard({
               'flex min-w-0 flex-col gap-2',
               isLead ? 'flex-1 lg:flex-none' : 'flex-1',
               !isCompact && 'p-4 sm:p-5',
-              isLead && 'gap-3 pt-0 sm:p-7 sm:pt-0'
+              isLead && 'gap-3 pt-0 sm:p-7 sm:pt-0',
+              layout === 'banner' && 'pt-3 sm:pt-4'
             )}
           >
             <div className="flex items-start justify-between gap-2">

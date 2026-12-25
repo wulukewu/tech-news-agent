@@ -31,6 +31,7 @@ export const articleKeys = {
   list: (page: number, pageSize: number, categories?: string[]) =>
     [...articleKeys.lists(), { page, pageSize, categories }] as const,
   feed: (query: ArticleQuery) => [...articleKeys.lists(), 'feed', query] as const,
+  today: () => [...articleKeys.all, 'today'] as const,
   categories: () => [...articleKeys.all, 'categories'] as const,
 };
 

@@ -49,6 +49,7 @@ describe('Navigation', () => {
       .map((link) => link.getAttribute('href'))
       .filter((href) => href !== '/app/settings');
     expect(hrefs).toEqual([
+      '/app/today',
       '/app/articles',
       '/app/reading-list',
       '/app/subscriptions',
