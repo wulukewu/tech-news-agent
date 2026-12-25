@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/contexts/UserContext';
 import { useI18n } from '@/contexts/I18nContext';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -30,23 +30,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Label } from '@/components/ui/label';
+import { Plus, Loader2, Network, Trash2 } from 'lucide-react';
 import {
-  Plus,
-  BookOpen,
-  ChevronRight,
-  Loader2,
-  Network,
-  Sparkles,
-  Box,
-  Trash2,
-} from 'lucide-react';
-import { getDomains, createDomain, type TechnicalDomain } from '@/lib/api/knowledge-graph';
+  getDomains,
+  createDomain,
+  deleteDomain,
+  type TechnicalDomain,
+} from '@/lib/api/knowledge-graph';
 import type { TranslationFunction } from '@/types/i18n';
-
-async function deleteDomain(name: string) {
-  const { apiClient } = await import('@/lib/api/client');
-  await apiClient.delete(`/api/knowledge-graph/domains/${name}`);
-}
 
 export default function KnowledgeGraphPage() {
   const { user } = useUser();
@@ -54,11 +45,11 @@ export default function KnowledgeGraphPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [newDomain, setNewDomain] = useState({ display_name: '', description: '' });
+  const [newName, setNewName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<TechnicalDomain | null>(null);
 
-  // Auto-generate slug from display name
-  const autoSlug = newDomain.display_name
+  // The domain is identified and named by this slug.
+  const autoSlug = newName
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
@@ -75,7 +66,7 @@ export default function KnowledgeGraphPage() {
     onSuccess: (domain) => {
       queryClient.invalidateQueries({ queryKey: ['knowledge-graph', 'domains'] });
       setDialogOpen(false);
-      setNewDomain({ display_name: '', description: '' });
+      setNewName('');
       router.push(`/app/knowledge-graph/${domain.name}`);
     },
   });
@@ -86,35 +77,24 @@ export default function KnowledgeGraphPage() {
   });
 
   const handleCreate = () => {
-    if (!newDomain.display_name || !autoSlug) return;
-    createMutation.mutate({
-      name: autoSlug,
-      display_name: newDomain.display_name,
-      description: newDomain.description,
-    });
+    if (!autoSlug) return;
+    createMutation.mutate({ name: autoSlug, display_name: newName });
   };
 
   if (!user) return null;
 
-  const hasStarted = domains.some((d) => d.user_progress_pct > 0);
-
   return (
     <div className="container mx-auto px-4 py-8 max-w-5xl">
       {/* Header */}
-      <div className="flex items-start justify-between mb-2">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-primary/10">
-            <Network className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">{t('knowledge-graph.title')}</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">{t('knowledge-graph.subtitle')}</p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div>
+          <h1 className="text-2xl font-bold">{t('knowledge-graph.title')}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t('knowledge-graph.subtitle')}</p>
         </div>
 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
-            <Button size="sm">
+            <Button className="h-11">
               <Plus className="h-4 w-4 mr-1.5" />
               {t('knowledge-graph.new-domain')}
             </Button>
@@ -126,36 +106,28 @@ export default function KnowledgeGraphPage() {
             </DialogHeader>
             <div className="space-y-4 pt-1 pb-2">
               <div className="space-y-1.5">
-                <Label htmlFor="domain-display">{t('knowledge-graph.display-name-label')}</Label>
+                <Label htmlFor="domain-name">{t('knowledge-graph.display-name-label')}</Label>
                 <Input
-                  id="domain-display"
+                  id="domain-name"
                   placeholder={t('knowledge-graph.display-name-placeholder')}
-                  value={newDomain.display_name}
-                  onChange={(e) => setNewDomain((p) => ({ ...p, display_name: e.target.value }))}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
                 />
-                {autoSlug && (
-                  <p className="text-xs text-muted-foreground">
-                    ID: <code className="bg-muted px-1 rounded">{autoSlug}</code>
+                {newName && !autoSlug && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {t('knowledge-graph.name-needs-latin')}
                   </p>
                 )}
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="domain-desc">{t('knowledge-graph.description-label')}</Label>
-                <Input
-                  id="domain-desc"
-                  placeholder={t('knowledge-graph.description-placeholder')}
-                  value={newDomain.description}
-                  onChange={(e) => setNewDomain((p) => ({ ...p, description: e.target.value }))}
-                />
-              </div>
-              <div className="flex items-start gap-2 rounded-lg bg-muted p-3">
-                <Sparkles className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-                <p className="text-xs text-muted-foreground">{t('knowledge-graph.ai-notice')}</p>
-              </div>
+              {createMutation.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {t('knowledge-graph.generate-failed')}
+                </p>
+              )}
               <Button
-                className="w-full"
+                className="w-full h-11"
                 onClick={handleCreate}
-                disabled={createMutation.isPending || !newDomain.display_name || !autoSlug}
+                disabled={createMutation.isPending || !autoSlug}
               >
                 {createMutation.isPending ? (
                   <>
@@ -171,26 +143,17 @@ export default function KnowledgeGraphPage() {
         </Dialog>
       </div>
 
-      {/* How it works — only show if user hasn't started anything yet */}
-      {!hasStarted && !isLoading && (
-        <div className="mb-6 mt-4 rounded-xl border bg-muted/40 px-4 py-3">
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">
-            {t('knowledge-graph.how-it-works')}
-          </p>
-          <p className="text-sm text-foreground/80">{t('knowledge-graph.how-it-works-desc')}</p>
-        </div>
+      {deleteMutation.isError && (
+        <p role="alert" className="text-sm text-destructive mb-3">
+          {t('knowledge-graph.update-failed')}
+        </p>
       )}
-
-      {/* Section title */}
-      <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3 mt-6">
-        {t('knowledge-graph.domains-title')}
-      </h2>
 
       {/* Domain Grid */}
       {isLoading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-36 rounded-xl" />
+            <Skeleton key={i} className="h-28 rounded-xl" />
           ))}
         </div>
       ) : domains.length === 0 ? (
@@ -204,7 +167,6 @@ export default function KnowledgeGraphPage() {
             <DomainCard
               key={domain.id}
               domain={domain}
-              onClick={() => router.push(`/app/knowledge-graph/${domain.name}`)}
               onDelete={() => setDeleteTarget(domain)}
               t={t}
             />
@@ -216,10 +178,9 @@ export default function KnowledgeGraphPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t('knowledge-graph.delete-domain-title').replace(
-                '{{name}}',
-                deleteTarget?.display_name ?? ''
-              )}
+              {t('knowledge-graph.delete-domain-title', {
+                name: deleteTarget?.display_name ?? '',
+              })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t('knowledge-graph.delete-domain-desc')}
@@ -245,12 +206,10 @@ export default function KnowledgeGraphPage() {
 
 function DomainCard({
   domain,
-  onClick,
   onDelete,
   t,
 }: {
   domain: TechnicalDomain;
-  onClick: () => void;
   onDelete: () => void;
   t: TranslationFunction;
 }) {
@@ -258,53 +217,16 @@ function DomainCard({
   const completed = domain.user_progress_pct >= 100;
 
   return (
-    <Card
-      className="cursor-pointer group hover:shadow-md hover:border-primary/40 transition-all duration-200"
-      onClick={onClick}
-    >
-      <CardHeader className="pb-2 pt-4 px-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-md bg-primary/10 flex-shrink-0">
-              <Box className="h-4 w-4 text-primary" />
-            </div>
-            <div className="min-w-0">
-              <CardTitle className="text-base leading-tight truncate">
-                {domain.display_name}
-              </CardTitle>
-              <div className="flex items-center gap-1 mt-0.5">
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 font-normal">
-                  {domain.is_builtin ? t('knowledge-graph.built-in') : t('knowledge-graph.custom')}
-                </Badge>
-                {domain.node_count > 0 && (
-                  <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                    <BookOpen className="h-2.5 w-2.5" />
-                    {domain.node_count}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            {!domain.is_builtin && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete();
-                }}
-                aria-label="Delete domain"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            )}
-            <ChevronRight className="h-4 w-4 text-muted-foreground mt-0.5 group-hover:text-primary transition-colors" />
-          </div>
+    <Card className="relative hover:shadow-md hover:border-primary/40 transition-all">
+      <Link href={`/app/knowledge-graph/${domain.name}`} className="block p-4 space-y-3">
+        <div className={domain.is_builtin ? '' : 'pr-10'}>
+          <h2 className="font-semibold break-words">{domain.display_name}</h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            {domain.node_count > 0 &&
+              t('knowledge-graph.nodes-count', { count: domain.node_count })}
+            {!domain.is_builtin && ` · ${t('knowledge-graph.custom')}`}
+          </p>
         </div>
-      </CardHeader>
-      <CardContent className="px-4 pb-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">
@@ -320,7 +242,18 @@ function DomainCard({
           </div>
           <Progress value={domain.user_progress_pct} className="h-1.5" />
         </div>
-      </CardContent>
+      </Link>
+      {!domain.is_builtin && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-1 top-1 h-11 w-11 text-muted-foreground hover:text-destructive"
+          onClick={onDelete}
+          aria-label={t('knowledge-graph.delete-domain-label', { name: domain.display_name })}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      )}
     </Card>
   );
 }
