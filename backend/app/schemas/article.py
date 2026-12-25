@@ -37,6 +37,7 @@ class ArticleSchema(BaseModel):
     id: UUID | None = None  # 新增：文章 UUID（從資料庫查詢時使用）
     title: str = Field(..., max_length=2000)
     url: HttpUrl
+    raw_url: str | None = Field(None, exclude=True)  # RSS 原始連結，僅供去重
     image_url: HttpUrl | None = None  # 新增：文章縮圖/封面圖片 URL
 
     # 來源資訊（重新命名）

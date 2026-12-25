@@ -8,11 +8,12 @@ import feedparser
 import httpx
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
 
+from app.core.article_url import canonicalize_article_url
 from app.core.url_guard import classify_target
 from app.schemas.article import ArticleSchema, RSSSource
 
@@ -49,6 +50,20 @@ BASE_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
     "Connection": "keep-alive",
 }
+
+# Some WAFs reject a browser User-Agent that lacks a browser's TLS fingerprint
+# but let plain feed readers through (e.g. stratechery.com).
+FEED_READER_HEADERS = {
+    "User-Agent": "TechNewsAgent/1.0 (RSS reader)",
+    "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8",
+}
+
+
+def _is_retryable_http_error(exc: BaseException) -> bool:
+    """Return True for transient HTTP errors (429, 5xx) that warrant a retry."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 502, 503, 504)
+    return isinstance(exc, httpx.RequestError)
 
 
 class RSSService:
@@ -97,18 +112,10 @@ class RSSService:
             logger.error(f"Unexpected error in _parse_date: {e}", exc_info=True)
             return datetime.now(UTC)
 
-    def _is_retryable_http_error(self, exc: BaseException) -> bool:
-        """Return True for transient HTTP errors (429, 5xx) that warrant a retry."""
-        if isinstance(exc, httpx.HTTPStatusError):
-            return exc.response.status_code in (429, 500, 502, 503, 504)
-        return isinstance(exc, (httpx.RequestError, httpx.TimeoutException))
-
     @retry(
         wait=wait_exponential(multiplier=1, min=2, max=30),
         stop=stop_after_attempt(4),
-        retry=retry_if_exception_type(
-            (httpx.RequestError, httpx.TimeoutException, httpx.HTTPStatusError)
-        ),
+        retry=retry_if_exception(_is_retryable_http_error),
         reraise=True,
     )
     async def _fetch_feed_content(self, client: httpx.AsyncClient, url: str) -> str:
@@ -130,6 +137,10 @@ class RSSService:
 
         logger.debug(f"Fetching RSS feed XML: {url}")
         response = await client.get(url, headers=BASE_HEADERS, timeout=15.0, follow_redirects=True)
+        if response.status_code == 403:
+            response = await client.get(
+                url, headers=FEED_READER_HEADERS, timeout=15.0, follow_redirects=True
+            )
         # Raise for 4xx/5xx so tenacity can catch HTTPStatusError and retry on 429/5xx
         if response.status_code in (429, 500, 502, 503, 504):
             logger.warning(f"Retryable HTTP {response.status_code} for {url}")
@@ -185,7 +196,8 @@ class RSSService:
                 articles.append(
                     ArticleSchema(
                         title=entry.get("title", "No Title"),
-                        url=url,
+                        url=canonicalize_article_url(url),
+                        raw_url=url,
                         feed_id=feed_id,
                         feed_name=source.name,
                         category=source.category,
@@ -297,22 +309,30 @@ class RSSService:
 
         if all_articles:
             try:
-                all_urls = [str(a.url) for a in all_articles]
+                # Rows stored before canonicalization still carry the raw URL.
+                all_urls = list(
+                    {u for a in all_articles for u in (str(a.url), a.raw_url) if u is not None}
+                )
                 response = (
                     supabase_service.client.table("articles")
                     .select("url")
                     .in_("url", all_urls)
                     .execute()
                 )
-                existing_urls = {row["url"] for row in (response.data or [])}
+                existing_urls = {
+                    u
+                    for row in (response.data or [])
+                    for u in (row["url"], canonicalize_article_url(row["url"]))
+                }
             except Exception as e:
                 logger.error(f"Batch URL check failed, falling back to individual checks: {e}")
                 existing_urls = set()
 
             for article in all_articles:
-                if str(article.url) in existing_urls:
+                if str(article.url) in existing_urls or article.raw_url in existing_urls:
                     existing_count += 1
                 else:
+                    existing_urls.add(str(article.url))
                     new_articles.append(article)
 
         # Step 3: Log statistics
