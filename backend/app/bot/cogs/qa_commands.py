@@ -15,25 +15,13 @@ from discord.ext import commands
 
 from app.bot.utils.decorators import ensure_user_registered
 from app.bot.utils.interaction_guard import with_watchdog
+from app.bot.utils.qa_format import append_sources, chunk_content
 from app.bot.utils.thread_utils import ensure_discussion_thread
 from app.core.exceptions import SupabaseServiceError
 from app.core.logger import get_logger
 from app.services.thread_memory_service import ThreadMemoryService
 
 logger = get_logger(__name__)
-
-_DISCORD_CHAR_LIMIT = 2000
-
-
-def _chunk_content(content: str, max_len: int = _DISCORD_CHAR_LIMIT) -> list[str]:
-    if len(content) <= max_len:
-        return [content]
-    chunks: list[str] = []
-    remaining = content
-    while remaining:
-        chunks.append(remaining[:max_len])
-        remaining = remaining[max_len:]
-    return chunks
 
 
 class QACommands(commands.Cog):
@@ -81,7 +69,7 @@ class QACommands(commands.Cog):
                 title=getattr(thread, "name", None) or f"Ask {question[:30]}",
             )
 
-            for chunk in _chunk_content(result["answer"]):
+            for chunk in chunk_content(append_sources(result["answer"], result["articles"])):
                 await thread.send(chunk)
 
         except Exception as e:

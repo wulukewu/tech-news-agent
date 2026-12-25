@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.services.thread_memory_service import ThreadMemoryService
+from app.services.thread_memory_service import ThreadMemoryService, is_greeting
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ async def _ask(svc):
     outcome = SimpleNamespace(articles=[], mode="keyword")
     with patch("app.api._qa_helpers._search_articles_by_query", AsyncMock(return_value=outcome)):
         return await svc.process_thread_query(
-            user_id="user-1", thread_id="thread-1", query="hi", title="t"
+            user_id="user-1", thread_id="thread-1", query="Rust news", title="t"
         )
 
 
@@ -62,3 +62,37 @@ async def test_answer_returned_when_background_compression_fails(service):
 
     assert result["answer"] == "the answer"
     service.compress_history.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["hi", "Hello!", "你好～"])
+async def test_greeting_skips_search_and_llm(service, text):
+    with patch("app.api._qa_helpers._search_articles_by_query", AsyncMock()) as search:
+        result = await service.process_thread_query(
+            user_id="user-1", thread_id="thread-1", query=text, title="t"
+        )
+
+    assert result["articles"] == []
+    search.assert_not_awaited()
+    service.llm_service.generate_thread_answer.assert_not_awaited()
+    service.save_assistant_message.assert_awaited_once()
+
+
+@pytest.mark.parametrize("text", ["hi, what's new in Rust?", "AI", "Go"])
+def test_real_questions_are_not_greetings(text):
+    assert not is_greeting(text)
+
+
+@pytest.mark.asyncio
+async def test_old_citation_markers_are_removed_from_history(service):
+    service._message_repo.get_messages_by_thread = AsyncMock(
+        return_value=[
+            SimpleNamespace(role="assistant", content="Patched [2]."),
+            SimpleNamespace(role="user", content="what is [2]?"),
+        ]
+    )
+
+    assert await service.get_recent_messages("thread-1") == [
+        {"role": "user", "content": "what is [2]?"},
+        {"role": "assistant", "content": "Patched."},
+    ]
