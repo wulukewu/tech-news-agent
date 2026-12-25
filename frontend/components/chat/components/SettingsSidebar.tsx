@@ -18,11 +18,14 @@ import {
   Download,
   Star,
   Loader2,
+  Trash2,
 } from 'lucide-react';
+import { DeleteConversationDialog } from '../DeleteConversationDialog';
 
 export function SettingsSidebar({
   conversation,
   onUpdate,
+  onDeleted,
   onExport,
   exporting,
   className,
@@ -30,6 +33,7 @@ export function SettingsSidebar({
 }: {
   conversation: ConversationDetail;
   onUpdate: (updates: Partial<ConversationDetail>) => void;
+  onDeleted: () => void;
   onExport: () => void;
   exporting: boolean;
   className?: string;
@@ -42,6 +46,7 @@ export function SettingsSidebar({
   const [newTag, setNewTag] = useState('');
   const [savingFavorite, setSavingFavorite] = useState(false);
   const [savingArchive, setSavingArchive] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -291,8 +296,23 @@ export function SettingsSidebar({
             )}
             {t('chat.export-markdown')}
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmingDelete(true)}
+            className="h-11 cursor-pointer justify-start gap-2 text-destructive hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('chat.delete-conversation')}
+          </Button>
         </div>
       </div>
+      <DeleteConversationDialog
+        conversation={conversation}
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        onDeleted={onDeleted}
+      />
     </aside>
   );
 }
