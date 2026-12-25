@@ -454,7 +454,7 @@ async def _save_messages_to_db(
 ) -> None:
     """
     Save the user query and assistant response as rows in conversation_messages.
-    Also updates the conversation title (from query) and message_count.
+    Also updates the conversation title (from query) and timestamps.
     """
     try:
         from datetime import timedelta
@@ -513,18 +513,17 @@ async def _save_messages_to_db(
         if messages_to_insert:
             supabase.client.table("conversation_messages").insert(messages_to_insert).execute()
 
-        # Update conversation title and message_count
+        # Update conversation title. message_count is maintained by the
+        # trg_conversation_stats_insert trigger; adding it here counts twice.
         existing = (
             supabase.client.table("conversations")
-            .select("title, message_count")
+            .select("title")
             .eq("id", conversation_id)
             .execute()
         )
         if existing.data:
             current_title = existing.data[0].get("title")
-            current_count = existing.data[0].get("message_count") or 0
             updates: Dict[str, Any] = {
-                "message_count": current_count + len(messages_to_insert),
                 "last_message_at": assistant_ts,
                 "last_updated": assistant_ts,
             }
@@ -683,18 +682,6 @@ async def _get_conversation_from_db(conversation_id: str, user_id: str) -> Optio
         return None
 
     row = result.data[0]
-
-    # Check expiry
-    expires_at_str = row.get("expires_at")
-    if expires_at_str:
-        try:
-            expires_at = datetime.fromisoformat(expires_at_str.replace("Z", "+00:00"))
-            if datetime.utcnow().replace(tzinfo=expires_at.tzinfo) > expires_at:
-                # Expired — delete and return None
-                supabase.client.table("conversations").delete().eq("id", conversation_id).execute()
-                return None
-        except Exception:
-            pass  # If we can't parse the date, allow the conversation through
 
     return row
 
