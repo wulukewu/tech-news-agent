@@ -8,17 +8,12 @@ from __future__ import annotations
 import discord
 from discord.ext import commands
 
+from app.bot.utils.qa_format import append_sources, chunk_content
 from app.core.logger import get_logger
 from app.services.supabase_service import SupabaseService
 from app.services.thread_memory_service import ThreadMemoryService
 
 logger = get_logger(__name__)
-
-
-def _chunk_content(content: str, max_len: int = 2000) -> list[str]:
-    if len(content) <= max_len:
-        return [content]
-    return [content[i : i + max_len] for i in range(0, len(content), max_len)]
 
 
 class ThreadQAListener(commands.Cog):
@@ -70,9 +65,9 @@ class ThreadQAListener(commands.Cog):
                     query=message.content.strip(),
                     title=message.channel.name or "Thread QA",
                 )
-                answer = result["answer"]
+                answer = append_sources(result["answer"], result["articles"])
                 first = True
-                for chunk in _chunk_content(answer):
+                for chunk in chunk_content(answer):
                     if first:
                         await message.reply(chunk, mention_author=False)
                         first = False

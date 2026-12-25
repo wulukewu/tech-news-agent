@@ -17,11 +17,21 @@ logger = get_logger(__name__)
 DEFAULT_TOKEN_LIMIT = 3000
 DEFAULT_RECENT_MESSAGE_COUNT = 8
 DEFAULT_SYSTEM_PROMPT = (
-    "你是 Tech News Agent 的技術助理。請根據提供的摘要記憶、相關文章脈絡與最近對話，" "給出準確、可行、可追溯到脈絡的回答。若資訊不足，請明確說明。"
+    "你是 Tech News Agent 的技術助理。請根據提供的摘要記憶、相關文章脈絡與最近對話，"
+    "給出準確、可行、可追溯到脈絡的回答。若資訊不足，請明確說明。"
+    "引用文章時，在句尾以 [n] 標記，n 只能是本次「相關文章」中的編號；"
+    "不要自行列出來源清單，系統會附上。"
 )
+
+_GREETINGS = {"hi", "hello", "hey", "嗨", "哈囉", "你好", "你好啊", "您好", "早安", "午安", "晚安"}
+_GREETING_REPLY = "嗨！我可以根據你的技術文章庫回答問題，例如：\n" "- 最近有什麼關於 AI 的文章？\n" "- Rust 最近有什麼更新？\n" "想了解什麼呢？"
 
 # The event loop only keeps weak references to tasks; hold them until done.
 _background_tasks: set[asyncio.Task[None]] = set()
+
+
+def is_greeting(text: str) -> bool:
+    return text.strip().strip("!！.。~～,， ").lower() in _GREETINGS
 
 
 class ThreadMemoryService:
@@ -101,7 +111,16 @@ class ThreadMemoryService:
             thread_id=thread_id, limit=self.recent_message_count * 2, ascending=False
         )
         messages.reverse()
-        return [{"role": msg.role, "content": msg.content} for msg in messages]
+        # Old [n] markers point at an earlier article list, not the current one.
+        return [
+            {
+                "role": msg.role,
+                "content": re.sub(r"\s*\[\d{1,2}\]", "", msg.content)
+                if msg.role == "assistant"
+                else msg.content,
+            }
+            for msg in messages
+        ]
 
     async def get_unsummarized_messages(self, thread_id: str) -> list:
         return await self._message_repo.get_messages_by_thread(
@@ -243,6 +262,14 @@ class ThreadMemoryService:
             user_id=user_id, thread_id=thread_id, title=title, article_id=article_id
         )
         await self.save_user_message(conversation.id, thread_id, query)
+        if is_greeting(query):
+            await self.save_assistant_message(conversation.id, thread_id, _GREETING_REPLY)
+            return {
+                "conversation_id": str(conversation.id),
+                "answer": _GREETING_REPLY,
+                "articles": [],
+            }
+
         outcome = await _search_articles_by_query(query)
         articles = outcome.articles
         payload = await self.build_prompt_payload(conversation.id, thread_id, articles)

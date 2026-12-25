@@ -177,7 +177,8 @@ async def test_qa_commands_ask_in_dm_channel():
     ):
         mock_memory_service = AsyncMock()
         mock_memory_service.process_thread_query.return_value = {
-            "answer": "This is a test answer from AI assistant."
+            "answer": "This is a test answer from AI assistant.",
+            "articles": [],
         }
         mock_memory_service_class.return_value = mock_memory_service
 
