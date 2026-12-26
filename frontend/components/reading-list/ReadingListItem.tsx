@@ -84,7 +84,7 @@ export function ReadingListItem({
   );
 
   return (
-    <article className="grid gap-x-10 gap-y-3 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+    <article className="grid gap-x-10 gap-y-3 p-4 transition-colors hover:bg-signal/5 focus-within:bg-signal/5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
         <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span
@@ -101,7 +101,7 @@ export function ReadingListItem({
           {!!item.tinkeringIndex && <TechDepth index={item.tinkeringIndex} />}
         </div>
 
-        <h2 className="text-lg font-semibold leading-snug">
+        <h2 className="text-lg font-bold leading-snug sm:text-xl">
           <a
             href={/^https?:/.test(item.url) ? item.url : '#'}
             target="_blank"
@@ -109,7 +109,7 @@ export function ReadingListItem({
             className="break-words rounded hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {item.title}
-            <ExternalLink className="ml-1.5 inline h-4 w-4" aria-hidden="true" />
+            <ExternalLink className="ml-1.5 inline h-4 w-4 text-signal" aria-hidden="true" />
           </a>
         </h2>
 

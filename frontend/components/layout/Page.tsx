@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 export const PAGE_WIDTH = 'mx-auto w-full max-w-[76rem]';
 
 export function Page({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn(PAGE_WIDTH, 'space-y-6 lg:py-4', className)}>{children}</div>;
+  return <div className={cn(PAGE_WIDTH, 'space-y-5 lg:py-2', className)}>{children}</div>;
 }
 
 interface PageHeaderProps {
@@ -42,7 +42,7 @@ export function PageHeader({ title, description, actions, back }: PageHeaderProp
 }
 
 /** One surface holding many rows, instead of a stack of separate cards. */
-export const ROW_LIST = 'surface divide-y overflow-hidden rounded-xl border bg-card';
+export const ROW_LIST = 'surface divide-y overflow-hidden rounded-2xl border bg-card';
 
 export function SectionTitle({ id, children }: { id?: string; children: React.ReactNode }) {
   return (

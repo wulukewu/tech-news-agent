@@ -2,12 +2,10 @@
 
 import React, { Fragment } from 'react';
 import { useI18n } from '@/contexts/I18nContext';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { type ConversationMessage } from '@/lib/api/conversations';
-import { Bot, User, ExternalLink, BookOpen, MessageSquare } from 'lucide-react';
+import { ArrowUpRight, Bot, User, ExternalLink, BookOpen, MessageSquare } from 'lucide-react';
 import {
   type ArticleSummary,
   type QAResponse,
@@ -143,7 +141,7 @@ export function Markdown({
         elements.push(
           <pre
             key={`code-${i}`}
-            className="p-3 my-2 rounded-lg bg-foreground text-muted-foreground font-mono text-xs overflow-x-auto border border-border"
+            className="p-3 my-2 rounded-lg bg-card text-foreground font-mono text-xs overflow-x-auto border border-border"
           >
             {codeBlockLang && (
               <div className="text-[10px] text-muted-foreground uppercase font-semibold mb-1 border-b border-border pb-1">
@@ -247,7 +245,7 @@ export function Markdown({
     elements.push(
       <pre
         key="code-open"
-        className="p-3 my-2 rounded-lg bg-foreground text-muted-foreground text-xs overflow-x-auto"
+        className="p-3 my-2 rounded-lg bg-card text-foreground text-xs overflow-x-auto"
       >
         <code>{codeBlockLines.join('\n')}</code>
       </pre>
@@ -431,7 +429,7 @@ export function AssistantAnswer({
               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
               {t('chat.related-articles', { count: response.articles.length })}
             </h3>
-            <ol className="divide-y rounded-lg border bg-muted/30">
+            <ol className="divide-y rounded-xl border bg-card">
               {response.articles.map((article, index) => (
                 <SourceRow
                   key={article.article_id}
@@ -543,17 +541,20 @@ export function EmptyState({
   const suggestions = articleTitle ? ARTICLE_QUERY_KEYS : EXAMPLE_QUERY_KEYS;
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-1 py-6 text-center">
-      <div className="mb-4 hidden h-16 w-16 items-center justify-center rounded-full bg-primary/10 sm:flex">
-        <Bot className="h-8 w-8 text-primary" aria-hidden="true" />
+      <div className="mb-4 flex h-8 items-end gap-1.5" aria-hidden="true">
+        <span className="h-3 w-1.5 rounded-full bg-primary" />
+        <span className="h-5 w-1.5 rounded-full bg-primary" />
+        <span className="h-6 w-1.5 rounded-full bg-signal" />
+        <span className="h-8 w-1.5 rounded-full bg-signal" />
       </div>
-      <h2 className="mb-2 max-w-xl text-balance break-words text-xl font-semibold">
+      <h2 className="mb-2 max-w-xl text-balance break-words text-xl font-extrabold sm:text-3xl">
         {articleTitle || t('chat.empty-title')}
       </h2>
-      <p className="mb-6 max-w-sm text-sm text-muted-foreground">
+      <p className="mb-6 max-w-md text-balance text-sm text-muted-foreground">
         {articleTitle ? t('chat.article-empty-desc') : t('chat.empty-description')}
       </p>
-      <div className="w-full max-w-md space-y-2">
-        <p className="text-xs font-medium text-muted-foreground mb-3">
+      <div className="w-full max-w-lg space-y-2">
+        <p className="mb-3 text-left text-sm font-medium text-signal">
           {t('chat.example-queries-label')}
         </p>
         {suggestions.map((key) => (
@@ -561,13 +562,14 @@ export function EmptyState({
             key={key}
             onClick={() => onExampleClick(t(key))}
             className={cn(
-              'min-h-11 w-full text-left text-sm px-4 py-3 rounded-lg border',
-              'bg-background hover:bg-muted/50 hover:border-primary/50',
+              'surface flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-left text-sm sm:text-base',
+              'hover:border-primary/50 hover:text-primary',
               'transition-colors duration-200 cursor-pointer',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1'
             )}
           >
             {t(key)}
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           </button>
         ))}
       </div>

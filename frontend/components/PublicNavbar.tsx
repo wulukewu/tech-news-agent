@@ -18,7 +18,7 @@ export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
 
   return (
     <header className="border-b border-border/60 bg-background/70 backdrop-blur-xl sticky top-0 z-50">
-      <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div className="mx-auto flex max-w-[79rem] items-center justify-between gap-1 px-3 py-2.5 sm:px-4 lg:px-6">
         {showBackButton ? (
           <Button asChild variant="ghost" className="h-11 px-2">
             <Link href="/">
@@ -27,9 +27,15 @@ export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
             </Link>
           </Button>
         ) : (
-          <Link href="/" className="flex min-h-11 items-center gap-2 whitespace-nowrap">
+          <Link
+            href="/"
+            aria-label="Tech News Agent"
+            className="flex min-h-11 min-w-11 items-center gap-1.5 whitespace-nowrap"
+          >
             <Logo size={28} />
-            <span className="font-bold text-sm sm:text-xl">Tech News Agent</span>
+            <span className="hidden truncate text-sm font-bold xs:inline sm:text-xl">
+              Tech News Agent
+            </span>
           </Link>
         )}
 
@@ -44,10 +50,10 @@ export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
           >
             {locale === 'zh-TW' ? 'EN' : '中文'}
           </Button>
-          <ThemeCycleToggle />
+          <ThemeCycleToggle className="h-11 w-11" />
 
           {!loading && !showBackButton && (
-            <Button asChild className="h-11 px-3">
+            <Button asChild className="h-11 rounded-full px-3 sm:px-5">
               <Link href={isAuthenticated ? '/app' : '/login'}>
                 {isAuthenticated ? t('nav.open-app') : t('buttons.login')}
               </Link>

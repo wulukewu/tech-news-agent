@@ -84,8 +84,8 @@ function LoginPageInner() {
       <main className="flex flex-1 items-center justify-center p-4">
         <div className="w-full max-w-md">
           <Card className="overflow-hidden rounded-3xl">
-            <SignalWave className="h-24 w-full" />
-            <CardContent className="px-8 pb-8">
+            <SignalWave className="h-24 w-full border-b bg-background/40" />
+            <CardContent className="p-6 sm:p-8">
               <div className="mb-8 text-center">
                 <div className="mb-5 flex justify-center">
                   <Logo size={64} />
@@ -98,7 +98,7 @@ function LoginPageInner() {
               <div>
                 <Button
                   onClick={handleLogin}
-                  className="w-full h-12 text-base font-semibold bg-[#5865F2] hover:bg-[#4752C4] text-white group"
+                  className="group h-12 w-full rounded-full text-base font-semibold"
                   size="lg"
                 >
                   <DiscordIcon className="mr-3 h-5 w-5" />

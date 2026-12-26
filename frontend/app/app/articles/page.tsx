@@ -141,7 +141,7 @@ function ArticlesContent() {
         <PageHeader
           title={t('pages.articles.title')}
           actions={
-            <TabsList className="grid h-auto w-60 grid-cols-2">
+            <TabsList className="grid h-auto w-60 max-w-full grid-cols-2">
               <TabsTrigger value="all" className="min-h-[40px]">
                 {t('ui.all')}
               </TabsTrigger>
@@ -153,7 +153,7 @@ function ArticlesContent() {
         />
 
         <TabsContent value="all" className="space-y-4">
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:rounded-2xl lg:border lg:bg-card lg:p-3">
             <div className="flex gap-2 lg:flex-1">
               <SearchBar value={filters.search} onSearch={(search) => update({ search })} />
               <Button

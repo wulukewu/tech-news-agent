@@ -29,7 +29,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   return (
     <Page className="lg:grid lg:grid-cols-[13rem_minmax(0,46rem)] lg:items-start lg:gap-12 lg:space-y-0">
       <nav
-        className="flex gap-5 overflow-x-auto border-b scrollbar-none lg:sticky lg:top-24 lg:flex-col lg:gap-1 lg:border-b-0"
+        className="flex gap-5 overflow-x-auto border-b scrollbar-none lg:sticky lg:top-24 lg:flex-col lg:gap-1 lg:rounded-2xl lg:border lg:bg-card lg:p-2"
         aria-label={t('nav.settings')}
       >
         {settingsNav.map(({ title, href, icon: Icon }) => {
@@ -44,7 +44,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
                 'flex min-h-[44px] items-center gap-3 whitespace-nowrap border-b-2 text-sm lg:rounded-lg lg:border-b-0 lg:px-3',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                 isActive
-                  ? 'border-primary font-medium text-foreground lg:bg-accent'
+                  ? 'border-primary font-semibold text-primary lg:bg-primary/10'
                   : 'border-transparent text-muted-foreground hover:text-foreground lg:hover:bg-muted'
               )}
             >

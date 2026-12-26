@@ -938,6 +938,7 @@ export type TranslationKey =
   | 'stack.all-done'
   | 'stack.also'
   | 'stack.common'
+  | 'stack.details'
   | 'stack.dismiss'
   | 'stack.distribution'
   | 'stack.edit'

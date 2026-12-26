@@ -39,16 +39,16 @@
   "pages": {
     "landing": {
       "hero": {
-        "title": "你的個人",
-        "title-highlight": "科技新聞中心",
-        "description": "訂閱 RSS 來源，讓 AI 替文章寫摘要、評技術深度。可以在網頁上閱讀與提問，也能透過 Discord 機器人使用。",
+        "title": "你在用的技術，",
+        "title-highlight": "今天有什麼變化？",
+        "description": "填入你在用的工具和版本，先看哪些更新或漏洞值得留意。每天精選最多五篇文章，打開 AI 導讀就能看重點、核對原文，或接著提問。",
         "cta-primary": "用 Discord 登入",
         "cta-secondary": "看看有哪些功能"
       },
       "section": {
-        "title": "目前提供的功能",
-        "summary-title": "AI 摘要與技術深度",
-        "summary-desc": "收錄的文章會由 AI 產生繁體中文摘要與 1 到 5 的技術深度評分。",
+        "title": "從挑文章到讀懂原文",
+        "summary-title": "AI 導讀",
+        "summary-desc": "先讀白話解說和重點，再看原文引句。導讀會標明讀到全文、部分內容，或只有摘要。",
         "feeds-title": "訂閱來源",
         "feeds-desc": "訂閱現有的 RSS 來源，或加入自己的來源，再把想讀的文章收進閱讀清單。",
         "qa-title": "附引用的問答",
@@ -1301,6 +1301,7 @@
     "save-failed": "沒有存成功，請再試一次。",
     "nothing": "最近沒有查到停止支援、被攻擊的漏洞或新版本。",
     "quiet": "沒有新狀況：{names}",
+    "details": "版本與資料來源",
     "latest": "目前最新版本：{names}",
     "unknown": "查不到版本資料，只會比對文章：{names}",
     "sources": "資料來自 endoflife.date、GitHub 與 CISA 已遭利用漏洞清單，不是 AI 寫的。",

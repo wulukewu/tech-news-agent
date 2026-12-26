@@ -15,6 +15,7 @@ interface ArticleGuideProps {
   article: Pick<Article, 'id' | 'readingGuide'>;
   /** Ask a question about this article */
   onAsk?: () => void;
+  prominent?: boolean;
   className?: string;
 }
 
@@ -22,7 +23,7 @@ interface ArticleGuideProps {
  * What the AI made of the article, opened in place. The first reader of an
  * older article waits while the AI reads it; after that it is stored.
  */
-export function ArticleGuide({ article, onAsk, className }: ArticleGuideProps) {
+export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGuideProps) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -44,7 +45,12 @@ export function ArticleGuide({ article, onAsk, className }: ArticleGuideProps) {
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="-mx-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          'flex min-h-11 items-center gap-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+          prominent
+            ? 'rounded-full bg-primary px-5 text-primary-foreground hover:bg-primary/90'
+            : '-mx-2 rounded-md px-2 text-primary hover:bg-primary/10'
+        )}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {t('reading-guide.title')}

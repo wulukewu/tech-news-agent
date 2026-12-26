@@ -29,7 +29,7 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
     : null;
 
   return (
-    <li className="flex min-w-0 items-center py-1 pl-1 pr-2">
+    <li className="flex min-w-0 items-center py-1 pl-1 pr-2 transition-colors hover:bg-signal/5 focus-within:bg-signal/5 sm:py-2 sm:pl-2">
       <label
         htmlFor={feed.id}
         className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
@@ -45,7 +45,7 @@ export function FeedRow({ feed, busy, onToggle, onToggleNotification, onDelete }
       </label>
       <div className="min-w-0 flex-1 space-y-0.5 py-2 pr-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="break-words text-sm font-semibold">{feed.name}</span>
+          <span className="break-words text-sm font-semibold sm:text-base">{feed.name}</span>
           <a
             href={feed.url}
             target="_blank"

@@ -37,7 +37,7 @@ interface ArticleCardProps {
   /** Callback when article is added to reading list */
   onAddToReadingList?: (articleId: string) => void;
   /** mobile (grid card), desktop (list row), compact (dense), lead (top story), or banner (full-width top story) */
-  layout?: 'mobile' | 'desktop' | 'compact' | 'lead' | 'banner';
+  layout?: 'mobile' | 'desktop' | 'compact' | 'lead' | 'banner' | 'pick';
   /** Hide all action buttons (useful on landing page) */
   hideActions?: boolean;
   /** Why this article is shown, e.g. a recommendation reason */
@@ -134,7 +134,7 @@ export function ArticleCard({
   const isList = layout === 'desktop';
   const isLead = layout === 'lead' || layout === 'banner';
   // Grid cards repeat many times, so their actions are icons on one line with the depth.
-  const isGrid = layout === 'mobile';
+  const isGrid = layout === 'mobile' || layout === 'pick';
   const iconOnly = isCompact || isGrid;
   const verdict = article.readingGuide?.verdict;
   // Before the AI has read the article, one line is enough: it only had a teaser.
@@ -272,20 +272,21 @@ export function ArticleCard({
             isCompact ? 'flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3' : 'flex-col',
             isList && 'sm:flex-row',
             isLead && 'rounded-3xl',
+            layout === 'pick' && 'rounded-2xl',
             isRead && 'opacity-75'
           )}
         >
           {isLead && (
             <SignalWave
               className={cn(
-                'w-full shrink-0',
+                'w-full shrink-0 border-b bg-background/40',
                 layout === 'banner'
-                  ? 'h-16 sm:h-24'
+                  ? 'h-24 sm:h-36 lg:h-48'
                   : 'h-28 sm:h-40 lg:h-auto lg:min-h-48 lg:flex-1'
               )}
             />
           )}
-          {article.imageUrl && !isCompact && !isLead && (
+          {article.imageUrl && !isCompact && !isLead && layout !== 'pick' && (
             <div
               className={cn(
                 'relative aspect-video w-full shrink-0 overflow-hidden',
@@ -310,11 +311,12 @@ export function ArticleCard({
 
           <div
             className={cn(
-              'flex min-w-0 flex-col gap-2',
-              isLead ? 'flex-1 lg:flex-none' : 'flex-1',
+              'flex min-w-0 flex-1 flex-col gap-2',
+              layout === 'lead' && 'lg:flex-none',
               !isCompact && 'p-4 sm:p-5',
-              isLead && 'gap-3 pt-0 sm:p-7 sm:pt-0',
-              layout === 'banner' && 'pt-3 sm:pt-4'
+              isLead && 'gap-3 sm:gap-4 sm:p-7 sm:pt-6',
+              layout === 'pick' && 'gap-1.5',
+              layout === 'pick' && !hideActions && 'pb-2 sm:pb-2'
             )}
           >
             <div className="flex items-start justify-between gap-2">
@@ -332,7 +334,7 @@ export function ArticleCard({
               )}
             </div>
             {title}
-            {note && <p className="text-sm text-primary">{note}</p>}
+            {note && <p className="text-sm text-signal">{note}</p>}
 
             {!isCompact && verdict && (
               <p className={cn('leading-relaxed', isLead ? 'text-base' : 'text-sm')}>{verdict}</p>
@@ -371,35 +373,53 @@ export function ArticleCard({
               </div>
             )}
 
-            {!isCompact && showAnalysisButton && (
-              <ArticleGuide article={article} onAsk={onAnalyze && (() => onAnalyze(article.id))} />
-            )}
+            <div
+              className={cn(
+                layout === 'pick'
+                  ? 'mt-auto flex flex-wrap items-center justify-between gap-x-2'
+                  : 'contents'
+              )}
+            >
+              {!isCompact && showAnalysisButton && (
+                <ArticleGuide
+                  article={article}
+                  prominent={isLead}
+                  className={layout === 'pick' ? 'data-[guide-open]:basis-full' : undefined}
+                  onAsk={onAnalyze && (() => onAnalyze(article.id))}
+                />
+              )}
 
-            <div className={cn('flex flex-col gap-2', !isCompact && 'mt-auto pt-1')}>
               <div
                 className={cn(
-                  isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
+                  'flex flex-col gap-2',
+                  layout === 'pick' ? 'grow' : !isCompact && 'mt-auto pt-1'
                 )}
               >
-                {/* A guess until the AI has read the article */}
-                {verdict || !showAnalysisButton ? (
-                  <TechDepth index={article.tinkeringIndex} />
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    {t(
-                      article.readingGuide
-                        ? 'article-card.summary-only'
-                        : 'article-card.not-read-yet'
-                    )}
-                  </span>
+                <div
+                  className={cn(
+                    isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
+                  )}
+                >
+                  {/* A guess until the AI has read the article */}
+                  {verdict || !showAnalysisButton ? (
+                    <TechDepth index={article.tinkeringIndex} />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      {t(
+                        article.readingGuide
+                          ? 'article-card.summary-only'
+                          : 'article-card.not-read-yet'
+                      )}
+                    </span>
+                  )}
+                  {!isCompact && actions}
+                </div>
+                {actionFailed && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {t('article-card.action-failed')}
+                  </p>
                 )}
-                {!isCompact && actions}
               </div>
-              {actionFailed && (
-                <p role="alert" className="text-xs text-destructive">
-                  {t('article-card.action-failed')}
-                </p>
-              )}
             </div>
           </div>
           {isCompact && actions}

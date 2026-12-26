@@ -216,7 +216,7 @@ const config: Config = {
           minWidth: '44px',
         },
         '.safe-area-pb': {
-          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))',
         },
         '.safe-area-pt': {
           paddingTop: 'env(safe-area-inset-top)',

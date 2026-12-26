@@ -55,7 +55,7 @@ export default function LandingPage() {
   }, [loadArticles]);
 
   const cta = (
-    <Button size="lg" asChild className="h-12">
+    <Button size="lg" asChild className="h-12 rounded-full px-5 sm:px-7">
       <Link href={isAuthenticated ? '/app' : '/login'}>
         {isAuthenticated ? t('nav.open-app') : t('pages.landing.hero.cta-primary')}
         <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
@@ -67,32 +67,33 @@ export default function LandingPage() {
     <div className="min-h-screen">
       <PublicNavbar />
 
-      <section className="container relative mx-auto px-4 py-10 lg:py-20">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-12 items-start">
-          <div className="space-y-6 lg:pt-6">
-            <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl lg:text-6xl lg:leading-[1.12]">
-              {t('pages.landing.hero.title')}
-              <span className="block w-fit bg-signal-gradient bg-clip-text pb-1 text-transparent">
-                {t('pages.landing.hero.title-highlight')}
-              </span>
-            </h1>
-            <p className="text-lg lg:text-xl text-muted-foreground leading-relaxed">
-              {t('pages.landing.hero.description')}
-            </p>
-            <div className="flex flex-wrap gap-3">
-              {cta}
-              <Button
-                variant="outline"
-                size="lg"
-                className="h-12"
-                onClick={() =>
-                  document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })
-                }
-              >
-                {t('pages.landing.hero.cta-secondary')}
-              </Button>
+      <section className="mx-auto max-w-[79rem] px-4 py-8 lg:px-6 lg:py-14">
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-6">
+          <div className="surface overflow-hidden rounded-3xl border bg-card">
+            <SignalWave className="h-24 w-full border-b bg-background/40 sm:h-36 lg:h-48" />
+            <div className="space-y-5 p-5 sm:p-8 lg:space-y-7">
+              <h1 className="text-[clamp(1.65rem,7.6vw,3.25rem)] font-extrabold leading-tight tracking-tight lg:text-[clamp(2.4rem,3.6vw,3.25rem)]">
+                {t('pages.landing.hero.title')}
+                <span className="block w-fit bg-signal-gradient bg-clip-text pb-1 text-transparent">
+                  {t('pages.landing.hero.title-highlight')}
+                </span>
+              </h1>
+              <p className="max-w-[46ch] text-balance leading-relaxed text-muted-foreground sm:text-lg">
+                {t('pages.landing.hero.description')}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {cta}
+                <Button
+                  variant="ghost"
+                  className="h-12 rounded-full px-2 text-signal"
+                  onClick={() =>
+                    document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                >
+                  {t('pages.landing.hero.cta-secondary')}
+                </Button>
+              </div>
             </div>
-            <SignalWave className="hidden h-52 w-full lg:block" />
           </div>
 
           <div className="min-w-0 space-y-4">
@@ -131,18 +132,18 @@ export default function LandingPage() {
 
             {status === 'ready' &&
               articles.map((article) => (
-                <ArticleCard key={article.id} article={article} hideActions={true} />
+                <ArticleCard key={article.id} article={article} layout="pick" hideActions />
               ))}
           </div>
         </div>
       </section>
 
-      <section id="features" className="scroll-mt-16 border-y border-border/60 bg-card/30 py-16">
-        <div className="container mx-auto px-4">
-          <h2 className="mb-8 text-center text-3xl font-bold">
+      <section id="features" className="scroll-mt-16 border-y bg-card/30 py-12">
+        <div className="mx-auto max-w-[79rem] px-4 lg:px-6">
+          <h2 className="mb-6 text-2xl font-extrabold sm:text-3xl">
             {t('pages.landing.section.title')}
           </h2>
-          <div className="mx-auto grid max-w-5xl gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map(({ id, icon: Icon }) => (
               <Card key={id} className="p-6">
                 <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-signal/15 text-signal">

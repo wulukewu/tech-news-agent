@@ -323,8 +323,11 @@ export default function SubscriptionsPage() {
 
       {isDesktop && !needle ? (
         byCategory.size > 0 && (
-          <div className="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-10">
-            <nav aria-label={t('subscriptions.categories-label')}>
+          <div className="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-6">
+            <nav
+              aria-label={t('subscriptions.categories-label')}
+              className="rounded-2xl border bg-card p-2"
+            >
               <ul className="space-y-0.5">
                 {[...byCategory].map(([category, categoryFeeds]) => (
                   <li key={category}>
@@ -332,7 +335,7 @@ export default function SubscriptionsPage() {
                       type="button"
                       aria-current={category === openCategory ? 'true' : undefined}
                       onClick={() => setPicked(category)}
-                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-foreground"
+                      className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-primary/10 aria-[current]:font-semibold aria-[current]:text-primary"
                     >
                       <span className="min-w-0 break-words">{category}</span>
                       {countOf(categoryFeeds)}
@@ -363,7 +366,7 @@ export default function SubscriptionsPage() {
                     type="button"
                     onClick={() => toggleExpanded(category)}
                     aria-expanded={isOpen}
-                    className="flex min-h-[52px] w-full items-center gap-2 px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex min-h-[52px] w-full items-center gap-2 px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-primary/10 aria-expanded:text-primary"
                   >
                     <ChevronRight
                       className={cn(

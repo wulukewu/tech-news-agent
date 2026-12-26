@@ -128,7 +128,11 @@ export function Navigation() {
             className="flex min-h-[44px] min-w-[44px] flex-shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Tech News Agent"
           >
-            <Logo size={28} showText={true} textClassName="hidden xl:inline text-xl" />
+            <Logo
+              size={28}
+              showText
+              textClassName="text-base tracking-tight sm:text-lg xl:text-xl"
+            />
           </Link>
 
           <div className="hidden items-center gap-1 lg:flex">
