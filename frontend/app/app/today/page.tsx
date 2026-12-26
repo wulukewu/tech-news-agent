@@ -98,7 +98,10 @@ export default function TodayPage() {
             aria-label={t('today.title')}
             className={cn(
               'grid grid-cols-1 gap-4 has-[[data-guide-open]]:items-start md:grid-cols-2 [&>*]:min-w-0',
-              split && 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]'
+              split && 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]',
+              // Only the last row beside the lead absorbs extra guide height.
+              split &&
+                (picks.length === 3 ? 'lg:grid-rows-[auto_1fr]' : 'lg:grid-rows-[auto_auto_1fr]')
             )}
           >
             {picks.map((article, index) => (
@@ -109,7 +112,7 @@ export default function TodayPage() {
                     'md:col-span-2',
                   split && index === 0 && 'lg:col-span-1',
                   split && index === 0 && (picks.length === 3 ? 'lg:row-span-2' : 'lg:row-span-3'),
-                  split && index > 0 && index < 4 && 'lg:col-span-1',
+                  split && index > 0 && index < 4 && 'lg:col-span-1 lg:self-start',
                   index === 4 && 'lg:col-span-2'
                 )}
               >

@@ -37,20 +37,28 @@ export function ArticleGrid({
   ...cardProps
 }: ArticleGridProps) {
   const { t } = useI18n();
+  const hasLead = featureFirst && viewMode === 'card' && articles.length > 0;
 
   return (
     <div
-      className={GRID_CLASSES[viewMode]}
+      className={cn(
+        GRID_CLASSES[viewMode],
+        // Keep the first side card at its natural height when the lead spans two rows.
+        hasLead && 'lg:grid-rows-[auto_1fr]'
+      )}
       role="list"
       aria-label={t('articles-page.article-list-aria')}
     >
       {articles.map((article, index) => {
-        const isLead = featureFirst && viewMode === 'card' && index === 0;
+        const isLead = hasLead && index === 0;
         return (
           <div
             key={article.id}
             role="listitem"
-            className={cn(isLead && 'md:col-span-2 lg:row-span-2')}
+            className={cn(
+              isLead && 'md:col-span-2 lg:row-span-2',
+              hasLead && index === 2 && 'lg:self-start'
+            )}
           >
             <ArticleCard
               {...cardProps}
