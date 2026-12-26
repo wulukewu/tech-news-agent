@@ -405,7 +405,7 @@ export function ChatShell({
       {historyInline && historyVisible && history('w-64 flex-shrink-0 border-r')}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-shrink-0 items-center gap-1 border-b px-2 py-1">
+        <header className="flex flex-shrink-0 items-center gap-1 border-b bg-card/60 px-2 py-1">
           <Button
             variant="ghost"
             onClick={() => (historyInline ? setHistoryVisible((v) => !v) : setDrawer('history'))}
@@ -487,7 +487,7 @@ export function ChatShell({
               <>
                 <div
                   ref={scrollRef}
-                  className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-4 md:px-4"
+                  className="mx-auto min-h-0 w-full max-w-4xl flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-4 md:px-6"
                   role="log"
                   aria-label={t('chat.messages-area-aria')}
                 >

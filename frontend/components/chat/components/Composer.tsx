@@ -26,7 +26,7 @@ export function Composer({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex-shrink-0 border-t bg-background px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+    <div className="mx-auto w-full max-w-4xl flex-shrink-0 bg-background px-3 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-6">
       {failed && (
         <div
           role="alert"
@@ -63,7 +63,7 @@ export function Composer({
           e.preventDefault();
           onSend();
         }}
-        className="flex items-center gap-2"
+        className="flex items-center gap-2 rounded-2xl border border-input bg-card p-1.5 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30"
         aria-label={t('chat.qa-form-aria')}
       >
         <label htmlFor="chat-input" className="sr-only">
@@ -83,13 +83,13 @@ export function Composer({
           readOnly={sending}
           autoComplete="off"
           enterKeyHint="send"
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
         />
         <Button
           type="submit"
           disabled={sending || !value.trim()}
           aria-label={t('chat.send-question-aria')}
-          className="h-12 w-12 flex-shrink-0 cursor-pointer p-0 md:h-11 md:w-11"
+          className="h-11 w-11 flex-shrink-0 cursor-pointer rounded-xl p-0"
         >
           {sending ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

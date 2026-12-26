@@ -22,7 +22,6 @@ import type { StackAlert, StackItem } from '@/types/stack';
 import { StackEditor } from './StackEditor';
 
 export const stackKey = ['stack', 'items'] as const;
-const SHOWN = 5;
 const URGENCY: StackAlert['kind'][] = ['exploited', 'eol', 'eol_soon', 'release'];
 
 const LOOK = {
@@ -114,25 +113,17 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
     .sort((a, b) => URGENCY.indexOf(a.alert.kind) - URGENCY.indexOf(b.alert.kind));
   const alerts = every.filter(({ alert }) => !alert.dismissed);
   const done = every.filter(({ alert }) => alert.dismissed);
-  const shown = [...(showAll ? alerts : alerts.slice(0, SHOWN)), ...(showDone ? done : [])];
+  // Keep every exploited vulnerability visible, even when the list is folded.
+  const limit = Math.max(1, alerts.filter(({ alert }) => alert.kind === 'exploited').length);
+  const shown = [...(showAll ? alerts : alerts.slice(0, limit)), ...(showDone ? done : [])];
   const quiet = items.filter((item) => item.known && item.alerts.length === 0);
   const unknown = items.filter((item) => !item.known && item.alerts.length === 0);
 
   return (
     <section aria-labelledby="stack-title">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id="stack-title" className="text-base font-bold">
-          {t('stack.title')}
-        </h2>
-        <Button
-          variant="ghost"
-          className="h-11 text-muted-foreground"
-          onClick={() => setEditing(true)}
-        >
-          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
-          {t('stack.edit')}
-        </Button>
-      </div>
+      <h2 id="stack-title" className="sr-only">
+        {t('stack.title')}
+      </h2>
       <ul className={ROW_LIST}>
         {shown.map(({ item, alert }) => (
           <AlertRow
@@ -147,7 +138,12 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
             {t(done.length > 0 ? 'stack.all-done' : 'stack.nothing')}
           </li>
         )}
-        <li className="space-y-1 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+      </ul>
+      <div className="flex flex-wrap items-start gap-x-1">
+        <details className="min-w-0 flex-auto space-y-1 text-xs text-muted-foreground open:basis-full open:pb-3">
+          <summary className="w-fit cursor-pointer rounded py-3.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            {t('stack.details')}
+          </summary>
           {alerts.length > 0 && quiet.length > 0 && (
             <p>{t('stack.quiet', { names: quiet.map(withLatest).join('、') })}</p>
           )}
@@ -161,12 +157,15 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
             <p>{t('stack.distribution')}</p>
           )}
           <p>{t('stack.sources')}</p>
-        </li>
-      </ul>
-      <div className="mt-1 flex flex-wrap">
-        {alerts.length > SHOWN && (
-          <Button variant="ghost" className="h-11" onClick={() => setShowAll(!showAll)}>
-            {showAll ? t('buttons.collapse') : t('stack.more', { count: alerts.length - SHOWN })}
+        </details>
+        {alerts.length > limit && (
+          <Button
+            variant="ghost"
+            className="h-11 px-2 text-primary"
+            aria-expanded={showAll}
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? t('buttons.collapse') : t('stack.more', { count: alerts.length - limit })}
           </Button>
         )}
         {done.length > 0 && (
@@ -179,6 +178,14 @@ export function StackPanel({ onSkip }: { onSkip?: () => void }) {
             {t(showDone ? 'stack.hide-done' : 'stack.show-done', { count: done.length })}
           </Button>
         )}
+        <Button
+          variant="ghost"
+          className="h-11 px-2 text-muted-foreground"
+          onClick={() => setEditing(true)}
+        >
+          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+          {t('stack.edit')}
+        </Button>
       </div>
     </section>
   );

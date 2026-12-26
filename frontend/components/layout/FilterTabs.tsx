@@ -29,13 +29,22 @@ export function FilterTabs<T extends string>({
           className={cn(
             'min-h-11 shrink-0 whitespace-nowrap border-b-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             option.value === value
-              ? 'border-primary text-foreground'
+              ? 'border-primary font-semibold text-primary'
               : 'border-transparent text-muted-foreground hover:text-foreground'
           )}
         >
           {option.label}
           {option.count !== undefined && (
-            <span className="ml-1.5 tabular-nums text-muted-foreground">{option.count}</span>
+            <span
+              className={cn(
+                'ml-1.5 rounded-full px-2 py-0.5 text-xs tabular-nums',
+                option.value === value
+                  ? 'bg-primary/10 text-primary'
+                  : 'bg-muted text-muted-foreground'
+              )}
+            >
+              {option.count}
+            </span>
           )}
         </button>
       ))}

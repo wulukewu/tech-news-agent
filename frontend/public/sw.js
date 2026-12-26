@@ -4,7 +4,7 @@
 // showed the previous release after each deploy, and kept one user's data on
 // the device after logout.
 
-const CACHE = 'tech-news-v3';
+const CACHE = 'tech-news-v4';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {

@@ -13,37 +13,35 @@
 }
 
 @layer base {
-  /* "Signal" theme: lime carries actions, violet carries depth and AI output. */
+  /* Signal: mint for actions, sky blue for reading cues and depth. */
   :root,
   .theme-light {
-    --background: 253 60% 97.1%;
-    --foreground: 251 39% 13.5%;
+    --background: 200 47% 96%;
+    --foreground: 215 58% 14%;
     --card: 0 0% 100%;
-    --card-foreground: 251 39% 13.5%;
-    --card-sheen: 255 100% 98.6%;
+    --card-foreground: var(--foreground);
+    --card-sheen: 198 70% 98.5%;
     --popover: 0 0% 100%;
-    --popover-foreground: 251 39% 13.5%;
-    --primary: 101 83% 26.1%;
+    --popover-foreground: var(--foreground);
+    --primary: 164 90% 22%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 255 50% 93.7%;
-    --secondary-foreground: 251 39% 13.5%;
-    --muted: 255 50% 93.7%;
-    --muted-foreground: 251 17% 41.8%;
-    --accent: 254 74% 92.4%;
-    --accent-foreground: 251 39% 13.5%;
+    --secondary: 203 44% 92%;
+    --secondary-foreground: var(--foreground);
+    --muted: 206 39% 92%;
+    --muted-foreground: 211 25% 37%;
+    --accent: 193 52% 89%;
+    --accent-foreground: var(--foreground);
     --destructive: 356 64% 46.9%;
     --destructive-foreground: 0 0% 100%;
-    --signal: 254 65% 54.5%;
+    --signal: 202 90% 30%;
     --signal-foreground: 0 0% 100%;
     --success: 152 75% 25%;
     --warning: 32 95% 31%;
     --info: 212 85% 38%;
-    --border: 255 41% 88.6%;
-    --input: 252 22% 68%;
-    --ring: 254 65% 54.5%;
+    --border: 205 32% 84%;
+    --input: 207 18% 55%;
+    --ring: var(--signal);
     --radius: 0.875rem;
-    --glow-signal: 0.2;
-    --glow-primary: 0.12;
 
     /* Category colors: text on a tinted chip, AA on card */
     --category-tech-news: 217 80% 42%;
@@ -55,37 +53,35 @@
     --category-database: 190 90% 26%;
     --category-cloud: 201 90% 31%;
     --category-blockchain: 36 95% 29%;
-    --category-default: 251 17% 41.8%;
+    --category-default: var(--muted-foreground);
   }
 
   .dark {
-    --background: 246 33% 5.9%;
-    --foreground: 254 62% 95.9%;
-    --card: 246 36% 11.6%;
-    --card-foreground: 254 62% 95.9%;
-    --card-sheen: 249 33% 14.8%;
-    --popover: 247 35% 13.5%;
-    --popover-foreground: 254 62% 95.9%;
-    --primary: 96 96% 67.6%;
-    --primary-foreground: 92 60% 4.9%;
-    --secondary: 247 32% 18%;
-    --secondary-foreground: 254 62% 95.9%;
-    --muted: 247 32% 16.1%;
-    --muted-foreground: 249 22% 70.4%;
-    --accent: 248 35% 20.6%;
-    --accent-foreground: 254 62% 95.9%;
-    --destructive: 358 86% 64.1%;
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    --card: 215 51% 11%;
+    --card-sheen: 215 49% 13%;
+    --card-foreground: var(--foreground);
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --primary: 160 68.5% 60.2%;
+    --primary-foreground: 215 56% 9%;
+    --signal: 199 95% 74%;
+    --signal-foreground: var(--primary-foreground);
+    --secondary: 214 42% 18%;
+    --secondary-foreground: var(--foreground);
+    --muted: 215 42% 15%;
+    --muted-foreground: 213 28% 72%;
+    --accent: 209 46% 21%;
+    --accent-foreground: var(--foreground);
+    --border: 214 40% 23%;
+    --input: 214 28% 42%;
+    --ring: var(--signal);
+    --destructive: 358 92% 72%;
     --destructive-foreground: 354 68% 6.1%;
-    --signal: 255 92% 76.3%;
-    --signal-foreground: 252 60% 9%;
     --success: 152 65% 58%;
     --warning: 38 95% 64%;
     --info: 210 95% 72%;
-    --border: 248 29% 21%;
-    --input: 248 22% 36%;
-    --ring: 255 92% 76.3%;
-    --glow-signal: 0.3;
-    --glow-primary: 0.13;
 
     --category-tech-news: 213 97% 78%;
     --category-ai-ml: 270 91% 82%;
@@ -96,7 +92,7 @@
     --category-database: 187 85% 62%;
     --category-cloud: 199 95% 72%;
     --category-blockchain: 40 95% 66%;
-    --category-default: 249 22% 74%;
+    --category-default: var(--muted-foreground);
   }
 }
 
@@ -117,37 +113,8 @@
     letter-spacing: -0.01em;
   }
 
-  /* Ambient signal glow behind every page */
-  body::before,
-  body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-  }
-  body::before {
-    background:
-      radial-gradient(
-        900px 520px at 88% -8%,
-        hsl(var(--signal) / var(--glow-signal)),
-        transparent 70%
-      ),
-      radial-gradient(
-        760px 460px at 0% 4%,
-        hsl(var(--primary) / var(--glow-primary)),
-        transparent 70%
-      ),
-      radial-gradient(
-        700px 600px at 60% 112%,
-        hsl(var(--signal) / calc(var(--glow-signal) * 0.55)),
-        transparent 70%
-      );
-  }
-  body::after {
-    background-image: radial-gradient(hsl(var(--foreground) / 0.09) 1px, transparent 1px);
-    background-size: 22px 22px;
-    mask-image: linear-gradient(#000, transparent 55%);
+  ::selection {
+    background: hsl(var(--primary) / 0.25);
   }
 
   /* Respect user's motion preferences */

@@ -62,7 +62,7 @@ export default function AppearancePage() {
                 aria-pressed={isSelected}
                 onClick={() => setTheme(id)}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-xl border p-4 text-left transition-colors sm:flex-col sm:items-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+                  'relative flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition-colors sm:flex-col sm:items-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                   isSelected ? 'border-primary bg-primary/10' : 'bg-card hover:bg-muted'
                 )}
               >
@@ -74,7 +74,12 @@ export default function AppearancePage() {
                     {description}
                   </span>
                 </span>
-                {isSelected && <Check className="h-4 w-4 flex-shrink-0" aria-hidden="true" />}
+                {isSelected && (
+                  <Check
+                    className="h-5 w-5 shrink-0 rounded-full bg-primary p-1 text-primary-foreground sm:absolute sm:right-6 sm:top-6"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
@@ -91,9 +96,12 @@ function ThemePreview({ id }: { id: string }) {
       className={cn('flex h-full flex-1 flex-col gap-1.5 p-3', dark && 'dark')}
       style={{ background: 'hsl(var(--background))' }}
     >
-      <span className="h-2 w-2/3 rounded-full bg-foreground/80" />
-      <span className="h-1.5 w-full rounded-full bg-muted-foreground/50" />
-      <span className="mt-auto h-3 w-8 rounded-full bg-primary" />
+      <span className="h-1.5 w-1/3 rounded-full bg-signal-gradient" />
+      <span className="flex flex-1 flex-col gap-1.5 rounded-lg border bg-card p-2">
+        <span className="h-2 w-2/3 rounded-full bg-foreground/80" />
+        <span className="h-1.5 w-full rounded-full bg-muted-foreground/50" />
+        <span className="mt-auto h-2 w-2/5 rounded-full bg-primary" />
+      </span>
     </span>
   );
   return (

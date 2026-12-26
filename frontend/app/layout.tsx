@@ -38,10 +38,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f5f3fc' },
-    { media: '(prefers-color-scheme: dark)', color: '#0b0a14' },
-  ],
+  themeColor: '#020817',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
@@ -68,7 +65,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-title" content="Tech News Agent" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="msapplication-config" content="/browserconfig.xml" />
-        <meta name="msapplication-TileColor" content="#0b0a14" />
+        <meta name="msapplication-TileColor" content="#020817" />
         <meta name="msapplication-tap-highlight" content="no" />
       </head>
       <body className="font-sans antialiased">

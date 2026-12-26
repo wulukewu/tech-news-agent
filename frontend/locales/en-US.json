@@ -39,16 +39,16 @@
   "pages": {
     "landing": {
       "hero": {
-        "title": "Your Personal",
-        "title-highlight": "Tech News Hub",
-        "description": "Subscribe to RSS feeds and let AI summarize articles and rate their technical depth. Read and ask questions on the web, or use the Discord bot.",
+        "title": "What changed today",
+        "title-highlight": "in your stack?",
+        "description": "Add your tools and versions to see relevant releases and security alerts. Get up to five daily picks with AI reading guides, source passages and follow-up questions.",
         "cta-primary": "Sign in with Discord",
         "cta-secondary": "See the features"
       },
       "section": {
-        "title": "What it does today",
-        "summary-title": "AI summaries and depth ratings",
-        "summary-desc": "AI writes a summary (in Traditional Chinese) and a technical depth rating from 1 to 5 for collected articles.",
+        "title": "From choosing articles to understanding them",
+        "summary-title": "AI reading guides",
+        "summary-desc": "Read a plain-language explanation and check the original passages. Each guide shows whether it used the full text, part of it, or only a summary.",
         "feeds-title": "Feed subscriptions",
         "feeds-desc": "Subscribe to the listed RSS feeds or add your own, then keep articles in a reading list.",
         "qa-title": "Q&A with sources",
@@ -1301,6 +1301,7 @@
     "save-failed": "That was not saved. Try again.",
     "nothing": "No support deadlines, exploited flaws or new versions lately.",
     "quiet": "Nothing new: {names}",
+    "details": "Versions and sources",
     "latest": "Latest versions: {names}",
     "unknown": "No version data, only matched with articles: {names}",
     "sources": "From endoflife.date, GitHub and the CISA list of exploited vulnerabilities, not written by AI.",
