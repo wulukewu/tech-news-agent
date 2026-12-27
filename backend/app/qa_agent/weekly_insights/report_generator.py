@@ -5,6 +5,8 @@ Orchestrates the full weekly insights pipeline and persists the report.
 Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 6.1, 6.2, 6.3
 """
 
+import asyncio
+import contextlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -20,8 +22,23 @@ from .trend_detector import TrendDetector
 
 logger = logging.getLogger(__name__)
 
-# If a pending record is older than this, assume it was interrupted
+# A running job refreshes started_at; a pending record silent for longer than
+# STALE_PENDING_MINUTES belongs to a process that died. Run time itself has no
+# fixed bound because article analysis is paced to protect the Groq quota.
+HEARTBEAT_SECONDS = 60
 STALE_PENDING_MINUTES = 10
+
+# The event loop only keeps weak references to tasks; hold them until done.
+_background_tasks: set[asyncio.Task[None]] = set()
+
+
+def is_stale(row: dict[str, Any], now: datetime | None = None) -> bool:
+    """Whether a pending record has stopped making progress."""
+    started_at = row.get("started_at") or row.get("created_at")
+    if not started_at:
+        return True
+    cutoff = (now or datetime.now(UTC)) - timedelta(minutes=STALE_PENDING_MINUTES)
+    return datetime.fromisoformat(started_at.replace("Z", "+00:00")) <= cutoff
 
 
 class InsightReportGenerator:
@@ -40,12 +57,14 @@ class InsightReportGenerator:
         days: int = 7,
         end_date: datetime | None = None,
         user_id: str | None = None,
+        pending_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Run the full pipeline and return a structured insight report.
 
-        Inserts a 'pending' row before starting so that a restart can detect
-        and resume interrupted jobs via resume_if_needed().
+        Inserts a 'pending' row before starting (unless the caller already did)
+        so that a restart can detect and resume interrupted jobs via
+        resume_if_needed().
         """
         if end_date is None:
             end_date = datetime.now(UTC)
@@ -53,52 +72,127 @@ class InsightReportGenerator:
 
         logger.info("Generating weekly insights report (%d days, user=%s)", days, user_id)
 
-        pending_id = await self._insert_pending(start_date, end_date, user_id=user_id)
+        if not pending_id:
+            pending_id = await self._insert_pending(start_date, end_date, user_id=user_id)
 
+        heartbeat = asyncio.create_task(self._heartbeat(pending_id)) if pending_id else None
         try:
             report = await self._run_pipeline(
                 days=days, start_date=start_date, end_date=end_date, user_id=user_id
             )
-        except Exception as exc:
+            report["user_id"] = user_id
+            report_id = await self._save_report(report, pending_id)
+        except BaseException:
+            # BaseException: a cancelled task must not stay 'pending' either.
             if pending_id:
                 await self._update_status(pending_id, "failed")
-            raise exc
+            raise
+        finally:
+            if heartbeat:
+                heartbeat.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await heartbeat
 
-        report["user_id"] = user_id
-        report_id = await self._save_report(report, pending_id)
         report["id"] = report_id
         logger.info("Weekly insights report generated (id=%s)", report_id)
         return report
+
+    async def start_background(
+        self,
+        days: int = 7,
+        end_date: datetime | None = None,
+        user_id: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Start generation without waiting for it and return the job record.
+
+        A user's job that is still running is returned instead of starting
+        another one.
+        """
+        latest = await self.get_latest_job(user_id)
+        if latest and latest["status"] == "pending":
+            return latest
+
+        end_date = end_date or datetime.now(UTC)
+        pending_id = await self._insert_pending(
+            end_date - timedelta(days=days), end_date, user_id=user_id
+        )
+        if not pending_id:
+            raise RuntimeError("Could not create the weekly insights job record")
+
+        task = asyncio.create_task(
+            self._generate_in_background(days, end_date, user_id, pending_id)
+        )
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+        return {
+            "id": pending_id,
+            "status": "pending",
+            "article_count": 0,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def get_latest_job(self, user_id: str | None) -> dict[str, Any] | None:
+        """The user's most recent record in any status; stale pending ones become failed."""
+        query = self.supabase.client.table("weekly_insights").select(
+            "id, status, article_count, created_at, started_at"
+        )
+        query = query.eq("user_id", user_id) if user_id else query.is_("user_id", "null")
+        rows = query.order("created_at", desc=True).limit(1).execute().data or []
+        if not rows:
+            return None
+        row = rows[0]
+        if row["status"] == "pending" and is_stale(row):
+            await self._update_status(row["id"], "failed")
+            row["status"] = "failed"
+        return {k: row.get(k) for k in ("id", "status", "article_count", "created_at")}
+
+    async def _generate_in_background(
+        self, days: int, end_date: datetime, user_id: str | None, pending_id: str
+    ) -> None:
+        try:
+            await self.generate(
+                days=days, end_date=end_date, user_id=user_id, pending_id=pending_id
+            )
+        except Exception as exc:
+            logger.error("Weekly insights job %s failed: %s", pending_id, exc, exc_info=True)
+
+    async def _heartbeat(self, report_id: str) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            try:
+                self.supabase.client.table("weekly_insights").update(
+                    {"started_at": datetime.now(UTC).isoformat()}
+                ).eq("id", report_id).eq("status", "pending").execute()
+            except Exception as exc:
+                logger.warning("Failed to refresh weekly insights job: %s", exc)
 
     async def resume_if_needed(self) -> None:
         """
         Called at startup. Checks for:
         1. Stale 'pending' records (interrupted mid-generation) → re-run with same user_id
         2. Missing global report for the current week → generate now
+
+        Failed records are left alone: the user can retry them from the web.
         """
         try:
             now = datetime.now(UTC)
-            stale_cutoff = now - timedelta(minutes=STALE_PENDING_MINUTES)
 
             response = (
                 self.supabase.client.table("weekly_insights")
                 .select("id, status, started_at, period_start, period_end, user_id")
-                .in_("status", ["pending", "failed"])
+                .eq("status", "pending")
                 .gte("started_at", (now - timedelta(hours=24)).isoformat())
                 .execute()
             )
             rows = response.data or []
 
             for row in rows:
-                started_at = row.get("started_at")
-                if row["status"] == "pending" and started_at:
-                    started_dt = datetime.fromisoformat(started_at)
-                    if started_dt > stale_cutoff:
-                        continue
+                if not is_stale(row, now):
+                    continue
                 logger.info(
-                    "Resuming interrupted/failed insights job (id=%s, status=%s, user=%s)",
+                    "Resuming interrupted insights job (id=%s, user=%s)",
                     row["id"],
-                    row["status"],
                     row.get("user_id"),
                 )
                 await self._update_status(row["id"], "failed")
@@ -387,4 +481,4 @@ class InsightReportGenerator:
                 return rows[0].get("id") if rows else None
         except Exception as exc:
             logger.error("Failed to save weekly insights report: %s", exc)
-            return pending_id
+            raise

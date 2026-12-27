@@ -10,58 +10,40 @@ const nextConfig = {
   ...(process.env.DOCKER_BUILD === 'true' && { output: 'standalone' }),
   reactStrictMode: true,
 
-  // Disable SWC minification if NEXT_DISABLE_SWC is set
-  swcMinify: process.env.NEXT_DISABLE_SWC !== 'true',
+  // `next dev` refuses its own scripts on any host but localhost, which leaves the
+  // page on its loading spinner. APP_URL is the address the dev server is opened at.
+  allowedDevOrigins: [
+    '127.0.0.1',
+    ...(URL.canParse(process.env.APP_URL ?? '') ? [new URL(process.env.APP_URL).hostname] : []),
+  ],
 
   // Enable type checking during build (but ignore in Docker to prevent build failures)
   typescript: {
     ignoreBuildErrors: process.env.DOCKER_BUILD === 'true',
   },
 
-  // ESLint runs separately in CI via 'npm run lint' — skip during next build to avoid
-  // warnings failing the build. Errors are still caught by the separate lint step.
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
+  // `next dev` would otherwise write an AGENTS.md here; the repo has its own.
+  agentRules: false,
 
   // Enable App Router and experimental features
   experimental: {
+    agentUpgrade: false,
     optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
-    // Temporarily disabled instrumentationHook to fix build issues
-    // instrumentationHook: true,
   },
-
-  // Optimize for development and production
-  // Temporarily disabled all webpack customizations to fix build issues
-  // webpack: (config, { dev, isServer }) => {
-  //   return config;
-  // },
 
   // Environment variables
   env: {
     NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
   },
 
-  // Image optimization
-  images: {
-    domains: [
-      'cdn.discordapp.com',
-      'images.unsplash.com',
-      'avatars.githubusercontent.com',
-      'www.reddit.com',
-    ],
-    formats: ['image/avif', 'image/webp'],
-    deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
-    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
-  },
+  // Nothing here needs the optimizer, and its endpoint has had remote code
+  // execution advisories, so it stays off.
+  images: { unoptimized: true },
 
   // Compiler optimizations
   compiler: {
     removeConsole: process.env.NODE_ENV === 'production',
   },
-
-  // Enable font optimization
-  optimizeFonts: true,
 
   // Security headers
   async headers() {

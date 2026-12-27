@@ -45,9 +45,7 @@ export interface TimezoneOption {
  * Notification preview response
  */
 export interface NotificationPreviewResponse {
-  nextNotificationTime: string | null;
-  localTime: string | null;
-  utcTime: string | null;
+  next_notification_time: string | null;
   message: string;
 }
 
@@ -56,8 +54,8 @@ export interface NotificationPreviewResponse {
  */
 export interface NotificationStatusResponse {
   scheduled: boolean;
-  jobId?: string;
-  nextRunTime?: string;
+  job_id?: string;
+  next_run_time?: string;
   message: string;
 }
 

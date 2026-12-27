@@ -154,12 +154,12 @@ export function QuietHoursSettings({
                 <LoadingSpinner size="sm" />
               </span>
             ) : status?.is_in_quiet_hours ? (
-              <span className="text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
+              <span className="text-warning flex items-center gap-1.5">
                 <Moon className="h-4 w-4" />
                 {t('settings.notifications.quiet-hours-active')}
               </span>
             ) : quietHours.enabled ? (
-              <span className="text-green-600 dark:text-green-400 flex items-center gap-1.5">
+              <span className="text-success flex items-center gap-1.5">
                 <CheckCircle className="h-4 w-4" />
                 {t('settings.notifications.status-active')}
               </span>

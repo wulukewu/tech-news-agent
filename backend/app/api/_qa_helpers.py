@@ -14,15 +14,19 @@ Requirements: 1.1, 4.1, 4.4, 6.4, 10.3
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from app.schemas.article import trusted_summary
 from app.services.supabase_service import SupabaseService
+
+if TYPE_CHECKING:
+    from app.qa_agent.action_registry import PreviousAnswer
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,8 +50,33 @@ class QueryRequest(BaseModel):
 
     query: str = Field(..., min_length=1, max_length=2000, description="Natural language query")
     conversation_id: Optional[str] = Field(
-        None, description="Optional conversation ID to continue an existing conversation"
+        None,
+        max_length=64,
+        description="Optional conversation ID (UUID) to continue an existing conversation",
     )
+
+    @field_validator("query")
+    @classmethod
+    def _reject_whitespace_only(cls, v: str) -> str:
+        # Audit fix (2026-12-02): "   " passed min_length and produced empty intent.
+        if not v.strip():
+            raise ValueError("query must contain non-whitespace characters")
+        return v
+
+    @field_validator("conversation_id")
+    @classmethod
+    def _require_uuid_shape(cls, v: Optional[str]) -> Optional[str]:
+        # Audit fix (2026-12-02): free-form strings were accepted and could hit
+        # arbitrary rows; every conversation id in this system is a UUID.
+        if v is None:
+            return v
+        try:
+            return str(UUID(v))
+        except (ValueError, AttributeError) as exc:
+            raise ValueError(f"conversation_id must be a UUID string: {v!r}") from exc
+
+
+_ARTICLE_ID = Field(None, description="Article the question is about, when asked from its page")
 
 
 class CreateConversationRequest(BaseModel):
@@ -59,6 +88,7 @@ class CreateConversationRequest(BaseModel):
         max_length=2000,
         description="Optional initial query to process when creating the conversation",
     )
+    article_id: Optional[UUID] = _ARTICLE_ID
 
 
 class ContinueConversationRequest(BaseModel):
@@ -67,6 +97,7 @@ class ContinueConversationRequest(BaseModel):
     query: str = Field(
         ..., min_length=1, max_length=2000, description="Follow-up query for the conversation"
     )
+    article_id: Optional[UUID] = _ARTICLE_ID
 
 
 class ArticleSummaryResponse(BaseModel):
@@ -165,15 +196,17 @@ def _detect_intent(text: str) -> str:
     return "other"
 
 
-async def _store_preference(user_id: str, content: str) -> None:
+async def _store_preference(user_id: str, content: str) -> bool:
     """Store a preference statement in dm_conversations for learning."""
-    try:
-        supabase = _get_supabase()
-        supabase.client.table("dm_conversations").insert(
-            {"user_id": user_id, "content": content}
-        ).execute()
-    except Exception as e:
-        logger.warning("Failed to store preference: %s", e)
+    from app.services.discovery import learning_enabled
+
+    supabase = _get_supabase()
+    if not learning_enabled(supabase.client, user_id):
+        return False
+    supabase.client.table("dm_conversations").insert(
+        {"user_id": user_id, "content": content}
+    ).execute()
+    return True
 
 
 class ArticleSearchOutcome:
@@ -184,138 +217,232 @@ class ArticleSearchOutcome:
     semantic results.
     """
 
-    __slots__ = ("articles", "mode")
+    __slots__ = ("articles", "mode", "outside_subscriptions")
 
-    def __init__(self, articles: List[ArticleSummaryResponse], mode: str):
+    def __init__(
+        self,
+        articles: List[ArticleSummaryResponse],
+        mode: str,
+        outside_subscriptions: bool = False,
+    ):
         self.articles = articles
-        self.mode = mode  # 'vector' | 'keyword'
+        # 'vector' | 'keyword' | 'recent' | 'title' | 'previous'
+        self.mode = mode
+        self.outside_subscriptions = outside_subscriptions
 
 
-async def _search_articles_by_query(query: str) -> ArticleSearchOutcome:
-    """Shared article search used by both web chat and DM handler.
+def _to_article(row: Dict[str, Any], relevance: float = 0.0) -> ArticleSummaryResponse:
+    summary = (
+        trusted_summary(row.get("ai_summary"), row.get("published_at"), row.get("reading_guide"))
+        or ""
+    )
+    return ArticleSummaryResponse(
+        article_id=str(row["id"]),
+        title=row.get("title") or "",
+        summary=summary[:400],
+        url=row.get("url") or "",
+        # Only vector search has a real score; 0.0 hides the badge in the UI.
+        relevance_score=round(relevance, 3),
+        reading_time=max(2, len(summary) // 200),
+        key_insights=[],
+        published_at=row.get("published_at"),
+        category=row.get("category") or (row.get("feeds") or {}).get("category") or "",
+    )
 
-    Uses semantic (vector) search when Voyage API key is configured,
-    falls back to keyword ilike search otherwise. The fallback is honest:
-    keyword hits carry relevance_score 0.0 (the UI hides the badge at 0) and
-    the outcome records mode='keyword' so degraded search is visible.
+
+def _subscribed_feed_ids(client: Any, user_id: str) -> List[str]:
+    rows = client.table("user_subscriptions").select("feed_id").eq("user_id", user_id).execute()
+    return [row["feed_id"] for row in rows.data or []]
+
+
+async def _find_article(column: str, value: str) -> Optional[ArticleSummaryResponse]:
+    """One article by "id" or "title"."""
+    try:
+        rows = (
+            _get_supabase()
+            .client.table("articles")
+            .select("id, title, url, ai_summary, reading_guide, published_at, category")
+            .eq(column, value)
+            .limit(1)
+            .execute()
+        ).data
+        return _to_article(rows[0]) if rows else None
+    except Exception as e:
+        logger.warning("Article lookup failed: %s", e)
+        return None
+
+
+async def _articles_by_id(ids: List[str]) -> List[ArticleSummaryResponse]:
+    """These articles, in the order asked for."""
+    rows = (
+        _get_supabase()
+        .client.table("articles")
+        .select("id, title, url, ai_summary, reading_guide, published_at, category")
+        .in_("id", ids)
+        .execute()
+    ).data
+    by_id = {row["id"]: row for row in rows}
+    return [_to_article(by_id[i]) for i in ids if i in by_id]
+
+
+async def _recent_subscribed_articles(
+    user_id: str, limit: int = 12, per_feed: int = 3
+) -> List[ArticleSummaryResponse]:
+    """The newest articles of the user's feeds, without one busy feed taking over."""
+    try:
+        client = _get_supabase().client
+        feed_ids = _subscribed_feed_ids(client, user_id)
+        if not feed_ids:
+            return []
+        rows = (
+            client.table("articles")
+            .select("id, title, url, ai_summary, reading_guide, published_at, category, feed_id")
+            .in_("feed_id", feed_ids)
+            .not_.is_("ai_summary", "null")
+            .order("published_at", desc=True)
+            .limit(limit * 25)
+            .execute()
+        ).data or []
+    except Exception as e:
+        logger.warning("Failed to load recent subscribed articles: %s", e)
+        return []
+    taken: Dict[str, int] = {}
+    picked = []
+    for row in rows:
+        taken[row["feed_id"]] = taken.get(row["feed_id"], 0) + 1
+        if taken[row["feed_id"]] <= per_feed:
+            picked.append(_to_article(row))
+    return picked[:limit]
+
+
+_RESULTS = 5
+# Wide enough that filtering by subscription still leaves something.
+_CANDIDATES = 60
+_STOP_WORDS = {
+    "最近",
+    "有什麼",
+    "有沒有",
+    "文章",
+    "介紹",
+    "告訴",
+    "幫我",
+    "什麼",
+    "怎麼",
+    "如何",
+    "推薦",
+}
+
+
+async def _search_articles_by_query(
+    query: str, user_id: Optional[str] = None
+) -> ArticleSearchOutcome:
+    """Shared article search for web chat, Discord DMs and /ask.
+
+    Semantic search, or keyword search when no embedding is available. With a
+    user, their subscribed feeds come first; other feeds are only used when
+    those have nothing, and the outcome says so.
     """
     from app.services.supabase_service import SupabaseService as _SS
     from app.services.voyage_embedding import embed_text
 
-    supabase = _SS()
+    client = _SS().client
+    feed_ids: List[str] = []
+    if user_id:
+        try:
+            feed_ids = _subscribed_feed_ids(client, user_id)
+        except Exception as e:
+            logger.warning("Could not load subscriptions; searching every feed: %s", e)
 
-    # Try semantic search first
     query_embedding = await embed_text(query)
     if query_embedding:
         try:
-            resp = supabase.client.rpc(
-                "match_articles",
-                {
-                    "query_embedding": query_embedding,
-                    "match_count": 5,
-                    "match_threshold": 0.3,
-                },
-            ).execute()
-            if resp.data:
-                logger.info(
-                    "Vector search returned %d results, top similarity: %.3f",
-                    len(resp.data),
-                    resp.data[0].get("similarity", 0),
-                )
-            if resp.data:
+            rows = (
+                client.rpc(
+                    "match_articles",
+                    {
+                        "query_embedding": query_embedding,
+                        "match_count": _CANDIDATES if feed_ids else _RESULTS,
+                        "match_threshold": 0.3,
+                    },
+                ).execute()
+            ).data
+            if rows:
+                own = _only_from(client, rows, feed_ids) if feed_ids else rows
+                best = _with_guides(client, (own or rows)[:_RESULTS])
                 return ArticleSearchOutcome(
-                    [
-                        ArticleSummaryResponse(
-                            article_id=str(row["id"]),
-                            title=row.get("title") or "",
-                            summary=(row.get("ai_summary") or "")[:300],
-                            url=row.get("url") or "",
-                            relevance_score=round(float(row.get("similarity", 0.9)), 3),
-                            reading_time=max(2, len(row.get("ai_summary") or "") // 200),
-                            key_insights=[],
-                            published_at=row.get("published_at"),
-                            category=row.get("category") or "",
-                        )
-                        for row in resp.data
-                    ],
+                    [_to_article(row, float(row.get("similarity", 0))) for row in best],
                     mode="vector",
+                    outside_subscriptions=not own,
                 )
         except Exception as e:
             logger.warning("Vector search failed, falling back to keyword: %s", e)
 
-    # Fallback: keyword ilike search
+    return _keyword_search(client, query, feed_ids)
+
+
+def _with_guides(client: Any, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The search function does not return the guide, which says if a summary can be trusted."""
+    found = (
+        client.table("articles")
+        .select("id, reading_guide")
+        .in_("id", [str(row["id"]) for row in rows])
+        .execute()
+    )
+    guides = {row["id"]: row.get("reading_guide") for row in found.data or []}
+    return [{**row, "reading_guide": guides.get(row["id"])} for row in rows]
+
+
+def _only_from(client: Any, rows: List[Dict[str, Any]], feed_ids: List[str]) -> List[Dict]:
+    found = (
+        client.table("articles")
+        .select("id, feed_id")
+        .in_("id", [str(row["id"]) for row in rows])
+        .execute()
+    )
+    wanted = set(feed_ids)
+    keep = {row["id"] for row in found.data or [] if row["feed_id"] in wanted}
+    return [row for row in rows if row["id"] in keep]
+
+
+def _keyword_search(client: Any, query: str, feed_ids: List[str]) -> ArticleSearchOutcome:
     import re
 
     keywords = re.findall(r"[A-Za-z][A-Za-z0-9+#.-]*|[\u4e00-\u9fff]{2,}", query)
-    stop = {
-        "最近",
-        "有什麼",
-        "有沒有",
-        "文章",
-        "介紹",
-        "告訴",
-        "幫我",
-        "什麼",
-        "怎麼",
-        "如何",
-        "推薦",
-    }
-    keywords = [k for k in keywords if k.lower() not in stop and len(k) > 1][:3]
-
+    keywords = [k for k in keywords if k.lower() not in _STOP_WORDS and len(k) > 1][:3]
     if not keywords:
         return ArticleSearchOutcome([], mode="keyword")
 
     filters = ",".join(f"title.ilike.%{kw}%,ai_summary.ilike.%{kw}%" for kw in keywords)
+    patterns = [re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in keywords]
+
+    def score(row: Dict[str, Any]) -> int:
+        # Whole words, title first: "%rust%" also matches every "trust".
+        title, summary = row.get("title") or "", row.get("ai_summary") or ""
+        return sum(2 * bool(p.search(title)) + bool(p.search(summary)) for p in patterns)
+
     try:
-        # Fetch extra candidates and rank locally: a naive recency-ordered
-        # top-5 lets substring collisions crowd out exact matches
-        # (benchmark G4: "%rust%" ilike-matches every "tRUSt" article,
-        # burying the only real Rust article deeper than position 5).
-        resp = (
-            supabase.client.table("articles")
+        rows = (
+            client.table("articles")
             .select(
-                "id, title, url, ai_summary, actionable_takeaway, tinkering_index, published_at, category, feeds(category)"
+                "id, title, url, ai_summary, reading_guide, published_at, category, feed_id, feeds(category)"
             )
             .or_(filters)
             .order("published_at", desc=True)
-            .limit(30)
+            .limit(_CANDIDATES)
             .execute()
-        )
-        patterns = [re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE) for kw in keywords]
-
-        def _rank(row: Dict[str, Any]) -> tuple[int, int]:
-            title = row.get("title") or ""
-            summary = row.get("ai_summary") or ""
-            title_hits = sum(1 for p in patterns if p.search(title))
-            body_hits = sum(1 for p in patterns if p.search(summary))
-            return (title_hits * 2 + body_hits, len(keywords))
-
-        scored_rows = sorted(
-            resp.data or [],
-            key=lambda row: (-_rank(row)[0], row.get("published_at") or ""),
-        )[:5]
-        results = []
-        for row in scored_rows:
-            category = row.get("category") or (row.get("feeds") or {}).get("category") or ""
-            results.append(
-                ArticleSummaryResponse(
-                    article_id=str(row["id"]),
-                    title=row.get("title") or "",
-                    summary=(row.get("ai_summary") or "")[:300],
-                    url=row.get("url") or "",
-                    # Keyword hits have no real similarity score; 0.0 keeps the
-                    # UI from showing an invented "90% relevant" badge.
-                    relevance_score=0.0,
-                    reading_time=max(2, len(row.get("ai_summary") or "") // 200),
-                    key_insights=[],
-                    published_at=row.get("published_at"),
-                    category=category,
-                )
-            )
-        return ArticleSearchOutcome(results, mode="keyword")
+        ).data or []
     except Exception as e:
         logger.warning("Article search failed: %s", e)
         return ArticleSearchOutcome([], mode="keyword")
+
+    own = [row for row in rows if row["feed_id"] in set(feed_ids)] if feed_ids else rows
+    # Newest first already, and sorting is stable.
+    best = sorted(own or rows, key=score, reverse=True)[:_RESULTS]
+    return ArticleSearchOutcome(
+        [_to_article(row) for row in best],
+        mode="keyword",
+        outside_subscriptions=bool(rows) and not own,
+    )
 
 
 async def _get_article_index_stats() -> Optional[Dict[str, Any]]:
@@ -454,7 +581,7 @@ async def _save_messages_to_db(
 ) -> None:
     """
     Save the user query and assistant response as rows in conversation_messages.
-    Also updates the conversation title (from query) and message_count.
+    Also updates the conversation title (from query) and timestamps.
     """
     try:
         from datetime import timedelta
@@ -513,18 +640,17 @@ async def _save_messages_to_db(
         if messages_to_insert:
             supabase.client.table("conversation_messages").insert(messages_to_insert).execute()
 
-        # Update conversation title and message_count
+        # Update conversation title. message_count is maintained by the
+        # trg_conversation_stats_insert trigger; adding it here counts twice.
         existing = (
             supabase.client.table("conversations")
-            .select("title, message_count")
+            .select("title")
             .eq("id", conversation_id)
             .execute()
         )
         if existing.data:
             current_title = existing.data[0].get("title")
-            current_count = existing.data[0].get("message_count") or 0
             updates: Dict[str, Any] = {
-                "message_count": current_count + len(messages_to_insert),
                 "last_message_at": assistant_ts,
                 "last_updated": assistant_ts,
             }
@@ -539,7 +665,11 @@ async def _save_messages_to_db(
 
 
 async def _process_query_with_intent(
-    user_id: str, query: str, conversation_id: str, platform: str = "web"
+    user_id: str,
+    query: str,
+    conversation_id: str,
+    platform: str = "web",
+    article_id: Optional[str] = None,
 ) -> "QAQueryResponse":
     """
     Intelligently dispatch and process user query using QAAgentDispatcher.
@@ -547,9 +677,25 @@ async def _process_query_with_intent(
     import time
 
     from app.qa_agent.agent_dispatcher import QAAgentDispatcher
+    from app.qa_agent.query_routing import about_own_stack, needs_dispatcher
+    from app.services.discovery_chat import discovery_reply
 
     start_time = time.time()
     supabase = _get_supabase()
+
+    if article_id is None and platform in ("web", "discord"):
+        reply = await discovery_reply(supabase.client, str(user_id), query)
+        if reply:
+            intent, message = reply
+            return QAQueryResponse(
+                query=query,
+                articles=[],
+                insights=[message],
+                recommendations=[],
+                conversation_id=conversation_id,
+                response_time=round(time.time() - start_time, 2),
+                intent=intent,
+            )
 
     # 1. Fetch user's discord_id to fetch active subscriptions
     discord_id = ""
@@ -564,6 +710,7 @@ async def _process_query_with_intent(
     #    to the requesting user (audit fix 2026-12-02: previously any
     #    conversation_id leaked every message of that thread into context).
     history_turns = []
+    previous = None
     try:
         conv_row = await _get_conversation_from_db(conversation_id, user_id)
         if conv_row is None:
@@ -575,15 +722,17 @@ async def _process_query_with_intent(
             # Audit fix (2026-12-02): descend + reverse picks the LATEST turns.
             # The old asc+limit(10) silently returned the FIRST ten messages,
             # so newer context never reached the dispatcher.
-            msg_resp = (
+            msg_resp: Any = (
                 supabase.client.table("conversation_messages")
-                .select("role, content, platform")
+                .select("role, content, platform, metadata")
                 .eq("conversation_id", conversation_id)
                 .order("created_at", desc=True)
                 .limit(10)
                 .execute()
             )
             if msg_resp.data:
+                if article_id is None:
+                    previous = _previous_answer(msg_resp.data)
                 for msg in reversed(msg_resp.data):
                     history_turns.append(
                         {
@@ -595,15 +744,17 @@ async def _process_query_with_intent(
     except Exception as e:
         logger.warning(f"Failed to fetch conversation history for {conversation_id}: {e}")
 
-    # 3. Call the dispatcher
-    dispatcher = QAAgentDispatcher(supabase_service=supabase)
-    dispatch_result = await dispatcher.dispatch(
-        user_id=user_id,
-        discord_id=discord_id,
-        query=query,
-        history_turns=history_turns,
-        platform=platform,
-    )
+    # 3. Only ask the dispatcher when the message may be more than a question
+    if article_id is None and needs_dispatcher(query) and not about_own_stack(query):
+        dispatch_result = await QAAgentDispatcher(supabase_service=supabase).dispatch(
+            user_id=user_id,
+            discord_id=discord_id,
+            query=query,
+            history_turns=history_turns,
+            platform=platform,
+        )
+    else:
+        dispatch_result = {"action": "search", "search_query": query}
 
     # 4. Execute the routed action via the typed registry (single source of
     # truth for prompt catalog, validation contract and side effects).
@@ -617,6 +768,8 @@ async def _process_query_with_intent(
         conversation_id=conversation_id,
         decision=dispatch_result,
         started_at=start_time,
+        previous=previous,
+        article_id=article_id,
     )
     try:
         result = await execute_action(ctx)
@@ -648,10 +801,32 @@ async def _process_query_with_intent(
     )
 
 
+def _previous_answer(newest_first: List[Dict[str, Any]]) -> Optional["PreviousAnswer"]:
+    """The latest answer that listed articles, with the question it answered."""
+    from app.qa_agent.action_registry import PreviousAnswer
+
+    for index, message in enumerate(newest_first):
+        metadata = message.get("metadata") or {}
+        if message.get("role") != "assistant" or not metadata.get("articles"):
+            continue
+        try:
+            articles = [ArticleSummaryResponse(**article) for article in metadata["articles"]]
+        except Exception as e:  # stored by an older version
+            logger.warning("Could not read the articles of an earlier answer: %s", e)
+            return None
+        asked = next((m for m in newest_first[index + 1 :] if m.get("role") == "user"), {})
+        answer = metadata.get("answer") or "\n".join(metadata.get("insights") or [])
+        return PreviousAnswer(asked.get("content") or "", answer, articles)
+    return None
+
+
 def _qa_response_to_text(qa_response: "QAQueryResponse") -> str:
     """Convert a QAQueryResponse to a plain-text assistant message for storage."""
     if not qa_response.articles and qa_response.insights:
         return " ".join(qa_response.insights)
+
+    if qa_response.answer:
+        return qa_response.answer
 
     parts = []
     if qa_response.articles:
@@ -683,18 +858,6 @@ async def _get_conversation_from_db(conversation_id: str, user_id: str) -> Optio
         return None
 
     row = result.data[0]
-
-    # Check expiry
-    expires_at_str = row.get("expires_at")
-    if expires_at_str:
-        try:
-            expires_at = datetime.fromisoformat(expires_at_str.replace("Z", "+00:00"))
-            if datetime.utcnow().replace(tzinfo=expires_at.tzinfo) > expires_at:
-                # Expired — delete and return None
-                supabase.client.table("conversations").delete().eq("id", conversation_id).execute()
-                return None
-        except Exception:
-            pass  # If we can't parse the date, allow the conversation through
 
     return row
 

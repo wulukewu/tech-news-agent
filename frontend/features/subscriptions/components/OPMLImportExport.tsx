@@ -43,6 +43,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [parsedFeeds, setParsedFeeds] = useState<OPMLOutline[]>([]);
+  const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = () => {
@@ -61,13 +62,14 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       toast.success(t('success.opml-exported', { count: subscribedFeeds.length }));
     } catch (error) {
       console.error('Export error:', error);
-      toast.error(t('errors.opml-export-failed'));
+      setError(t('errors.opml-export-failed'));
     }
   };
 
   const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setError('');
 
     try {
       setImporting(true);
@@ -78,7 +80,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       // Validate OPML
       const validation = validateOPML(content);
       if (!validation.valid) {
-        toast.error(t('errors.opml-invalid', { error: validation.error || 'Unknown error' }));
+        setError(t('errors.opml-invalid', { error: validation.error || 'Unknown error' }));
         return;
       }
 
@@ -86,16 +88,15 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       const parsed = parseOPML(content);
 
       if (parsed.length === 0) {
-        toast.error(t('errors.opml-no-feeds'));
+        setError(t('errors.opml-no-feeds'));
         return;
       }
 
       setParsedFeeds(parsed);
       setImportDialogOpen(true);
-      toast.success(t('success.opml-parsed', { count: parsed.length }));
     } catch (error) {
       console.error('Import error:', error);
-      toast.error(t('errors.opml-read-failed'));
+      setError(t('errors.opml-read-failed'));
     } finally {
       setImporting(false);
       // Reset file input
@@ -106,15 +107,16 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
   };
 
   const handleImportConfirm = async () => {
+    setError('');
     try {
       setImporting(true);
+      // The page reports the actual number of successful and failed imports.
       await onImport(parsedFeeds);
-      toast.success(t('success.opml-imported', { count: parsedFeeds.length }));
       setImportDialogOpen(false);
       setParsedFeeds([]);
     } catch (error) {
       console.error('Import confirm error:', error);
-      toast.error(t('errors.opml-import-failed'));
+      setError(t('errors.opml-import-failed'));
     } finally {
       setImporting(false);
     }
@@ -127,12 +129,8 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
 
   return (
     <>
-      <div className={`flex gap-2 ${className}`}>
-        <Button
-          variant="outline"
-          onClick={handleExport}
-          className="gap-2 transition-all duration-300 hover:scale-[1.02]"
-        >
+      <div className={`flex flex-wrap gap-2 ${className}`}>
+        <Button variant="outline" onClick={handleExport} className="h-11 gap-2">
           <Download className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
           {t('buttons.export-opml')}
         </Button>
@@ -141,7 +139,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
           variant="outline"
           onClick={() => fileInputRef.current?.click()}
           disabled={importing}
-          className="gap-2 transition-all duration-300 hover:scale-[1.02]"
+          className="h-11 gap-2"
         >
           {importing ? (
             <>
@@ -163,79 +161,66 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
           onChange={handleFileSelect}
           className="hidden"
         />
+        {error && !importDialogOpen && (
+          <p role="alert" className="w-full text-sm text-destructive">
+            {error}
+          </p>
+        )}
       </div>
 
       <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-300">
-          <DialogHeader className="animate-in slide-in-from-top-4 duration-500 delay-200">
-            <DialogTitle className="animate-in fade-in duration-300 delay-300">
-              {t('dialogs.opml-import.title')}
-            </DialogTitle>
-            <DialogDescription className="animate-in fade-in duration-300 delay-400">
+        <DialogContent className="flex flex-col">
+          <DialogHeader>
+            <DialogTitle>{t('dialogs.opml-import.title')}</DialogTitle>
+            <DialogDescription>
               {t('dialogs.opml-import.description', { count: parsedFeeds.length })}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto py-4 animate-in slide-in-from-bottom-4 duration-500 delay-500">
+          <div
+            role="region"
+            aria-label={t('success.opml-parsed', { count: parsedFeeds.length })}
+            className="min-h-24 flex-1 overflow-y-auto"
+          >
             <div className="space-y-3">
               {parsedFeeds.map((feed, index) => (
-                <Card
-                  key={index}
-                  className="border-muted animate-in slide-in-from-bottom-4 duration-500 hover:shadow-md transition-all hover:border-primary/20"
-                  style={{ animationDelay: `${500 + index * 100}ms` }}
-                >
-                  <CardHeader className="pb-3">
-                    <div
-                      className="flex items-start justify-between gap-2 animate-in slide-in-from-left-2 duration-300"
-                      style={{ animationDelay: `${600 + index * 100}ms` }}
-                    >
+                <Card key={index} className="bg-background/50">
+                  <CardHeader className="p-4 pb-2">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
-                        <CardTitle className="text-base truncate transition-colors duration-200 hover:text-primary">
-                          {feed.text}
-                        </CardTitle>
+                        <CardTitle className="break-words text-base">{feed.text}</CardTitle>
                         {feed.category && (
-                          <Badge
-                            variant="secondary"
-                            className="mt-1 animate-in zoom-in-50 duration-300 transition-all hover:scale-[1.02]"
-                            style={{ animationDelay: `${700 + index * 100}ms` }}
-                          >
+                          <Badge variant="secondary" className="mt-1 max-w-full break-all">
                             {feed.category}
                           </Badge>
                         )}
                       </div>
-                      <FileText
-                        className="w-4 h-4 text-muted-foreground flex-shrink-0 animate-in zoom-in-50 duration-300 transition-transform hover:scale-[1.05]"
-                        style={{ animationDelay: `${800 + index * 100}ms` }}
-                      />
+                      <FileText className="h-4 w-4 shrink-0 text-signal" aria-hidden="true" />
                     </div>
                   </CardHeader>
-                  <CardContent className="pt-0">
-                    <CardDescription
-                      className="text-xs break-all animate-in fade-in duration-300 transition-colors hover:text-foreground"
-                      style={{ animationDelay: `${900 + index * 100}ms` }}
-                    >
-                      {feed.xmlUrl}
-                    </CardDescription>
+                  <CardContent className="p-4 pt-0">
+                    <CardDescription className="break-all text-xs">{feed.xmlUrl}</CardDescription>
                   </CardContent>
                 </Card>
               ))}
             </div>
           </div>
 
-          <DialogFooter className="animate-in slide-in-from-bottom-4 duration-500 delay-700">
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
             <Button
               variant="outline"
               onClick={handleImportCancel}
               disabled={importing}
-              className="transition-all duration-300 hover:scale-[1.02]"
+              className="h-11"
             >
               {t('buttons.cancel')}
             </Button>
-            <Button
-              onClick={handleImportConfirm}
-              disabled={importing}
-              className="transition-all duration-300 hover:scale-[1.02]"
-            >
+            <Button onClick={handleImportConfirm} disabled={importing} className="h-11">
               {importing ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />

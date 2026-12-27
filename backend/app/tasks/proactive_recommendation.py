@@ -1,19 +1,34 @@
 """
 Proactive Recommendation Job
 
-After each RSS fetch, scores new articles per user's preference model and
-sends a personalized Discord DM with inline feedback buttons.
+Only explicitly watched announcements interrupt between scheduled digests.
+The event ranker also serves the on-demand /recommend_now command.
 Requirements: 1.1-1.5, 4.1-4.3
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from app.core.config import settings
+from app.core.config import get_settings
+from app.qa_agent.proactive_learning.preference_model import category_weights as parse_weights
 from app.qa_agent.proactive_learning.weight_adjuster import WeightAdjuster
+from app.services.discovery import Discovery, recall
+from app.services.discovery_matching import evidence, match
+from app.services.discovery_stage import current_stage
+from app.services.dm_notification_service import DMNotificationService, digest_reason
 from app.services.event_aggregation import MIN_EVENT_SCORE
 from app.services.recommendation_reason import generate_reason
+from app.services.stack_service import mentions
 from app.services.supabase_service import SupabaseService
+from app.services.today_picks import (
+    PickReason,
+    TodayPick,
+    group_stories,
+    recent_deliveries,
+    subscribed_rows,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +56,7 @@ def _collect_delivered_article_ids(items: list[dict]) -> list[str]:
 async def _record_event_deliveries(
     supabase: SupabaseService, user_id: str, delivered_item_ids: list[str]
 ) -> None:
-    """Write proactive deliveries into dm_sent_articles so the digest path can
-    exclude them (audit gap: the two delivery paths never saw each other).
-    Failure is logged, never raised — the dedupe ledger must not break
-    delivery."""
+    """Record additional source links actually shown, never overwrite another delivery."""
     if not delivered_item_ids:
         return
     rows = [
@@ -59,7 +71,7 @@ async def _record_event_deliveries(
     try:
         (
             supabase.client.table("dm_sent_articles")
-            .upsert(rows, on_conflict="user_id,article_id")
+            .upsert(rows, on_conflict="user_id,article_id", ignore_duplicates=True)
             .execute()
         )
         logger.info(
@@ -73,10 +85,13 @@ async def _record_event_deliveries(
 
 def _event_reason(event: dict) -> str:
     """Human-readable reason citing multi-source corroboration + score."""
-    n = event.get("n_sources", 1)
+    names = list(
+        dict.fromkeys(s["feed_name"] for s in event.get("sources", []) if s.get("feed_name"))
+    )
+    n = len(names)
     parts = []
     if n > 1:
-        feeds = "、".join(s.get("feed_name") or "?" for s in event.get("sources", [])[:3])
+        feeds = "、".join(names[:3])
         parts.append(f"共 {n} 個來源報導（{feeds}）")
     bd = (event.get("score_breakdown") or {}).get("preference")
     if isinstance(bd, (int, float)) and bd >= 0.6:
@@ -84,8 +99,7 @@ def _event_reason(event: dict) -> str:
     if not parts:
         parts.append("技術深度與時效兼具的精選事件")
     base = "；".join(parts)
-    suffix = "，各原始出處保留在下方連結。" if n > 1 else ""
-    return f"{base}{suffix}"
+    return base
 
 
 # ---------------------------------------------------------------------------
@@ -101,14 +115,14 @@ def _event_reason(event: dict) -> str:
 def _dedup_lookback_days() -> int:
     """Lookback window for the send-time dedupe (EVENT_DEDUP_LOOKBACK_DAYS)."""
     try:
-        days = int(settings.event_dedup_lookback_days)
+        days = int(get_settings().event_dedup_lookback_days)
     except (TypeError, ValueError):
         days = 7
     return max(0, days)
 
 
 async def _fetch_recently_sent_article_ids(
-    supabase: SupabaseService, user_id: str, discord_id: str | None = None
+    supabase: SupabaseService, user_id: str, discord_id: str, candidates: list[dict]
 ) -> list[str]:
     """article_ids delivered to this user within EVENT_DEDUP_LOOKBACK_DAYS.
 
@@ -116,20 +130,11 @@ async def _fetch_recently_sent_article_ids(
     fails we log a warning and return [] so delivery availability never
     depends on the dedupe index. (The write side is best-effort too.)
     """
-    cutoff = (datetime.now(UTC) - timedelta(days=_dedup_lookback_days())).isoformat()
+    cutoff = datetime.now(UTC) - timedelta(days=_dedup_lookback_days())
     try:
-        resp = (
-            supabase.client.table("dm_sent_articles")
-            .select("article_id")
-            .eq("user_id", user_id)
-            .gte("sent_at", cutoff)
-            .execute()
+        return list(
+            await asyncio.to_thread(recent_deliveries, supabase.client, user_id, cutoff, candidates)
         )
-        return [
-            str(row["article_id"])
-            for row in (resp.data or [])
-            if isinstance(row, dict) and row.get("article_id")
-        ]
     except Exception as exc:  # noqa: BLE001 - ledger best-effort
         logger.warning(
             "dm_sent_articles lookup failed for %s (send-time dedupe disabled for this cycle): %s",
@@ -179,44 +184,36 @@ def _legacy_normalized_score(article: dict) -> float:
     return 0.0
 
 
-async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
+async def retry_recent_watches() -> None:
+    await proactive_recommendation_job(None)
+
+
+async def proactive_recommendation_job(new_article_ids: list[str] | None) -> None:
     """
     Triggered after background_fetch_job completes.
 
     Args:
         new_article_ids: IDs of articles inserted in this fetch cycle.
-                         If empty, job exits immediately (Requirement 1.5).
+                          Empty skips the job; None checks deferred watches.
     """
-    if not new_article_ids:
+    if new_article_ids == [] or not get_settings().enable_dm_listener:
         logger.info("Proactive recommendation: no new articles, skipping.")
         return
 
-    logger.info("Starting proactive recommendation job for %d new articles", len(new_article_ids))
-
     supabase = SupabaseService()
 
-    # Fetch full article data for the new articles
+    # Only users who asked for release/open-source alerts. The sender rechecks
+    # current preferences, subscription scope and instructions.
     try:
+        client: Any = supabase.client
         resp = (
-            supabase.client.table("articles")
-            .select("id, title, url, category, tinkering_index, ai_summary")
-            .in_("id", new_article_ids)
-            .execute()
-        )
-        new_articles = resp.data or []
-    except Exception as exc:
-        logger.error("Failed to fetch new articles for proactive recommendation: %s", exc)
-        return
-
-    if not new_articles:
-        return
-
-    # Fetch users with DM enabled (returns discord_ids)
-    try:
-        resp = (
-            supabase.client.table("users")
-            .select("id, discord_id, last_proactive_dm_at, proactive_dm_frequency_hours")
+            client.table("users")
+            .select(
+                "id, discord_id, last_proactive_dm_at, proactive_dm_frequency_hours,"
+                "discovery_memories!inner(kind)"
+            )
             .eq("dm_notifications_enabled", True)
+            .in_("discovery_memories.kind", ["watch", "open_source"])
             .execute()
         )
         users = resp.data or []
@@ -234,61 +231,78 @@ async def proactive_recommendation_job(new_article_ids: list[str]) -> None:
         logger.warning("Bot not ready, skipping proactive recommendation DMs.")
         return
 
-    from app.bot.cogs.proactive_dm import send_proactive_dm
-
-    adjuster = WeightAdjuster()
-    sent_count = 0
+    service = DMNotificationService(bot)
+    watch_ids = set(new_article_ids) if new_article_ids is not None else None
 
     for user in users:
-        user_id = user["id"]
         discord_id = user["discord_id"]
 
-        # Cooldown check (Requirement 4.3)
-        frequency_hours = user.get("proactive_dm_frequency_hours") or 20
-        last_dm = user.get("last_proactive_dm_at")
-        if last_dm:
-            last_dm_dt = datetime.fromisoformat(last_dm.replace("Z", "+00:00"))
-            if datetime.now(UTC) - last_dm_dt < timedelta(hours=frequency_hours):
-                logger.debug("User %s within cooldown, skipping.", discord_id)
-                continue
-
         try:
-            articles_with_reasons = await _build_recommendations(
-                supabase, adjuster, user_id, discord_id, new_articles
-            )
-        except Exception as exc:
-            logger.error("Failed to build recommendations for user %s: %s", discord_id, exc)
-            continue
-
-        if not articles_with_reasons:
-            continue
-
-        try:
-            success = await send_proactive_dm(bot, discord_id, articles_with_reasons)
+            frequency_hours = user.get("proactive_dm_frequency_hours") or 20
+            if last_dm := user.get("last_proactive_dm_at"):
+                last_dm_dt = datetime.fromisoformat(last_dm.replace("Z", "+00:00"))
+                if datetime.now(UTC) - last_dm_dt < timedelta(hours=frequency_hours):
+                    continue
+            if watch_ids is not None:
+                await service.send_personalized_digest(discord_id, watch_ids=watch_ids)
+            else:
+                # Cover a full cooldown plus a day for quiet hours and the reader.
+                days = max(2, (frequency_hours + 23) // 24 + 1)
+                await service.send_personalized_digest(discord_id, watch_days=days)
         except Exception as exc:  # one bad recipient must not stop the rest
             logger.error("Failed to send proactive DM to %s: %s", discord_id, exc, exc_info=True)
+
+
+async def manual_recommendations(
+    supabase: SupabaseService, user_id: str, discord_id: str, min_depth: int
+) -> list[dict]:
+    """Keep the on-demand event ranker, but use the same sources and evidence as digests."""
+    client: Any = supabase.client
+    rows = await asyncio.to_thread(
+        subscribed_rows, client, user_id, datetime.now(UTC), 7, for_digest=True, min_depth=min_depth
+    )
+    if not rows:
+        return []
+    story, _ = group_stories(rows)
+    read = (
+        client.table("reading_list")
+        .select("article_id")
+        .eq("user_id", user_id)
+        .in_("status", ["Read", "Archived"])
+        .execute()
+    ).data
+    blocked = {story.get(item["article_id"]) for item in read}
+    candidates = {
+        r["id"]: TodayPick(
+            **r,
+            category=r["feeds"]["category"],
+            feed_name=r["feeds"]["name"],
+            related_ids=[aid for aid, key in story.items() if key == story[r["id"]]],
+        )
+        for r in rows
+        if story[r["id"]] not in blocked and evidence(r).strip()
+    }
+    # Bound the vector lookup and keep previously delivered IDs in the input
+    # so a new source for a previously sent event can still be recognized.
+    articles = [
+        {**p.model_dump(mode="json", by_alias=False), "related_ids": p.related_ids}
+        for p in list(candidates.values())[:100]
+    ]
+    profile = await asyncio.to_thread(recall, client, user_id, datetime.now(UTC))
+    items = await _build_recommendations(
+        supabase, None, user_id, discord_id, articles, profile=profile
+    )
+    for item in items:
+        pick = candidates[item["article"]["id"]]
+        item["pick"] = pick
+        item["learning_enabled"] = profile.learning_enabled
+        if item.get("delivery_kind") == "learning_path":
             continue
-        if success:
-            # Cross-path dedupe ledger (audit fix): digest路 之後能排除這批。
-            try:
-                await _record_event_deliveries(
-                    supabase,
-                    user_id,
-                    _collect_delivered_article_ids(articles_with_reasons),
-                )
-            except Exception as exc:  # noqa: BLE001 - already best-effort inside
-                logger.debug("Delivery ledger skipped for %s: %s", discord_id, exc)
-
-            # Update last_proactive_dm_at (Requirement 4.2)
-            try:
-                supabase.client.table("users").update(
-                    {"last_proactive_dm_at": datetime.now(UTC).isoformat()}
-                ).eq("id", user_id).execute()
-            except Exception as exc:
-                logger.error("Failed to update last_proactive_dm_at for %s: %s", discord_id, exc)
-            sent_count += 1
-
-    logger.info("Proactive recommendation job complete: %d DMs sent.", sent_count)
+        hit = match(profile.memories, pick.model_dump(by_alias=False))
+        if hit and hit.kind != "avoid":
+            pick.reason = PickReason(kind=hit.kind, value=hit.term)
+            item["reason"] = digest_reason(pick) or item["reason"]
+    return items
 
 
 async def _build_recommendations(
@@ -297,41 +311,49 @@ async def _build_recommendations(
     user_id: str,
     discord_id: str,
     new_articles: list[dict],
+    *,
+    profile: Discovery | None = None,
 ) -> list[dict]:
     """Score articles and build recommendation payload for one user."""
-    if adjuster is None:
-        adjuster = WeightAdjuster()
-
-    # Fetch user's rating history and preference summary in parallel
-    rating_history = []
+    client: Any = supabase.client
+    discovery = profile or await asyncio.to_thread(recall, client, user_id, datetime.now(UTC))
+    hidden = {str(item.article_id) for item in discovery.feedback}
+    signals = discovery.signals
+    matches = {r["id"]: match(discovery.memories, r) for r in new_articles}
+    new_articles = [
+        row
+        for row in new_articles
+        if not hidden.intersection(row.get("related_ids") or [row["id"]])
+        and not ((hit := matches[row["id"]]) and hit.kind == "avoid")
+        and (hit or signals[row.get("category", "")] > -2)
+    ]
+    if not new_articles:
+        return []
+    # Explicit choices remain active when inferred learning is paused.
+    rating_history: list[dict] = []
     preference_summary = None
-
-    try:
-        resp = (
-            supabase.client.table("reading_list")
-            .select("rating, articles(category)")
-            .eq("user_id", user_id)
-            .not_.is_("rating", "null")
-            .order("updated_at", desc=True)
-            .limit(50)
-            .execute()
-        )
-        rating_history = resp.data or []
-    except Exception as exc:
-        logger.warning("Could not fetch rating history for %s: %s", discord_id, exc)
-
-    try:
-        resp = (
-            supabase.client.table("preference_model")
-            .select("preference_summary, category_weights")
-            .eq("user_id", user_id)
-            .single()
-            .execute()
-        )
-        if resp.data:
-            preference_summary = resp.data.get("preference_summary")
-    except Exception as exc:
-        logger.warning("Could not fetch preference summary for %s: %s", discord_id, exc)
+    pref_row: dict = {}
+    if discovery.learning_enabled:
+        try:
+            rating_history = (
+                client.table("reading_list")
+                .select("rating, articles(category)")
+                .eq("user_id", user_id)
+                .not_.is_("rating", "null")
+                .order("updated_at", desc=True)
+                .limit(50)
+                .execute()
+            ).data or []
+            pref_row = (
+                client.table("preference_model")
+                .select("preference_summary, category_weights")
+                .eq("user_id", user_id)
+                .single()
+                .execute()
+            ).data or {}
+            preference_summary = pref_row.get("preference_summary")
+        except Exception as exc:
+            logger.debug("No preference history for %s: %s", discord_id, exc)
 
     # P1 (2026-12): event-level aggregation runs FIRST and owns the payload
     # when enabled. Legacy per-article scoring below is only reached when
@@ -346,21 +368,7 @@ async def _build_recommendations(
         if not settings_event_aggregation_enabled():
             raise RuntimeError("EVENT_AGGREGATION_ENABLED=0 (legacy path requested)")
 
-        weights_resp = None
-        pref_row: dict = {}
-        try:
-            weights_resp = (
-                supabase.client.table("preference_model")
-                .select("category_weights")
-                .eq("user_id", user_id)
-                .single()
-                .execute()
-            )
-            pref_row = weights_resp.data or {}
-        except Exception as wexc:  # noqa: BLE001
-            logger.debug("No preference_model row for %s: %s", user_id, wexc)
-
-        raw_weights = pref_row.get("category_weights") or {}
+        raw_weights = parse_weights(pref_row.get("category_weights"))
 
         if not raw_weights and rating_history:
             weights: dict[str, float] = {}
@@ -371,13 +379,15 @@ async def _build_recommendations(
             max_w = max(weights.values()) if weights else 0
             if max_w > 0:
                 raw_weights = {k: v / max_w for k, v in weights.items()}
+        for category, delta in signals.items():
+            raw_weights[category] = min(1, max(0, raw_weights.get(category, 0.15) + delta * 0.2))
         category_weights = raw_weights or None
 
         enriched = list(new_articles)
         ids = [a.get("id") for a in new_articles if a.get("id")]
         if ids:
             emb_resp = (
-                supabase.client.table("articles")
+                client.table("articles")
                 .select("id, embedding, content_type, published_at")
                 .in_("id", ids)
                 .execute()
@@ -395,10 +405,10 @@ async def _build_recommendations(
             enriched,
             category_weights=category_weights,
             preference_summary=preference_summary or "",
-            top_n=TOP_N,
+            top_n=len(enriched),
         )
 
-        event_payloads = [
+        event_payloads: list[dict] = [
             {
                 "article": {
                     "id": ev["representative_article_id"],
@@ -428,8 +438,16 @@ async def _build_recommendations(
         # Send-time dedupe (audit fix): consult the user's dm_sent_articles
         # ledger so an event whose sources straddle two fetch cycles is not
         # re-pushed whole. Skips are booked into the same suppress metrics.
-        sent_ids = await _fetch_recently_sent_article_ids(supabase, user_id, discord_id)
+        sent_ids = await _fetch_recently_sent_article_ids(
+            supabase, user_id, discord_id, new_articles
+        )
+        used_ids = set(sent_ids)
+        for item in event_payloads:
+            if used_ids.intersection(_collect_delivered_article_ids([item])):
+                used_ids.update(_collect_delivered_article_ids([item]))
         event_payloads, dedup_skipped = _split_already_sent_events(event_payloads, sent_ids)
+        event_payloads.sort(key=lambda item: matches.get(item["article"]["id"]) is None)
+        event_payloads = event_payloads[:TOP_N]
 
         # Learning-path parity (behaviour kept from legacy path): mix up to
         # LEARNING_PATH_SLOTS matched articles into remaining slots. These
@@ -442,13 +460,13 @@ async def _build_recommendations(
             logger.debug("Learning path merge skipped for %s: %s", user_id, lp_exc)
             learning_items = []
 
-        used_ids = {p["article"]["id"] for p in event_payloads}
+        used_ids.update(_collect_delivered_article_ids(event_payloads))
         learning_fills = 0
         for item in learning_items[:LEARNING_PATH_SLOTS]:
             if len(event_payloads) >= TOP_N:
                 break
             art_id = (item.get("article") or {}).get("id")
-            if art_id in used_ids:
+            if not art_id or art_id in used_ids:
                 continue
             event_payloads.append({**item, "delivery_kind": "learning_path"})
             used_ids.add(art_id)
@@ -487,8 +505,8 @@ async def _build_recommendations(
     has_summary = bool(preference_summary)
 
     if has_enough_history:
-        scored = await adjuster.score_articles(user_id, new_articles)
-    elif has_summary:
+        scored = await (adjuster or WeightAdjuster()).score_articles(user_id, new_articles)
+    elif preference_summary:
         # Use preference_summary to boost articles matching keywords
         scored = _score_by_summary(new_articles, preference_summary)
     else:
@@ -499,7 +517,12 @@ async def _build_recommendations(
             reverse=True,
         )
 
-    top_articles = scored[:TOP_N]
+    used_ids = set(
+        await _fetch_recently_sent_article_ids(supabase, user_id, discord_id, new_articles)
+    )
+    top_articles = [a for a in scored if a["id"] not in used_ids]
+    top_articles.sort(key=lambda a: matches.get(a["id"]) is None)
+    top_articles = top_articles[:TOP_N]
     if not top_articles:
         return []
 
@@ -520,7 +543,7 @@ async def _build_recommendations(
         else:
             blocked.append((norm, article))
     if not gated and blocked:
-        dist = ", ".join(f"{s:.2f}" for s, _ in sorted(blocked, reverse=True))
+        dist = ", ".join(f"{s:.2f}" for s in sorted((s for s, _ in blocked), reverse=True))
         logger.warning(
             "Legacy fallback gate (min_score=%.2f) vetoed ALL %d candidates; "
             "blocked preference/normalized scores: [%s]",
@@ -532,12 +555,13 @@ async def _build_recommendations(
     # Try to mix in learning path articles
     learning_items = await _get_learning_path_articles(supabase, user_id, new_articles)
 
-    result = []
-    used_ids: set[str] = set()
+    result: list[dict] = []
 
     # Add learning path articles first (separate lane from scored picks; see
     # delivery_kind tagging on the aggregation branch)
     for item in learning_items[:LEARNING_PATH_SLOTS]:
+        if item["article"]["id"] in used_ids:
+            continue
         result.append(item)
         used_ids.add(item["article"]["id"])
 
@@ -550,8 +574,9 @@ async def _build_recommendations(
         if has_enough_history or has_summary:
             reason = generate_reason(article, rating_history, preference_summary)
         else:
-            reason = "這篇技術深度較高，符合本平台的精選標準（還在學習你的偏好）"
+            reason = "這篇技術深度較高，符合本平台的精選標準"
         result.append({"article": article, "reason": reason, "user_id": user_id})
+        used_ids.add(article["id"])
 
     return result
 
@@ -578,11 +603,10 @@ async def _get_learning_path_articles(
     """Return articles from new_articles that match the user's active learning path stage."""
     try:
         # Get active learning goals
+        client: Any = supabase.client
         goals_resp = (
-            supabase.client.table("learning_goals")
-            .select(
-                "id, title, learning_paths(id, learning_stages(id, stage_order, stage_name, prerequisites))"
-            )
+            client.table("learning_goals")
+            .select("id, title")
             .eq("user_id", user_id)
             .eq("status", "active")
             .limit(1)
@@ -594,39 +618,15 @@ async def _get_learning_path_articles(
         goal = goals_resp.data[0]
         goal_id = goal["id"]
         goal_title = goal["title"]
-        paths = goal.get("learning_paths") or []
-        if not paths:
+        stage_name, skills, done = await asyncio.to_thread(current_stage, client, user_id, goal_id)
+        if not skills:
             return []
-
-        stages = sorted(paths[0].get("learning_stages") or [], key=lambda s: s["stage_order"])
-        if not stages:
-            return []
-
-        # Find current stage (lowest order with incomplete progress)
-        progress_resp = (
-            supabase.client.table("learning_progress")
-            .select("stage_id")
-            .eq("user_id", user_id)
-            .eq("goal_id", goal_id)
-            .eq("status", "completed")
-            .execute()
-        )
-        completed_stage_ids = {r["stage_id"] for r in (progress_resp.data or [])}
-        current_stage = next(
-            (s for s in stages if s["id"] not in completed_stage_ids),
-            stages[-1],
-        )
-
-        stage_name = current_stage.get("stage_name", "")
-        skills = [s.lower() for s in (current_stage.get("prerequisites") or [])]
-        keywords = skills + [stage_name.lower()]
 
         # Filter new_articles by keyword match
         matched = []
         for article in new_articles:
-            category = (article.get("category") or "").lower()
-            title = (article.get("title") or "").lower()
-            if any(kw and (kw in category or kw in title) for kw in keywords):
+            text = f"{article.get('title')} {article.get('category')}"
+            if article.get("id") not in done and mentions(text, skills):
                 reason = f"符合你的「{goal_title}」學習路徑 - {stage_name} 階段"
                 matched.append({"article": article, "reason": reason, "user_id": user_id})
 

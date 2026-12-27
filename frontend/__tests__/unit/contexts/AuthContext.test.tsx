@@ -71,7 +71,7 @@ describe('AuthContext', () => {
 
     it.skip('should store redirect path in sessionStorage when provided', () => {
       // Requirement 2.5: Store redirect path for OAuth flow
-      const redirectPath = '/app/reading-list';
+      const redirectPath = '/reading-list';
 
       const { result } = renderHook(() => useAuth(), {
         wrapper: AuthProvider,
@@ -107,24 +107,24 @@ describe('AuthContext', () => {
       });
 
       act(() => {
-        result.current.login('/app/articles');
+        result.current.login('/articles');
       });
 
-      expect(sessionStorage.getItem('auth_redirect')).toBe('/app/articles');
+      expect(sessionStorage.getItem('auth_redirect')).toBe('/articles');
 
       // Reset location
       (window as any).location = { href: '' };
 
       act(() => {
-        result.current.login('/app/subscriptions');
+        result.current.login('/subscriptions');
       });
 
-      expect(sessionStorage.getItem('auth_redirect')).toBe('/app/subscriptions');
+      expect(sessionStorage.getItem('auth_redirect')).toBe('/subscriptions');
     });
 
     it.skip('should handle special characters in redirect path', () => {
       // Test URL encoding
-      const redirectPath = '/app/articles?category=AI&sort=latest';
+      const redirectPath = '/articles?category=AI&sort=latest';
 
       const { result } = renderHook(() => useAuth(), {
         wrapper: AuthProvider,
@@ -232,7 +232,7 @@ describe('AuthContext', () => {
       expect(result.current.isAuthenticated).toBe(false);
     });
 
-    it('should handle unauthorized event', async () => {
+    it('clears the session and leaves navigation to the protected layout', async () => {
       vi.mocked(authApi.checkAuthStatus).mockResolvedValue({
         id: 'user-123',
         username: 'testuser',
@@ -250,14 +250,47 @@ describe('AuthContext', () => {
         expect(result.current.isAuthenticated).toBe(true);
       });
 
-      // Simulate unauthorized event
+      // Simulate unauthorized event on a page that needs a session
+      (window as any).location = { href: '', pathname: '/articles' };
       act(() => {
         window.dispatchEvent(new Event('unauthorized'));
       });
 
       await waitFor(() => {
         expect(result.current.isAuthenticated).toBe(false);
-        expect(mockPush).toHaveBeenCalledWith('/login');
+        expect(mockPush).not.toHaveBeenCalled();
+        expect(mockReplace).not.toHaveBeenCalled();
+      });
+    });
+
+    it('should not leave a public page on an unauthorized event', async () => {
+      vi.mocked(authApi.checkAuthStatus).mockResolvedValue({
+        id: 'user-123',
+        username: 'testuser',
+        email: 'test@example.com',
+        avatar: null,
+        discord_id: 'discord-123',
+        created_at: new Date().toISOString(),
+      });
+
+      const { result } = renderHook(() => useAuth(), {
+        wrapper: AuthProvider,
+      });
+
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true);
+      });
+
+      mockPush.mockClear();
+      // Simulate unauthorized event on a public page
+      (window as any).location = { href: '', pathname: '/privacy' };
+      act(() => {
+        window.dispatchEvent(new Event('unauthorized'));
+      });
+
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(false);
+        expect(mockPush).not.toHaveBeenCalled();
       });
     });
 

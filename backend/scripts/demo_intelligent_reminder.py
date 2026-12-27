@@ -148,7 +148,7 @@ async def demo_intelligent_reminders():
             ],
             reading_time_estimate=15,
             priority_score=0.75,
-            action_url="/app/learning",
+            action_url="/learning",
         )
 
         learning_reminder = ContentFormatter.format_to_text(learning_context)

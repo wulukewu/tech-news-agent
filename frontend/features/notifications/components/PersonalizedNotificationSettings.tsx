@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingRow } from '@/components/layout';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -36,20 +36,13 @@ import {
   CalendarRange,
   BellOff,
   MessageSquare,
-  Mail,
   CheckCircle,
   AlertCircle,
   Search,
 } from 'lucide-react';
 import { useI18n } from '@/contexts/I18nContext';
 
-interface PersonalizedNotificationSettingsProps {
-  className?: string;
-}
-
-export function PersonalizedNotificationSettings({
-  className,
-}: PersonalizedNotificationSettingsProps) {
+export function PersonalizedNotificationSettings() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
@@ -99,11 +92,11 @@ export function PersonalizedNotificationSettings({
       queryClient.setQueryData(['notificationPreferences'], updatedPreferences);
       queryClient.invalidateQueries({ queryKey: ['notificationStatus'] });
       queryClient.invalidateQueries({ queryKey: ['notificationSettings'] });
-      toast.success(t('settings.notifications.test-sent'));
+      toast.success(t('success.settings-saved'));
       updatePreview(updatedPreferences);
     },
     onError: () => {
-      toast.error(t('settings.notifications.send-failed'));
+      toast.error(t('errors.server-error'));
     },
     onSettled: () => {
       setIsSaving(false);
@@ -112,12 +105,7 @@ export function PersonalizedNotificationSettings({
 
   const updatePreview = async (prefs: UserNotificationPreferences) => {
     if (prefs.frequency === 'disabled') {
-      setPreviewData({
-        nextNotificationTime: null,
-        localTime: null,
-        utcTime: null,
-        message: t('settings.notifications.disabled'),
-      });
+      setPreviewData(null);
       return;
     }
 
@@ -149,6 +137,30 @@ export function PersonalizedNotificationSettings({
 
   const handleUpdate = (updates: UpdateUserNotificationPreferencesRequest) => {
     updateMutation.mutate(updates);
+  };
+
+  const formatTime = (value?: string | null) =>
+    value
+      ? new Intl.DateTimeFormat(locale, {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: preferences?.timezone,
+        }).format(new Date(value))
+      : '—';
+
+  const handleReschedule = async () => {
+    try {
+      const { rescheduleUserNotification } = await import('@/lib/api/notifications');
+      const result = await rescheduleUserNotification();
+      if (result.success) {
+        toast.success(t('settings.notifications.rescheduled'));
+        queryClient.invalidateQueries({ queryKey: ['notificationStatus'] });
+      } else {
+        toast.error(t('settings.notifications.reschedule-failed'));
+      }
+    } catch {
+      toast.error(t('settings.notifications.reschedule-failed'));
+    }
   };
 
   const getFrequencyIcon = (frequency: string) => {
@@ -207,7 +219,7 @@ export function PersonalizedNotificationSettings({
   if (error) {
     return (
       <ErrorMessage
-        message={t('settings.notifications.description')}
+        message={t('errors.server-error')}
         onRetry={() => queryClient.invalidateQueries({ queryKey: ['notificationPreferences'] })}
       />
     );
@@ -218,55 +230,13 @@ export function PersonalizedNotificationSettings({
   }
 
   return (
-    <div className={`space-y-6 ${className}`}>
-      {/* Status Overview Card */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Clock className="h-5 w-5 text-muted-foreground" />
-              <div>
-                <CardTitle>{t('settings.notifications.title')}</CardTitle>
-                <CardDescription>{t('settings.notifications.description')}</CardDescription>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 text-sm">
-              {statusLoading ? (
-                <span className="text-muted-foreground flex items-center gap-1.5">
-                  <LoadingSpinner size="sm" />
-                </span>
-              ) : statusError ? (
-                <span className="text-yellow-600 dark:text-yellow-400 flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4" />
-                </span>
-              ) : status && 'scheduled' in status && status.scheduled ? (
-                <span className="text-green-600 dark:text-green-400 flex items-center gap-1.5">
-                  <CheckCircle className="h-4 w-4" />
-                  {t('settings.notifications.status-active')}
-                </span>
-              ) : preferences.frequency === 'disabled' || !preferences.dmEnabled ? (
-                <span className="text-muted-foreground flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4" />
-                  {t('settings.notifications.status-inactive')}
-                </span>
-              ) : (
-                <span className="text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
-                  <AlertCircle className="h-4 w-4" />
-                  {t('settings.notifications.status-inactive')}
-                </span>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-      </Card>
-
+    <>
       {/* Notification Channels */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.channels')}</CardTitle>
-          <CardDescription>{t('settings.notifications.channels-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y">
+      <SettingRow
+        title={t('settings.notifications.channels')}
+        description={t('settings.notifications.channels-desc')}
+      >
+        <div className="divide-y">
           <div className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
             <div className="flex items-center gap-3">
               <MessageSquare className="h-4 w-4 text-muted-foreground flex-shrink-0" />
@@ -287,32 +257,7 @@ export function PersonalizedNotificationSettings({
             />
           </div>
 
-          <div className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
-            <div className="flex items-center gap-3">
-              <Mail className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-              <div>
-                <div className="flex items-center gap-2">
-                  <Label htmlFor="email-enabled" className="font-medium">
-                    {t('settings.notifications.channel-email')}
-                  </Label>
-                  <span className="text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
-                    {t('settings.notifications.coming-soon')}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {t('settings.notifications.email-desc')}
-                </p>
-              </div>
-            </div>
-            <Switch
-              id="email-enabled"
-              checked={preferences.emailEnabled}
-              onCheckedChange={(checked) => handleUpdate({ emailEnabled: checked })}
-              disabled={true}
-            />
-          </div>
-
-          <div className="pt-3 flex gap-2">
+          <div className="flex flex-wrap gap-2 pt-3">
             <Button
               variant="outline"
               size="sm"
@@ -330,45 +275,16 @@ export function PersonalizedNotificationSettings({
               <MessageSquare className="mr-2 h-4 w-4" />
               {t('settings.notifications.send-test')}
             </Button>
-
-            {!(status && 'scheduled' in status && status.scheduled) &&
-              preferences.frequency !== 'disabled' &&
-              preferences.dmEnabled && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={async () => {
-                    try {
-                      const { rescheduleUserNotification } =
-                        await import('@/lib/api/notifications');
-                      const result = await rescheduleUserNotification();
-                      if (result.success) {
-                        toast.success(result.message);
-                        queryClient.invalidateQueries({ queryKey: ['notificationStatus'] });
-                      } else {
-                        toast.error(result.message);
-                      }
-                    } catch {
-                      toast.error(t('settings.notifications.send-failed'));
-                    }
-                  }}
-                  disabled={isSaving}
-                >
-                  <Clock className="mr-2 h-4 w-4" />
-                  {t('settings.notifications.reschedule')}
-                </Button>
-              )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingRow>
 
       {/* Frequency Settings */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.frequency-title')}</CardTitle>
-          <CardDescription>{t('settings.notifications.frequency-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <SettingRow
+        title={t('settings.notifications.frequency-title')}
+        description={t('settings.notifications.frequency-desc')}
+      >
+        <div className="space-y-3">
           <Select
             value={preferences.frequency}
             onValueChange={(value) => handleUpdate({ frequency: value as any })}
@@ -391,17 +307,16 @@ export function PersonalizedNotificationSettings({
               })}
             </SelectContent>
           </Select>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingRow>
 
       {/* Time and Timezone Settings */}
       {preferences.frequency !== 'disabled' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('settings.notifications.time-title')}</CardTitle>
-            <CardDescription>{t('settings.notifications.time-desc')}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <SettingRow
+          title={t('settings.notifications.time-title')}
+          description={t('settings.notifications.time-desc')}
+        >
+          <div className="space-y-4">
             {preferences.frequency === 'weekly' && (
               <div className="space-y-2">
                 <Label htmlFor="day-of-week">{t('settings.notifications.day-of-week')}</Label>
@@ -464,23 +379,20 @@ export function PersonalizedNotificationSettings({
             )}
 
             {/* Upgraded visual layout for Time and Timezone Configuration */}
-            <div className="space-y-4 pt-4 border-t border-border mt-4">
+            <div className="space-y-4">
               {/* Notification Time Configuration Section */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <Label
                     htmlFor="notification-time"
-                    className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
+                    className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"
                   >
                     <Clock className="h-3.5 w-3.5" />
                     {t('settings.notifications.notification-time')}
                   </Label>
-                  <span className="text-[10px] text-muted-foreground bg-secondary/50 px-2 py-0.5 rounded font-mono">
-                    24H
-                  </span>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                <div className="flex flex-col gap-3">
                   <div className="relative flex-1">
                     <Input
                       id="notification-time"
@@ -493,7 +405,7 @@ export function PersonalizedNotificationSettings({
                         }
                       }}
                       disabled={isSaving || !preferences.dmEnabled}
-                      className="pl-3 h-9 w-full bg-background border-input ring-offset-background focus-visible:ring-emerald-500 font-medium text-sm rounded focus:shadow-sm transition-all duration-300"
+                      className="pl-3 h-11 w-full bg-background border-input ring-offset-background font-medium text-sm rounded focus:shadow-sm transition-all duration-300"
                     />
                   </div>
 
@@ -517,9 +429,9 @@ export function PersonalizedNotificationSettings({
                             setLocalTime(preset.time);
                             handleUpdate({ notificationTime: preset.time });
                           }}
-                          className={`h-8 px-2.5 text-xs rounded font-medium transition-all duration-200 active:scale-95 ${
+                          className={`h-11 px-3 text-xs rounded font-medium transition-all duration-200 active:scale-95 ${
                             isSelected
-                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/10'
+                              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                               : 'hover:bg-secondary hover:border-border'
                           }`}
                         >
@@ -529,7 +441,7 @@ export function PersonalizedNotificationSettings({
                     })}
                   </div>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('settings.notifications.time-hint')}
                 </p>
               </div>
@@ -560,7 +472,7 @@ export function PersonalizedNotificationSettings({
                       type="button"
                       onClick={() => setShowTzSelector(true)}
                       disabled={isSaving || !preferences.dmEnabled}
-                      className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 underline font-medium cursor-pointer transition-colors duration-200 ml-1"
+                      className="text-foreground underline font-medium cursor-pointer transition-colors duration-200 ml-1"
                     >
                       {t('settings.notifications.timezone-change')}
                     </button>
@@ -570,7 +482,7 @@ export function PersonalizedNotificationSettings({
                     <div className="flex items-center justify-between">
                       <Label
                         htmlFor="timezone"
-                        className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
+                        className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"
                       >
                         <Globe className="h-3.5 w-3.5" />
                         {t('settings.notifications.timezone')}
@@ -593,7 +505,7 @@ export function PersonalizedNotificationSettings({
                         }}
                         disabled={isSaving || !preferences.dmEnabled}
                       >
-                        <SelectTrigger className="w-full h-9 text-sm font-medium rounded hover:border-input focus:ring-emerald-500/20 transition-all duration-200">
+                        <SelectTrigger className="w-full h-9 text-sm font-medium rounded hover:border-input transition-all duration-200">
                           <SelectValue />
                         </SelectTrigger>
 
@@ -602,11 +514,8 @@ export function PersonalizedNotificationSettings({
                           <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border sticky top-0 bg-popover z-10">
                             <Search className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
                             <input
-                              placeholder={
-                                locale === 'zh-TW'
-                                  ? '搜尋時區 (例如 Taipei)...'
-                                  : 'Search timezone (e.g. Taipei)...'
-                              }
+                              placeholder={t('settings.notifications.timezone-search')}
+                              aria-label={t('settings.notifications.timezone-search')}
                               value={tzSearchQuery}
                               onChange={(e) => setTzSearchQuery(e.target.value)}
                               onClick={(e) => e.stopPropagation()} // Prevent closing select on click
@@ -646,7 +555,7 @@ export function PersonalizedNotificationSettings({
                               })
                             ) : (
                               <div className="text-xs text-muted-foreground p-3 text-center">
-                                {locale === 'zh-TW' ? '查無匹配時區' : 'No timezone matched'}
+                                {t('settings.notifications.timezone-none')}
                               </div>
                             );
                           })()}
@@ -657,60 +566,64 @@ export function PersonalizedNotificationSettings({
                 )}
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </SettingRow>
       )}
 
-      {/* Preview Card */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('settings.notifications.preview-title')}</CardTitle>
-          <CardDescription>{t('settings.notifications.preview-desc')}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {isPreviewLoading ? (
-            <div className="flex items-center gap-2">
-              <LoadingSpinner size="sm" />
-              <span className="text-sm text-muted-foreground">
-                {t('settings.notifications.sending')}
+      {/* Schedule */}
+      <SettingRow
+        title={t('settings.notifications.next-title')}
+        description={t('settings.notifications.next-desc')}
+      >
+        <div className="space-y-3 text-sm">
+          {!preferences.dmEnabled || preferences.frequency === 'disabled' ? (
+            <p className="text-muted-foreground">{t('settings.notifications.schedule-off')}</p>
+          ) : statusLoading || isPreviewLoading ? (
+            <LoadingSpinner size="sm" />
+          ) : statusError || !status ? (
+            <p className="text-muted-foreground">{t('settings.notifications.schedule-unknown')}</p>
+          ) : status.scheduled ? (
+            <p className="flex items-start gap-2">
+              <CheckCircle
+                className="mt-0.5 h-4 w-4 flex-shrink-0 text-success"
+                aria-hidden="true"
+              />
+              <span>
+                {t('settings.notifications.schedule-active', {
+                  time: formatTime(status.next_run_time ?? previewData?.next_notification_time),
+                })}
               </span>
-            </div>
-          ) : previewData ? (
-            <div className="space-y-2">
-              <p className="text-sm font-medium">{previewData.message}</p>
-              {previewData.localTime && (
-                <p className="text-xs text-muted-foreground">
-                  UTC: {new Date(previewData.utcTime!).toLocaleString()}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {t('settings.notifications.no-preview')}
             </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Status Information */}
-      {status && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('settings.notifications.status')}</CardTitle>
-            <CardDescription>{t('settings.notifications.status-desc')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <p className="text-sm">{status.message}</p>
-              {status.nextRunTime && (
-                <p className="text-xs text-muted-foreground">
-                  {new Date(status.nextRunTime).toLocaleString()}
+          ) : (
+            <>
+              <p className="flex items-start gap-2">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 text-warning"
+                  aria-hidden="true"
+                />
+                <span>{t('settings.notifications.schedule-missing')}</span>
+              </p>
+              {previewData?.next_notification_time && (
+                <p className="text-muted-foreground">
+                  {t('settings.notifications.schedule-expected', {
+                    time: formatTime(previewData.next_notification_time),
+                  })}
                 </p>
               )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[44px]"
+                onClick={handleReschedule}
+                disabled={isSaving}
+              >
+                <Clock className="mr-2 h-4 w-4" />
+                {t('settings.notifications.reschedule')}
+              </Button>
+            </>
+          )}
+        </div>
+      </SettingRow>
+    </>
   );
 }

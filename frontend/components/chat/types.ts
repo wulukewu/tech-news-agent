@@ -1,5 +1,3 @@
-'use client';
-
 // Shared types for ChatShell components
 export interface ArticleSummary {
   article_id: string;
@@ -23,22 +21,25 @@ export interface QAResponse {
   intent?: 'question' | 'preference' | 'other';
   /** Grounded synthesis output; [n] cites articles[n-1]. Optional on older records. */
   answer?: string | null;
-  /** Which search backend produced articles: 'vector' | 'keyword'. */
-  search_mode?: 'vector' | 'keyword' | null;
+  /** How the articles were found. */
+  search_mode?: 'vector' | 'keyword' | 'recent' | 'title' | 'previous' | 'stack' | null;
 }
 
-export interface QAMessage {
-  id: string;
-  type: 'user' | 'assistant';
-  content: string;
-  response?: QAResponse;
-  timestamp: Date;
-  error?: string;
+/** Why a question got no answer; `retryMinutes` when the AI quota is used up. */
+export interface SendFailure {
+  retryMinutes?: number;
 }
 
-export const EXAMPLE_QUERIES = [
-  '最近有哪些關於 AI 的文章？',
-  'React 和 Vue 的比較有哪些討論？',
-  '有什麼關於系統設計的深度文章？',
-  '最新的 TypeScript 功能介紹',
-];
+export const EXAMPLE_QUERY_KEYS = [
+  'chat.example-stack',
+  'chat.example-ai',
+  'chat.example-typescript',
+  'chat.example-containers',
+] as const;
+
+export const ARTICLE_QUERY_KEYS = [
+  'chat.article-ask-points',
+  'chat.article-ask-before',
+  'chat.article-ask-me',
+  'chat.article-ask-limits',
+] as const;

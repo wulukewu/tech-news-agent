@@ -5,11 +5,13 @@ Tracks learning progress, calculates completion percentages, and identifies bott
 Requirements: 4.1, 4.2, 4.3, 4.4, 4.5
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Dict, List, Optional
 
+from app.services.discovery_stage import path_progress
 from app.services.supabase_service import SupabaseService
 
 
@@ -69,37 +71,20 @@ class ProgressTracker:
         Returns:
             Detailed progress report
         """
-        # Get learning path
-        path_response = (
-            self.supabase.client.table("learning_paths")
-            .select("*")
-            .eq("goal_id", goal_id)
-            .single()
-            .execute()
+        path_data, by_stage = await asyncio.to_thread(
+            path_progress, self.supabase.client, user_id, goal_id
         )
-        if not path_response.data:
+        if not path_data:
             raise ValueError(f"Learning path not found for goal: {goal_id}")
-
-        path_data = path_response.data["path_data"]
-
-        # Get all progress records for this goal
-        progress_response = (
-            self.supabase.client.table("learning_progress")
-            .select("*")
-            .eq("user_id", user_id)
-            .eq("goal_id", goal_id)
-            .execute()
-        )
-        progress_records = progress_response.data
 
         # Calculate stage progress
         stages = []
         total_completion = 0
         total_time_spent = 0
 
-        for stage_data in path_data["stages"]:
+        for stage_data in sorted(path_data["stages"], key=lambda stage: stage["order"]):
             stage_progress = await self._calculate_stage_progress(
-                user_id, goal_id, stage_data, progress_records
+                user_id, goal_id, stage_data, by_stage[stage_data["order"]]
             )
             stages.append(stage_progress)
             total_completion += stage_progress.completion_percentage
@@ -134,34 +119,20 @@ class ProgressTracker:
         stage_name = stage_data["name"]
         stage_order = stage_data["order"]
 
-        # All completed records for this goal — deduplicate by article_id
-        seen_article_ids: set = set()
-        all_completed = []
-        for r in progress_records:
-            if r["status"] == "completed" and r.get("article_id") not in seen_article_ids:
-                seen_article_ids.add(r.get("article_id"))
-                all_completed.append(r)
-
-        # Use all completed articles for progress (stage_order is unreliable from frontend)
-        stage_completed = all_completed
-
+        # Skips finish a task without falsely counting an article as read.
+        active = [r for r in progress_records if r["status"] != "skipped"]
+        stage_completed = [r for r in active if r["status"] == "completed"]
         articles_completed = len(stage_completed)
-
-        # articles_total = how many distinct articles exist for this goal
-        # Query learning_progress to find all known articles (completed or not)
-        all_known = {r.get("article_id") for r in progress_records if r.get("article_id")}
-        articles_total = max(len(all_known), articles_completed, 1)
-
-        # Calculate completion percentage (capped at 100)
-        completion_percentage = (
-            min(articles_completed / articles_total * 100, 100) if articles_total > 0 else 0
-        )
+        articles_total = max(len(active), 1)
+        completion_percentage = articles_completed / articles_total * 100
 
         # Sum time spent
-        time_spent = sum(record.get("time_spent_minutes", 0) for record in stage_completed)
+        time_spent = sum(record.get("time_spent_minutes") or 0 for record in stage_completed)
 
         # Determine status
-        if completion_percentage == 0:
+        if progress_records and not active:
+            status = ProgressStatus.SKIPPED
+        elif completion_percentage == 0 and not any(r["status"] == "in_progress" for r in active):
             status = ProgressStatus.NOT_STARTED
         elif completion_percentage == 100:
             status = ProgressStatus.COMPLETED
@@ -316,18 +287,17 @@ class ProgressTracker:
     async def get_current_stage(self, user_id: str, goal_id: str) -> Optional[int]:
         """Get user's current learning stage"""
         try:
-            report = await self.get_progress_report(user_id, goal_id)
-
-            # Find first incomplete stage
-            for stage in report.stages:
-                if stage.status != ProgressStatus.COMPLETED:
-                    return stage.stage_order
-
-            # All stages completed
-            return len(report.stages)
-
+            return self.current_stage_of(await self.get_progress_report(user_id, goal_id))
         except Exception:
             return 1  # Default to first stage
+
+    @staticmethod
+    def current_stage_of(report: LearningProgressReport) -> int:
+        """First stage that is not completed, or the last one."""
+        for stage in report.stages:
+            if stage.status not in (ProgressStatus.COMPLETED, ProgressStatus.SKIPPED):
+                return stage.stage_order
+        return report.stages[-1].stage_order if report.stages else 0
 
     async def get_learning_streak(self, user_id: str, goal_id: str) -> int:
         """Calculate consecutive days of learning activity"""

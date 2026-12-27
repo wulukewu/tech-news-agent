@@ -25,12 +25,12 @@ export function Logo({
       >
         <defs>
           <linearGradient id={`primaryGradient-${size}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" style={{ stopColor: '#22C55E', stopOpacity: 1 }} />
-            <stop offset="100%" style={{ stopColor: '#16A34A', stopOpacity: 1 }} />
+            <stop offset="0%" stopColor="hsl(var(--primary))" />
+            <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity=".75" />
           </linearGradient>
           <linearGradient id={`accentGradient-${size}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" style={{ stopColor: '#3B82F6', stopOpacity: 1 }} />
-            <stop offset="100%" style={{ stopColor: '#1D4ED8', stopOpacity: 1 }} />
+            <stop offset="0%" stopColor="hsl(var(--signal))" />
+            <stop offset="100%" stopColor="hsl(var(--signal))" stopOpacity=".75" />
           </linearGradient>
         </defs>
 

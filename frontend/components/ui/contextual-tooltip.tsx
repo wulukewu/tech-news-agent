@@ -106,11 +106,11 @@ export function ContextualTooltip({
   const getTypeStyles = () => {
     switch (type) {
       case 'help':
-        return 'text-blue-600 hover:text-blue-700 dark:text-blue-400';
+        return 'text-info hover:text-info';
       case 'warning':
-        return 'text-amber-600 hover:text-amber-700 dark:text-amber-400';
+        return 'text-warning hover:text-warning';
       case 'success':
-        return 'text-green-600 hover:text-green-700 dark:text-green-400';
+        return 'text-success hover:text-success';
       case 'info':
       default:
         return 'text-muted-foreground hover:text-foreground';
@@ -122,20 +122,11 @@ export function ContextualTooltip({
 
     switch (type) {
       case 'help':
-        return cn(
-          baseStyles,
-          'bg-blue-50 border-blue-200 text-blue-900 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-100'
-        );
+        return cn(baseStyles, 'bg-info/10 border-info/30 text-info');
       case 'warning':
-        return cn(
-          baseStyles,
-          'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-100'
-        );
+        return cn(baseStyles, 'bg-warning/10 border-warning/30 text-warning');
       case 'success':
-        return cn(
-          baseStyles,
-          'bg-green-50 border-green-200 text-green-900 dark:bg-green-950 dark:border-green-800 dark:text-green-100'
-        );
+        return cn(baseStyles, 'bg-success/10 border-success/30 text-success');
       case 'info':
       default:
         return cn(baseStyles, 'bg-popover border-border text-popover-foreground');
@@ -241,11 +232,11 @@ export function InfoBadge({ content, type = 'info', className }: InfoBadgeProps)
   const getBadgeStyles = () => {
     switch (type) {
       case 'help':
-        return 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900 dark:text-blue-200';
+        return 'bg-info/10 text-info border-info/30';
       case 'warning':
-        return 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900 dark:text-amber-200';
+        return 'bg-warning/10 text-warning border-warning/30';
       case 'success':
-        return 'bg-green-100 text-green-800 border-green-200 dark:bg-green-900 dark:text-green-200';
+        return 'bg-success/10 text-success border-success/30';
       case 'info':
       default:
         return 'bg-muted text-muted-foreground border-border';

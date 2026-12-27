@@ -60,19 +60,9 @@ describe.skip('Route Accessibility - Phase 1 Checkpoint', () => {
       expect(existsSync(subscriptionsPage)).toBe(true);
     });
 
-    it('should have analytics page at /app/analytics', () => {
-      const analyticsPage = join(appDir, 'app', 'analytics', 'page.tsx');
-      expect(existsSync(analyticsPage)).toBe(true);
-    });
-
     it('should have settings page at /app/settings', () => {
       const settingsPage = join(appDir, 'app', 'settings', 'page.tsx');
       expect(existsSync(settingsPage)).toBe(true);
-    });
-
-    it('should have system status page at /app/system-status', () => {
-      const systemStatusPage = join(appDir, 'app', 'system-status', 'page.tsx');
-      expect(existsSync(systemStatusPage)).toBe(true);
     });
   });
 
@@ -87,9 +77,7 @@ describe.skip('Route Accessibility - Phase 1 Checkpoint', () => {
         'app/articles/page.tsx', // Articles
         'app/reading-list/page.tsx', // Reading list
         'app/subscriptions/page.tsx', // Subscriptions
-        'app/analytics/page.tsx', // Analytics
         'app/settings/page.tsx', // Settings
-        'app/system-status/page.tsx', // System status
       ];
 
       const missingRoutes = phase1Routes.filter((route) => {

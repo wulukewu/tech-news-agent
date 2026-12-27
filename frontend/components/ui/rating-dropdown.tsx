@@ -106,8 +106,8 @@ export function RatingDropdown({
             // Respect prefers-reduced-motion
             'motion-reduce:transition-none',
             isFilled || shouldHighlight
-              ? 'fill-yellow-400 text-yellow-400 scale-110 motion-reduce:scale-100'
-              : 'text-muted-foreground hover:text-yellow-300',
+              ? 'fill-warning text-warning scale-110 motion-reduce:scale-100'
+              : 'text-muted-foreground hover:text-warning',
             // Add subtle glow effect on hover
             (shouldHighlight || (isFilled && isHovered)) && 'drop-shadow-sm'
           )}
@@ -135,8 +135,8 @@ export function RatingDropdown({
           variant="outline"
           className={cn(
             'justify-between font-normal transition-all duration-200',
-            'hover:border-yellow-300 hover:shadow-sm',
-            'focus:border-yellow-400 focus:ring-2 focus:ring-yellow-400/20',
+            'hover:border-warning/30 hover:shadow-sm',
+            'focus:border-warning focus:ring-2 focus:ring-warning/20',
             sizeClasses[size],
             !value && 'text-muted-foreground',
             className

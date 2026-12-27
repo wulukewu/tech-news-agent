@@ -81,7 +81,7 @@ export function RatingSelector({
 
   return (
     <div
-      className="flex items-center gap-1 group/rating"
+      className="flex items-center"
       role="group"
       aria-label={ratingText}
       onMouseLeave={() => setHoverRating(null)}
@@ -102,24 +102,20 @@ export function RatingSelector({
             disabled={disabled}
             aria-label={t('rating-selector.rate-aria', { index })}
             className={cn(
-              'transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 rounded',
-              'hover:scale-125 active:scale-110',
-              'group-hover/rating:animate-pulse',
+              'rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+              'flex h-11 w-8 items-center justify-center',
               disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
               'motion-reduce:transition-none'
             )}
-            style={{
-              animationDelay: `${index * 50}ms`,
-            }}
           >
             <Star
               className={cn(
                 sizeClasses[size],
                 'transition-all duration-200',
                 'hover:drop-shadow-lg',
-                isFilled && !isHovering && 'fill-yellow-400 text-yellow-400 animate-in zoom-in-50',
-                isHovering && 'fill-yellow-300 text-yellow-300 scale-110',
-                !isFilled && !isHovering && 'text-gray-300 dark:text-gray-600',
+                isFilled && !isHovering && 'fill-warning text-warning animate-in zoom-in-50',
+                isHovering && 'fill-warning text-warning scale-110',
+                !isFilled && !isHovering && 'text-muted-foreground',
                 'motion-reduce:transition-none'
               )}
             />

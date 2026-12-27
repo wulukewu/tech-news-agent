@@ -49,6 +49,7 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
   const [preview, setPreview] = useState<FeedPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [error, setError] = useState('');
   const { t } = useI18n();
 
   const validateUrl = (url: string): boolean => {
@@ -61,13 +62,14 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
   };
 
   const handlePreview = async () => {
+    setError('');
     if (!url.trim()) {
-      toast.error(t('forms.feed-dialog.url-required'));
+      setError(t('forms.feed-dialog.url-required'));
       return;
     }
 
     if (!validateUrl(url)) {
-      toast.error(t('forms.feed-dialog.url-invalid'));
+      setError(t('forms.feed-dialog.url-invalid'));
       return;
     }
 
@@ -89,32 +91,31 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
         if (!category && previewData.category) {
           setCategory(previewData.category);
         }
-        toast.success(t('forms.feed-dialog.preview-success'));
       } else {
-        toast.error(t('forms.feed-dialog.preview-failed'));
+        setError(t('forms.feed-dialog.preview-failed'));
       }
     } catch {
-      toast.error(t('forms.feed-dialog.preview-error'));
+      setError(t('forms.feed-dialog.preview-error'));
     } finally {
       setPreviewing(false);
     }
   };
 
   const handleAdd = async () => {
+    setError('');
     if (!url.trim()) {
-      toast.error(t('forms.feed-dialog.url-required'));
+      setError(t('forms.feed-dialog.url-required'));
       return;
     }
 
     if (!validateUrl(url)) {
-      toast.error(t('forms.feed-dialog.url-invalid'));
+      setError(t('forms.feed-dialog.url-invalid'));
       return;
     }
 
     try {
       setLoading(true);
       await onAddFeed(url, name || undefined, category || undefined);
-      toast.success(t('forms.feed-dialog.add-success'));
 
       // Reset form
       setUrl('');
@@ -123,7 +124,7 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
       setPreview(null);
       setOpen(false);
     } catch {
-      toast.error(t('forms.feed-dialog.add-failed'));
+      setError(t('forms.feed-dialog.add-failed'));
     } finally {
       setLoading(false);
     }
@@ -135,48 +136,45 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
     setName('');
     setCategory('');
     setPreview(null);
+    setError('');
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : handleClose())}>
       <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          className="gap-2 transition-all duration-300 hover:scale-[1.02] hover:shadow-sm"
-        >
-          <Plus className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
-          {t('buttons.add')} {t('forms.labels.feed-name')}
+        <Button className="h-11 gap-2 rounded-full">
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('subscriptions.add-feed')}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-300">
-        <DialogHeader className="animate-in slide-in-from-top-4 duration-500 delay-200">
-          <DialogTitle className="animate-in fade-in duration-300 delay-300">
-            {t('forms.feed-dialog.title')}
-          </DialogTitle>
-          <DialogDescription className="animate-in fade-in duration-300 delay-400">
-            {t('forms.feed-dialog.description')}
-          </DialogDescription>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('forms.feed-dialog.title')}</DialogTitle>
+          <DialogDescription>{t('forms.feed-dialog.description')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          <div className="space-y-2 animate-in slide-in-from-left-4 duration-500 delay-500">
-            <Label htmlFor="feed-url" className="animate-in fade-in duration-300 delay-600">
-              {t('forms.labels.feed-url')} *
-            </Label>
+        <div className="space-y-4 py-2">
+          <div className="space-y-2">
+            <Label htmlFor="feed-url">{t('forms.labels.feed-url')} *</Label>
             <div className="flex gap-2">
               <Input
                 id="feed-url"
                 placeholder={t('forms.placeholders.feed-url')}
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setPreview(null);
+                }}
                 disabled={loading || previewing}
-                className="transition-all duration-200 focus:scale-[1.02]"
+                className="h-11 min-w-0"
+                inputMode="url"
+                required
               />
               <Button
                 variant="secondary"
                 onClick={handlePreview}
                 disabled={!url.trim() || loading || previewing}
-                className="transition-all duration-300 hover:scale-[1.02]"
+                className="h-11 shrink-0"
               >
                 {previewing ? (
                   <>
@@ -190,53 +188,44 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
             </div>
           </div>
 
+          <span className="sr-only" role="status">
+            {preview && t('forms.feed-dialog.preview-success')}
+          </span>
           {preview && (
-            <Card className="border-primary/20 bg-primary/5 animate-in slide-in-from-bottom-4 duration-500 delay-700 hover:shadow-md transition-all">
-              <CardHeader className="animate-in slide-in-from-left-4 duration-300 delay-800">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <CardTitle className="text-lg animate-in fade-in duration-300 delay-900">
-                      {preview.title}
-                    </CardTitle>
+            <Card className="border-signal/30 bg-signal/5 [overflow-wrap:anywhere]">
+              <CardHeader className="p-4 pb-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <CardTitle>{preview.title}</CardTitle>
                     {preview.description && (
-                      <CardDescription className="mt-2 animate-in fade-in duration-300 delay-1000">
-                        {preview.description}
-                      </CardDescription>
+                      <CardDescription className="mt-2">{preview.description}</CardDescription>
                     )}
                   </div>
                   <a
                     href={preview.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-primary hover:underline animate-in zoom-in-50 duration-300 delay-1100 transition-transform hover:scale-[1.05]"
+                    aria-label={preview.title || preview.url}
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-signal hover:bg-accent"
                   >
                     <ExternalLink className="w-4 h-4" />
                   </a>
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-4 pt-0">
                 <div className="flex flex-wrap gap-2">
                   {preview.category && (
-                    <Badge
-                      variant="secondary"
-                      className="animate-in slide-in-from-left-2 duration-300 delay-1200 transition-all hover:scale-[1.02]"
-                    >
+                    <Badge variant="secondary">
                       {t('forms.feed-dialog.category-label')}: {preview.category}
                     </Badge>
                   )}
                   {preview.articleCount !== undefined && (
-                    <Badge
-                      variant="outline"
-                      className="animate-in slide-in-from-bottom-2 duration-300 delay-1300 transition-all hover:scale-[1.02]"
-                    >
+                    <Badge variant="outline">
                       {t('forms.feed-dialog.article-count')}: {preview.articleCount}
                     </Badge>
                   )}
                   {preview.lastUpdated && (
-                    <Badge
-                      variant="outline"
-                      className="animate-in slide-in-from-right-2 duration-300 delay-1400 transition-all hover:scale-[1.02]"
-                    >
+                    <Badge variant="outline">
                       {t('forms.feed-dialog.last-updated')}: {preview.lastUpdated}
                     </Badge>
                   )}
@@ -245,8 +234,8 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
             </Card>
           )}
 
-          <div className="space-y-2 animate-in slide-in-from-right-4 duration-500 delay-600">
-            <Label htmlFor="feed-name" className="animate-in fade-in duration-300 delay-700">
+          <div className="space-y-2">
+            <Label htmlFor="feed-name">
               {t('forms.labels.feed-name')} ({t('forms.labels.optional')})
             </Label>
             <Input
@@ -255,12 +244,12 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
               value={name}
               onChange={(e) => setName(e.target.value)}
               disabled={loading || previewing}
-              className="transition-all duration-200 focus:scale-[1.02]"
+              className="h-11"
             />
           </div>
 
-          <div className="space-y-2 animate-in slide-in-from-left-4 duration-500 delay-700">
-            <Label htmlFor="feed-category" className="animate-in fade-in duration-300 delay-800">
+          <div className="space-y-2">
+            <Label htmlFor="feed-category">
               {t('forms.labels.feed-category')} ({t('forms.labels.optional')})
             </Label>
             <Input
@@ -269,24 +258,25 @@ export function AddCustomFeedDialog({ onAddFeed, onPreviewFeed }: AddCustomFeedD
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               disabled={loading || previewing}
-              className="transition-all duration-200 focus:scale-[1.02]"
+              className="h-11"
             />
           </div>
         </div>
 
-        <DialogFooter className="animate-in slide-in-from-bottom-4 duration-500 delay-800">
-          <Button
-            variant="outline"
-            onClick={handleClose}
-            disabled={loading}
-            className="transition-all duration-300 hover:scale-[1.02]"
-          >
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={handleClose} disabled={loading} className="h-11">
             {t('buttons.cancel')}
           </Button>
           <Button
             onClick={handleAdd}
             disabled={!url.trim() || loading || previewing}
-            className="transition-all duration-300 hover:scale-[1.02]"
+            className="h-11"
           >
             {loading ? (
               <>

@@ -190,6 +190,32 @@ class GraphDatabase:
         )
         return {r["node_id"]: NodeStatus(r["status"]) for r in (result.data or [])}
 
+    async def count_nodes(
+        self, user_id: UUID, domain_ids: List[UUID]
+    ) -> Dict[str, tuple[int, int]]:
+        """Returns {domain_id: (nodes, nodes the user completed)} in two queries."""
+        if not domain_ids:
+            return {}
+        nodes = (
+            self.db.client.table("knowledge_nodes")
+            .select("id, domain_id")
+            .in_("domain_id", [str(d) for d in domain_ids])
+            .execute()
+        ).data or []
+        done = (
+            self.db.client.table("user_node_progress")
+            .select("node_id")
+            .eq("user_id", str(user_id))
+            .eq("status", NodeStatus.COMPLETED.value)
+            .execute()
+        ).data or []
+        done_ids = {row["node_id"] for row in done}
+        counts: Dict[str, tuple[int, int]] = {}
+        for node in nodes:
+            total, completed = counts.get(node["domain_id"], (0, 0))
+            counts[node["domain_id"]] = (total + 1, completed + (node["id"] in done_ids))
+        return counts
+
     async def update_node_status(self, user_id: UUID, node_id: UUID, status: NodeStatus) -> None:
         from datetime import datetime, timezone
 

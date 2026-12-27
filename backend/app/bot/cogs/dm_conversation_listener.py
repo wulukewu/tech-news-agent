@@ -10,15 +10,22 @@ Token-efficient: only questions trigger LLM calls.
 Requirements: dm-conversation-memory §1, §4
 """
 
+import asyncio
 import logging
 import re
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import discord
 from discord.ext import commands
 
+from app.core.ai_busy import AIBusyError
+from app.qa_agent.query_routing import referred_index, referred_numbers
 from app.repositories.conversation import ConversationRepository
 from app.repositories.message import MessageRepository
+from app.services.discovery import learning_enabled
 from app.services.supabase_service import SupabaseService
+from app.services.today_picks import MAX_PICKS, get_today_picks
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +71,10 @@ def _get_smart_hint(discord_id: str, intent: str, content: str) -> str | None:
 
     if is_greeting:
         category = "greeting"
-        hint = "💡 提示：您可以試著對我說「我對 Rust 和系統設計感興趣」，我會幫您建立專屬的閱讀偏好！"
+        hint = "可以告訴我「我最近在研究 Rust」或「追蹤 Kubernetes 的新版本」。"
     elif intent == "preference":
         category = "preference"
-        hint = "💡 提示：我已為您更新偏好！您可以試著輸入「最近有哪些關於 AI 的文章？」來搜尋，或使用 `/my_profile` 查看偏好檔案！"
+        hint = "想查看或修正探索記憶，可以問「你記得我什麼？」或說「忘記 Rust」。"
     elif intent == "question":  # Search intent
         category = "search"
         hint = "💡 提示：您可以輸入 `/recommend_now` 獲取當前個人化推薦，或使用 `/reading_list` 來管理您的待讀清單！"
@@ -81,6 +88,48 @@ def _get_smart_hint(discord_id: str, intent: str, content: str) -> str | None:
 
     _last_hint_type[discord_id] = category
     return f"\n\n{hint}"
+
+
+async def _digest_subject(
+    message: discord.Message, bot: commands.Bot, service: SupabaseService, user_id: str
+) -> str | None:
+    """Resolve a numbered reply against the original DM, even after a restart.
+
+    Return None for normal conversation. Never silently shift positions after
+    a source is unsubscribed or substitute unrelated previous QA results.
+    """
+    ref = message.reference
+    original: discord.Message | None
+    if ref and ref.message_id:
+        if isinstance(ref.resolved, discord.DeletedReferencedMessage):
+            raise ValueError("The message was deleted")
+        original = ref.resolved or await message.channel.fetch_message(ref.message_id)
+    elif referred_numbers(message.content):
+        original = await anext(message.channel.history(limit=1, before=message), None)
+    else:
+        return None
+    if not original or getattr(original, "author", None) != bot.user:
+        return None
+    for row in original.components:
+        for button in getattr(row, "children", []):
+            url = urlsplit(getattr(button, "url", None) or "")
+            # Existing Discord messages retain their original guide URLs.
+            if url.path not in ("/today", "/app/today"):
+                continue
+            ids = parse_qs(url.query).get("digest", [])
+            if not ids:
+                continue
+            index = referred_index(message.content, len(ids))
+            if index is None or len(ids) > MAX_PICKS:
+                raise ValueError("Specify a story in this message")
+            article_id = str(UUID(ids[index]))
+            picks = await asyncio.to_thread(
+                get_today_picks, service.client, user_id, digest_ids=[article_id]
+            )
+            if not picks.articles:
+                raise ValueError("Story unavailable")
+            return article_id
+    return None
 
 
 class DMConversationListener(commands.Cog):
@@ -114,6 +163,16 @@ class DMConversationListener(commands.Cog):
             logger.error("Failed to resolve user %s: %s", discord_id, exc)
             return
 
+        try:
+            article_id = await _digest_subject(message, self.bot, supabase, user_id)
+        except ValueError:
+            await message.reply("一次請指定這則私訊裡仍在訂閱的一篇文章，例如「第二篇怎麼用？」。", mention_author=False)
+            return
+        except Exception:
+            logger.warning("Could not resolve the referenced recommendation")
+            await message.reply("目前無法確認你指的是哪篇，請從私訊的導讀連結提問。", mention_author=False)
+            return
+
         # Get active conversation ID or create a new one
         from uuid import uuid4
 
@@ -134,12 +193,15 @@ class DMConversationListener(commands.Cog):
         reply = ""
         async with message.channel.typing():
             try:
-                # Store raw user message in dm_conversations table
-                await self._store_dm(supabase, user_id, content)
+                from app.services.discovery_chat import is_memory_turn
+
+                memory_turn = article_id is None and is_memory_turn(content)
+                if article_id is None and not memory_turn:
+                    await self._store_dm(supabase, user_id, content)
 
                 # Process query using context-aware agent dispatcher
                 qa_response = await _process_query_with_intent(
-                    user_id, content, conv_id, platform="discord"
+                    user_id, content, conv_id, platform="discord", article_id=article_id
                 )
                 intent = getattr(qa_response, "intent", "other")
 
@@ -159,13 +221,10 @@ class DMConversationListener(commands.Cog):
                 else:
                     reply = qa_response.insights[0] if qa_response.insights else "已處理您的查詢。"
 
-                if len(reply) > 1900:
-                    reply = reply[:1900] + "..."
-
-                # Attach context-aware smart micro-hint
-                smart_hint = _get_smart_hint(discord_id, intent, content)
-                if smart_hint:
-                    reply += smart_hint
+                if not memory_turn and article_id is None:
+                    reply += _get_smart_hint(discord_id, intent, content) or ""
+                if len(reply) > 1950:
+                    reply = reply[:1950] + ("…\n完整清單請見「今天」的探索記憶。" if memory_turn else "…")
 
                 await message.reply(reply, mention_author=False)
 
@@ -177,6 +236,8 @@ class DMConversationListener(commands.Cog):
                 except Exception as e:
                     logger.warning(f"Failed to save DM messages to DB: {e}")
 
+            except AIBusyError as exc:
+                await message.reply(exc.message, mention_author=False)
             except Exception as exc:
                 logger.error("Failed to process DM conversation: %s", exc)
                 reply = "抱歉，查詢時發生錯誤，請稍後再試。"
@@ -184,6 +245,8 @@ class DMConversationListener(commands.Cog):
 
     async def _store_dm(self, supabase: SupabaseService, user_id: str, content: str) -> None:
         try:
+            if not await asyncio.to_thread(learning_enabled, supabase.client, user_id):
+                return
             supabase.client.table("dm_conversations").insert(
                 {"user_id": user_id, "content": content}
             ).execute()
@@ -197,7 +260,7 @@ class DMConversationListener(commands.Cog):
 
             convs = await self._conv_repo.list_conversations(
                 user_id=user_id,
-                filters=ConversationFilters(limit=1, offset=0),
+                filters=ConversationFilters(limit=1, offset=0, platform="discord"),
             )
             if convs:
                 return str(convs[0].id)

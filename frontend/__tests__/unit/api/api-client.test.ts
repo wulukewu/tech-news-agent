@@ -14,6 +14,7 @@ vi.mock('@/lib/utils/logger', () => ({
 }));
 
 import { apiClient } from '@/lib/api/client';
+import { removeToken, setToken } from '@/lib/api/auth';
 
 describe('apiClient', () => {
   beforeEach(() => {
@@ -36,5 +37,24 @@ describe('apiClient', () => {
 
   it('should have JSON content-type header', () => {
     expect(apiClient.defaults.headers['Content-Type']).toBe('application/json');
+  });
+
+  it('blocks a stale private draft even before the cross-tab storage event runs', async () => {
+    const adapter = vi.fn().mockResolvedValue({ status: 200, data: {} });
+    setToken('reader-a');
+    try {
+      localStorage.setItem('auth_token', 'reader-b');
+      await expect(
+        apiClient.post('/api/discovery/memories', { items: [] }, { adapter })
+      ).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+      expect(adapter).not.toHaveBeenCalled();
+      removeToken();
+      expect(localStorage.getItem('auth_token')).toBe('reader-b');
+      setToken('reader-b');
+      await apiClient.get('/api/discovery', { adapter });
+      expect(adapter.mock.calls[0][0].headers.Authorization).toBe('Bearer reader-b');
+    } finally {
+      removeToken();
+    }
   });
 });

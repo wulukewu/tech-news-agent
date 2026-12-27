@@ -42,25 +42,30 @@ describe('PersonalizedNotificationSettings', () => {
     vi.mocked(notificationsApi.getNotificationPreferences).mockResolvedValue(mockPreferences);
     vi.mocked(notificationsApi.getNotificationStatus).mockResolvedValue({
       scheduled: true,
-      nextNotificationAt: null,
+      message: '',
     });
     vi.mocked(notificationsApi.getSupportedTimezones).mockResolvedValue([
       { value: 'Asia/Taipei', label: 'Asia/Taipei (UTC+8)' },
       { value: 'UTC', label: 'UTC (UTC+0)' },
     ]);
     vi.mocked(notificationsApi.previewNotificationTime).mockResolvedValue({
-      previewTime: '2024-01-08T10:00:00Z',
+      next_notification_time: '2024-01-08T10:00:00Z',
+      message: '',
     });
   });
 
   const renderWithQueryClient = (component: React.ReactElement) =>
     render(<QueryClientProvider client={queryClient}>{component}</QueryClientProvider>);
 
-  it('should render notification settings title', async () => {
-    renderWithQueryClient(<PersonalizedNotificationSettings />);
-    await waitFor(() => {
-      expect(screen.getByText('Notification Settings')).toBeInTheDocument();
+  it('should explain a missing schedule without contradicting the enabled switch', async () => {
+    vi.mocked(notificationsApi.getNotificationStatus).mockResolvedValue({
+      scheduled: false,
+      message: '',
     });
+    renderWithQueryClient(<PersonalizedNotificationSettings />);
+    expect(await screen.findByText(/no delivery job is scheduled/)).toBeInTheDocument();
+    expect(screen.getByRole('switch')).toBeChecked();
+    expect(screen.getByRole('button', { name: /Reschedule/ })).toBeInTheDocument();
   });
 
   it('should render notification channels section', async () => {

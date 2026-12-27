@@ -1,11 +1,14 @@
 'use client';
 
-import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
+import { cn } from '@/lib/utils';
 
 interface CategoryFilterProps {
   categories: string[];
+  /** Empty means "all" */
   selectedCategories: string[];
   onToggleCategory: (category: string) => void;
   onClearAll: () => void;
@@ -20,13 +23,13 @@ export function CategoryFilter({
   loading = false,
 }: CategoryFilterProps) {
   const { t } = useI18n();
-  const isAllSelected = selectedCategories.length === 0;
+  const [expanded, setExpanded] = useState(false);
 
   if (loading) {
     return (
-      <div className="flex gap-2 overflow-x-auto pb-2">
+      <div className="flex gap-2 overflow-hidden">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="h-7 w-20 animate-pulse rounded-full bg-muted flex-shrink-0" />
+          <div key={i} className="h-11 w-24 flex-shrink-0 animate-pulse rounded-full bg-muted" />
         ))}
       </div>
     );
@@ -34,66 +37,62 @@ export function CategoryFilter({
 
   if (categories.length === 0) return null;
 
+  const chip = (label: string, pressed: boolean, onClick: () => void) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        'min-h-[44px] flex-shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        pressed
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-border bg-card/70 text-muted-foreground hover:border-signal/60 hover:text-foreground'
+      )}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <div className="relative">
-      {/* fade edges */}
-      <div className="pointer-events-none absolute left-0 inset-y-0 w-8 bg-gradient-to-r from-background to-transparent z-10" />
-      <div className="pointer-events-none absolute right-0 inset-y-0 w-8 bg-gradient-to-l from-background to-transparent z-10" />
-
-      <div
-        className="flex gap-2 overflow-x-auto py-1 pb-2 px-8 scrollbar-hide scroll-smooth"
-        role="group"
-        aria-label={t('buttons.filter-by-category')}
-      >
-        {/* All tag */}
-        <Badge
-          variant={isAllSelected ? 'default' : 'outline'}
+    <div className="space-y-2">
+      <div className="flex items-start gap-2">
+        <div
+          role="group"
+          aria-label={t('buttons.filter-by-category')}
           className={cn(
-            'cursor-pointer transition-all duration-200 h-7 px-3 whitespace-nowrap flex-shrink-0',
-            'hover:shadow-sm active:scale-95',
-            isAllSelected && 'shadow-sm'
+            'flex min-w-0 flex-1 gap-2',
+            expanded
+              ? 'flex-wrap'
+              : 'overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]'
           )}
-          onClick={onClearAll}
-          role="radio"
-          aria-checked={isAllSelected}
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onClearAll();
-            }
-          }}
         >
-          {t('ui.all')}
-        </Badge>
-
-        {categories.map((category) => {
-          const isSelected = selectedCategories.includes(category);
-          return (
-            <Badge
-              key={category}
-              variant={isSelected ? 'default' : 'outline'}
-              className={cn(
-                'cursor-pointer transition-all duration-200 h-7 px-3 whitespace-nowrap flex-shrink-0',
-                'hover:shadow-sm active:scale-95',
-                isSelected && 'shadow-sm'
-              )}
-              onClick={() => onToggleCategory(category)}
-              role="checkbox"
-              aria-checked={isSelected}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onToggleCategory(category);
-                }
-              }}
-            >
-              {category}
-            </Badge>
-          );
-        })}
+          {chip(t('ui.all'), selectedCategories.length === 0, onClearAll)}
+          {categories.map((category) =>
+            chip(category, selectedCategories.includes(category), () => onToggleCategory(category))
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          className="h-11 flex-shrink-0 gap-1 px-3"
+        >
+          {expanded ? t('buttons.collapse') : t('articles-page.more-categories')}
+          <ChevronDown className={cn('h-4 w-4', expanded && 'rotate-180')} aria-hidden="true" />
+        </Button>
       </div>
+
+      {selectedCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+          <span className="break-words">
+            {t('articles-page.filtered-by', { names: selectedCategories.join(' / ') })}
+          </span>
+          <Button variant="link" onClick={onClearAll} className="h-11 px-1">
+            {t('articles-page.clear-categories')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

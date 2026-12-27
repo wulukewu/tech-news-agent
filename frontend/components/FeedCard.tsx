@@ -39,13 +39,13 @@ export function FeedCard({ feed, onToggle }: FeedCardProps) {
               <CardTitle className="text-lg truncate">{feed.name}</CardTitle>
               {feed.health_status === 'healthy' && (
                 <CheckCircle2
-                  className="h-4 w-4 text-green-500 flex-shrink-0"
+                  className="h-4 w-4 text-success flex-shrink-0"
                   aria-label="Feed is healthy"
                 />
               )}
               {feed.health_status === 'error' && (
                 <XCircle
-                  className="h-4 w-4 text-red-500 flex-shrink-0"
+                  className="h-4 w-4 text-destructive flex-shrink-0"
                   aria-label="Feed has errors"
                 />
               )}

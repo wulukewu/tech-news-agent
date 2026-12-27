@@ -8,7 +8,7 @@
  * - Custom error classes for API errors
  */
 
-import { AxiosError } from 'axios';
+import { isAxiosError, type AxiosError } from 'axios';
 
 /**
  * Backend error codes (must match backend/app/core/errors.py ErrorCode enum)
@@ -256,4 +256,13 @@ export function getRetryDelay(
 ): number {
   const delay = baseDelay * Math.pow(2, attempt - 1);
   return Math.min(delay, maxDelay);
+}
+
+/** Minutes until the AI answers again, when that is why the request failed. */
+export function retryMinutes(error: unknown): number | undefined {
+  if (!isAxiosError(error)) return undefined;
+  const wait = parseApiError(error).details?.find(
+    (detail) => detail.field === 'retry_after_seconds'
+  );
+  return wait && Math.max(1, Math.round(Number(wait.message) / 60));
 }

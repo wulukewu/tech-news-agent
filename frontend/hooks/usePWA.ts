@@ -194,7 +194,7 @@ export function usePWA() {
         const registration = await navigator.serviceWorker.ready;
         return registration.showNotification(title, {
           icon: '/icons/icon-192x192.png',
-          badge: '/icons/badge-72x72.png',
+          badge: '/icons/icon-192x192.png',
           ...options,
         });
       } else {

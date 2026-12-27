@@ -107,13 +107,13 @@ export function TinkeringIndexThreshold({
   const getLevelColor = (level: string) => {
     switch (level) {
       case 'basic':
-        return 'text-green-500 dark:text-green-400';
+        return 'text-success';
       case 'intermediate':
-        return 'text-blue-500 dark:text-blue-400';
+        return 'text-info';
       case 'advanced':
-        return 'text-purple-500 dark:text-purple-400';
+        return 'text-signal';
       case 'expert':
-        return 'text-fuchsia-500 dark:text-fuchsia-400';
+        return 'text-signal';
       default:
         return 'text-muted-foreground';
     }
@@ -122,13 +122,13 @@ export function TinkeringIndexThreshold({
   const getLevelBgClasses = (level: string) => {
     switch (level) {
       case 'basic':
-        return 'bg-green-50/40 border border-green-100/50 dark:bg-green-950/10 dark:border-green-900/20 text-green-900 dark:text-green-100';
+        return 'bg-success/10 border border-success/30 text-success';
       case 'intermediate':
-        return 'bg-blue-50/40 border border-blue-100/50 dark:bg-blue-950/10 dark:border-blue-900/20 text-blue-900 dark:text-blue-100';
+        return 'bg-info/10 border border-info/30 text-info';
       case 'advanced':
-        return 'bg-purple-50/40 border border-purple-100/50 dark:bg-purple-950/10 dark:border-purple-900/20 text-purple-900 dark:text-purple-100';
+        return 'bg-signal/10 border border-signal/30 text-signal';
       case 'expert':
-        return 'bg-fuchsia-50/40 border border-fuchsia-100/50 dark:bg-fuchsia-950/10 dark:border-fuchsia-900/20 text-fuchsia-900 dark:text-fuchsia-100';
+        return 'bg-signal/10 border border-signal/30 text-signal';
       default:
         return 'bg-muted border border-border text-foreground';
     }
@@ -205,7 +205,7 @@ export function TinkeringIndexThreshold({
           </div>
           <div className="flex items-center gap-2 text-sm">
             {settings.enabled ? (
-              <span className="text-green-600 flex items-center gap-1.5">
+              <span className="text-success flex items-center gap-1.5">
                 <CheckCircle className="h-4 w-4" />
                 {t('settings.notifications.status-active')}
               </span>
@@ -300,9 +300,9 @@ export function TinkeringIndexThreshold({
               })()}
 
             {stats && (
-              <div className="p-4 bg-blue-50 dark:bg-blue-950 rounded-lg flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-blue-600 flex-shrink-0" />
-                <p className="text-sm text-blue-700 dark:text-blue-300">
+              <div className="p-4 bg-info/10 rounded-lg flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-info flex-shrink-0" />
+                <p className="text-sm text-info">
                   {stats.enabled && stats.threshold
                     ? t('settings.notifications.depth-stats-active', {
                         level: t(getLevelTranslationKeys(stats.threshold).labelKey as any),

@@ -5,7 +5,7 @@
  * - 6.1: Vertical layout with stacked elements
  * - 6.2: Full-width layout with proper spacing
  * - 6.4: Action buttons with 44px touch targets
- * - 6.7: Title truncation with line-clamp-2
+ * - 6.7: Title truncation
  * - 6.8: Category badge with semantic colors
  * - 20.1-20.8: Responsive image implementation
  * - 25.1-25.8: Tinkering index visualization
@@ -111,13 +111,13 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
   });
 
   describe('Title Truncation', () => {
-    it('should apply line-clamp-2 to title', () => {
+    it('should clamp long titles', () => {
       const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
       const title = screen.getByText(mockArticle.title);
-      expect(title).toHaveClass('line-clamp-2');
+      expect(title).toHaveClass('line-clamp-3');
     });
 
     it('should render title as a link', () => {
@@ -150,93 +150,18 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
       const badge = screen.getByText(mockArticle.category);
       expect(badge).toBeInTheDocument();
       // Badge should have inline styles for semantic colors
-      expect(badge).toHaveAttribute('style');
+      expect(badge.parentElement).toHaveAttribute('style');
     });
   });
 
-  describe('Tinkering Index Visualization', () => {
-    it('should display 5 stars for tinkering index', () => {
-      const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
+  describe('Technical depth', () => {
+    it.each([2, 3, 5])('should fill one bar per level (%i)', (level) => {
+      render(<ArticleCard article={{ ...mockArticle, tinkeringIndex: level }} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      // Find the tinkering index container
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 3 out of 5/i);
-      expect(tinkeringIndex).toBeInTheDocument();
-
-      // Should have 1 badge icon + 5 stars = 6 SVGs
-      const svgs = container.querySelectorAll('svg');
-      const starIcons = Array.from(svgs).filter((svg) => {
-        const roleImgContainer = svg.closest('[role="img"]');
-        return (
-          roleImgContainer &&
-          roleImgContainer.getAttribute('aria-label')?.toLowerCase().includes('tinkering index') &&
-          ![
-            'lucide-cpu',
-            'lucide-book-open',
-            'lucide-terminal',
-            'lucide-layers',
-            'lucide-zap',
-          ].some((cls) => svg.classList.contains(cls))
-        );
-      });
-      expect(starIcons.length).toBe(5);
-    });
-
-    it('should color stars based on index value (3 = yellow)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 3 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 3 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // First 3 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-      expect(stars[2]).toHaveClass('fill-yellow-400');
-
-      // Last 2 stars should be unfilled
-      expect(stars[3]).toHaveClass('text-muted-foreground/20');
-      expect(stars[4]).toHaveClass('text-muted-foreground/20');
-    });
-
-    it('should use gray for beginner level (1-2 stars)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 2 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 2 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // First 2 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-    });
-
-    it('should use orange for advanced level (4-5 stars)', () => {
-      const { container } = render(
-        <ArticleCard article={{ ...mockArticle, tinkeringIndex: 5 }} layout="mobile" />,
-        {
-          wrapper: createWrapper(),
-        }
-      );
-
-      const tinkeringIndex = screen.getByLabelText(/tinkering index: 5 out of 5/i);
-      const stars = Array.from(tinkeringIndex.querySelectorAll('svg')).slice(1);
-
-      // All 5 stars should be filled
-      expect(stars[0]).toHaveClass('fill-yellow-400');
-      expect(stars[1]).toHaveClass('fill-yellow-400');
-      expect(stars[2]).toHaveClass('fill-yellow-400');
-      expect(stars[3]).toHaveClass('fill-yellow-400');
-      expect(stars[4]).toHaveClass('fill-yellow-400');
+      const depth = screen.getByRole('img', { name: new RegExp(`depth: ${level} / 5`, 'i') });
+      expect(depth.querySelectorAll('[data-filled="true"]')).toHaveLength(level);
     });
   });
 
@@ -298,7 +223,7 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
       const readLaterButton = screen.getByRole('button', { name: /add to reading list/i });
       expect(readLaterButton).toBeInTheDocument();
       expect(readLaterButton).toHaveClass('min-h-[44px]');
-      expect(screen.getByText('Read Later')).toBeInTheDocument();
+      expect(readLaterButton).toHaveAttribute('title', 'Read Later');
     });
 
     it('should render "Mark as Read" button with 44px minimum height', () => {
@@ -312,28 +237,21 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
     });
 
     it('should display both action buttons in a row', () => {
-      const { container } = render(<ArticleCard article={mockArticle} layout="mobile" />, {
+      render(<ArticleCard article={mockArticle} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      // Find the action buttons container
-      const actionContainer = container.querySelector('.flex.gap-2');
-      expect(actionContainer).toBeInTheDocument();
-
-      const buttons = screen.getAllByRole('button');
-      const actionButtons = buttons.filter(
-        (btn) =>
-          btn.textContent?.includes('Read Later') || btn.textContent?.includes('Mark as Read')
-      );
-      expect(actionButtons.length).toBe(2);
+      const save = screen.getByRole('button', { name: /add to reading list/i });
+      const markAsRead = screen.getByRole('button', { name: /mark as read/i });
+      expect(save.parentElement).toBe(markAsRead.parentElement);
     });
 
-    it('should show "Saved" text when article is in reading list', () => {
+    it('should mark the button as saved when article is in reading list', () => {
       render(<ArticleCard article={{ ...mockArticle, isInReadingList: true }} layout="mobile" />, {
         wrapper: createWrapper(),
       });
 
-      expect(screen.getByText('Saved')).toBeInTheDocument();
+      expect(screen.getByTitle('Saved')).toBeDisabled();
     });
   });
 
@@ -374,7 +292,7 @@ describe('ArticleCard - Mobile Vertical Layout', () => {
         wrapper: createWrapper(),
       });
 
-      expect(screen.getByLabelText(/tinkering index: 3 out of 5/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/depth: 3 \/ 5/i)).toBeInTheDocument();
     });
 
     it('should have semantic time element for date', () => {

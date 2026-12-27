@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SettingRow } from '@/components/layout';
 import {
   Select,
   SelectContent,
@@ -9,21 +9,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Sparkles } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import {
   getProactiveFrequency,
   updateProactiveFrequency,
   ProactiveFrequency,
 } from '@/lib/api/notifications';
+import { useI18n } from '@/contexts/I18nContext';
 
-const FREQUENCY_LABELS: Record<ProactiveFrequency, string> = {
-  daily: '每天',
-  every_two_days: '每兩天',
-  weekly: '每週',
-};
+const FREQUENCY_KEYS = {
+  daily: 'settings.notifications.proactive-daily',
+  every_two_days: 'settings.notifications.proactive-every-two-days',
+  weekly: 'settings.notifications.proactive-weekly',
+} as const;
 
 export function ProactiveFrequencySettings() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -35,42 +36,35 @@ export function ProactiveFrequencySettings() {
     mutationFn: updateProactiveFrequency,
     onSuccess: (updated) => {
       queryClient.setQueryData(['proactiveFrequency'], updated);
-      toast.success('已更新個人化推薦頻率');
+      toast.success(t('success.settings-saved'));
     },
-    onError: () => toast.error('更新失敗，請稍後再試'),
+    onError: () => toast.error(t('errors.server-error')),
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <CardTitle>個人化推薦頻率</CardTitle>
-            <CardDescription>
-              每次系統抓完新文章後，AI 會主動推薦最相關的文章給你。設定收到推薦 DM 的頻率。
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Select
-          value={data?.frequency ?? 'daily'}
-          onValueChange={(v) => mutation.mutate(v as ProactiveFrequency)}
-          disabled={isLoading || mutation.isPending}
+    <SettingRow
+      title={t('settings.notifications.proactive-title')}
+      description={t('settings.notifications.proactive-desc')}
+    >
+      <Select
+        value={data?.frequency ?? 'daily'}
+        onValueChange={(v) => mutation.mutate(v as ProactiveFrequency)}
+        disabled={isLoading || mutation.isPending}
+      >
+        <SelectTrigger
+          className="h-11 w-full"
+          aria-label={t('settings.notifications.proactive-title')}
         >
-          <SelectTrigger className="w-48">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(FREQUENCY_LABELS) as ProactiveFrequency[]).map((freq) => (
-              <SelectItem key={freq} value={freq}>
-                {FREQUENCY_LABELS[freq]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </CardContent>
-    </Card>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {(Object.keys(FREQUENCY_KEYS) as ProactiveFrequency[]).map((freq) => (
+            <SelectItem key={freq} value={freq}>
+              {t(FREQUENCY_KEYS[freq])}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </SettingRow>
   );
 }

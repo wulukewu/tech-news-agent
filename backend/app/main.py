@@ -26,6 +26,7 @@ from app.api import (
     articles,
     auth,
     debug,
+    discovery,
     feeds,
     learning_content,
     learning_content_simple,
@@ -36,6 +37,7 @@ from app.api import (
     onboarding,
     reading_list,
     recommendations,
+    stack,
 )
 from app.api import (
     conversations as conversations_api,
@@ -419,6 +421,8 @@ app.include_router(proactive_learning_api.router, prefix="/api", tags=["proactiv
 app.include_router(reminder_settings_api.router, tags=["reminders"])
 app.include_router(intelligent_reminder_api.router, tags=["intelligent-reminders"])
 app.include_router(knowledge_graph_api.router, tags=["knowledge-graph"])
+app.include_router(stack.router, prefix="/api/stack", tags=["stack"])
+app.include_router(discovery.router, prefix="/api/discovery", tags=["discovery"])
 app.include_router(platforms_api.router, prefix="/api/user/platforms", tags=["platforms"])
 # NOTE: Conversation sync endpoint is now handled by conversations API
 # Removed duplicate router registration that was causing 405 errors

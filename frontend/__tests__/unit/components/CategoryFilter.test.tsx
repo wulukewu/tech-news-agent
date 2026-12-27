@@ -63,7 +63,7 @@ describe('CategoryFilter', () => {
     expect(skeletons.length).toBeGreaterThan(0);
   });
 
-  it('should show selected categories with aria-checked true', () => {
+  it('should mark only the selected categories as pressed', () => {
     render(
       <CategoryFilter
         categories={mockCategories}
@@ -72,14 +72,15 @@ describe('CategoryFilter', () => {
         onClearAll={mockOnClearAll}
       />
     );
-    expect(screen.getByText('Tech News').closest('[role="checkbox"]')).toHaveAttribute(
-      'aria-checked',
+    expect(screen.getByRole('button', { name: 'Tech News' })).toHaveAttribute(
+      'aria-pressed',
       'true'
     );
-    expect(screen.getByText('Web Dev').closest('[role="checkbox"]')).toHaveAttribute(
-      'aria-checked',
+    expect(screen.getByRole('button', { name: 'Web Dev' })).toHaveAttribute(
+      'aria-pressed',
       'false'
     );
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('should call onToggleCategory when a badge is clicked', () => {
@@ -108,7 +109,7 @@ describe('CategoryFilter', () => {
     expect(mockOnClearAll).toHaveBeenCalledTimes(1);
   });
 
-  it('should call onToggleCategory when Enter key is pressed on a badge', () => {
+  it('should have only "All" pressed when nothing is selected', () => {
     render(
       <CategoryFilter
         categories={mockCategories}
@@ -117,8 +118,8 @@ describe('CategoryFilter', () => {
         onClearAll={mockOnClearAll}
       />
     );
-    fireEvent.keyDown(screen.getByText('Tech News'), { key: 'Enter' });
-    expect(mockOnToggleCategory).toHaveBeenCalledWith('Tech News');
+    const pressed = screen.getAllByRole('button', { pressed: true });
+    expect(pressed.map((button) => button.textContent)).toEqual(['All']);
   });
 
   it('should have proper ARIA attributes on container', () => {

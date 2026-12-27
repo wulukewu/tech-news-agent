@@ -61,8 +61,9 @@ export const feedKeys = {
  * }
  * ```
  */
-export function useFeeds(): UseQueryResult<Feed[], Error> {
+export function useFeeds(enabled = true): UseQueryResult<Feed[], Error> {
   return useQuery({
+    enabled,
     queryKey: feedKeys.list(),
     queryFn: fetchFeeds,
     staleTime: 10 * 60 * 1000, // 10 minutes

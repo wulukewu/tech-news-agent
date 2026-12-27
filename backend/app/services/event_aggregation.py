@@ -329,6 +329,13 @@ class Event:
 
 
 def _sim(article: ArticleInput, other: ArticleInput) -> Tuple[float, str]:
+    # Very similar release notes for two different versions are separate events,
+    # even when their embeddings are nearly identical.
+    versions = re.findall(r"\d+(?:\.\d+)+", article.title)
+    if versions:
+        other_versions = re.findall(r"\d+(?:\.\d+)+", other.title)
+        if other_versions and versions != other_versions:
+            return 0.0, "title"
     va = _to_vector(article.embedding)
     vb = _to_vector(other.embedding)
     if va and vb:

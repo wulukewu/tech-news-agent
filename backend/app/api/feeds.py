@@ -4,13 +4,12 @@ Feed and Subscription Management API Endpoints
 This module provides API endpoints for managing RSS feed subscriptions.
 """
 
-import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
 import feedparser
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -30,14 +29,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+STATS_PAGE_SIZE = 1000
 
-async def _check_feed_health(client: httpx.AsyncClient, url: str) -> str:
-    """Return 'healthy' or 'error' for a feed URL."""
-    try:
-        r = await client.head(url, timeout=5, follow_redirects=True)
-        return "healthy" if r.status_code < 400 else "error"
-    except Exception:
+# 排程抓取成功才會更新 last_fetched_at。與最近一次抓取相比落後超過這個時間
+# 視為抓取失敗；用相對時間，排程整個停擺時不會把所有來源都標成失敗。
+FETCH_FAILURE_LAG = timedelta(days=3)
+
+
+def _feed_health(last_fetched_at: datetime | None, latest_fetch: datetime | None) -> str:
+    """Return 'healthy', 'error' or 'unknown' (never fetched successfully)."""
+    if last_fetched_at is None:
+        return "unknown"
+    if latest_fetch and latest_fetch - last_fetched_at > FETCH_FAILURE_LAG:
         return "error"
+    return "healthy"
 
 
 class AddCustomFeedRequest(BaseModel):
@@ -84,32 +89,47 @@ async def list_feeds(current_user: dict[str, Any] = Depends(get_current_user)):
         subscription_map = {sub.feed_id: sub for sub in subscriptions}
         subscribed_feed_ids = set(subscription_map.keys())
 
-        # Batch query article stats per feed (one query, not N queries)
-        from datetime import datetime, timedelta, timezone
-
-        week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-        stats_resp = (
-            supabase.client.table("articles")
-            .select("feed_id, tinkering_index, published_at")
-            .execute()
-        )
+        # Batch query article stats per feed (paged: PostgREST caps each response)
+        week_ago = datetime.now(timezone.utc) - timedelta(days=7)
         feed_stats: dict = {}
-        for row in stats_resp.data or []:
-            fid = row.get("feed_id")
-            if not fid:
-                continue
-            s = feed_stats.setdefault(fid, {"total": 0, "this_week": 0, "ti_sum": 0.0})
-            s["total"] += 1
-            if row.get("published_at") and row["published_at"] >= week_ago:
-                s["this_week"] += 1
-            s["ti_sum"] += row.get("tinkering_index") or 0
+        offset = 0
+        while True:
+            rows = (
+                supabase.client.table("articles")
+                .select("feed_id, tinkering_index, published_at")
+                .order("id")
+                .range(offset, offset + STATS_PAGE_SIZE - 1)
+                .execute()
+            ).data or []
+            for row in rows:
+                fid = row.get("feed_id")
+                if not fid:
+                    continue
+                s = feed_stats.setdefault(
+                    fid, {"total": 0, "this_week": 0, "rated": 0, "ti_sum": 0, "latest": None}
+                )
+                s["total"] += 1
+                if row.get("tinkering_index"):
+                    s["rated"] += 1
+                    s["ti_sum"] += row["tinkering_index"]
+                if row.get("published_at"):
+                    published = datetime.fromisoformat(row["published_at"].replace("Z", "+00:00"))
+                    if published >= week_ago:
+                        s["this_week"] += 1
+                    if s["latest"] is None or published > s["latest"]:
+                        s["latest"] = published
+            if len(rows) < STATS_PAGE_SIZE:
+                break
+            offset += STATS_PAGE_SIZE
+
+        latest_fetch = max((f.last_fetched_at for f in feeds if f.last_fetched_at), default=None)
 
         # Build response with subscription status
         feed_responses = []
         for feed in feeds:
             sub = subscription_map.get(feed.id)
-            s = feed_stats.get(str(feed.id), {"total": 0, "this_week": 0, "ti_sum": 0.0})
-            avg_ti = round(s["ti_sum"] / s["total"], 1) if s["total"] > 0 else 0.0
+            s = feed_stats.get(str(feed.id), {})
+            avg_ti = round(s["ti_sum"] / s["rated"], 1) if s.get("rated") else 0.0
             feed_response = FeedResponse(
                 id=feed.id,
                 name=feed.name,
@@ -119,21 +139,13 @@ async def list_feeds(current_user: dict[str, Any] = Depends(get_current_user)):
                 is_custom=feed.created_by is not None,
                 last_updated=feed.last_fetched_at.isoformat() if feed.last_fetched_at else None,
                 notification_enabled=sub.notification_enabled if sub else True,
-                total_articles=s["total"],
-                articles_this_week=s["this_week"],
+                total_articles=s.get("total", 0),
+                articles_this_week=s.get("this_week", 0),
                 average_tinkering_index=avg_ti,
+                health_status=_feed_health(feed.last_fetched_at, latest_fetch),
+                latest_article_at=s["latest"].isoformat() if s.get("latest") else None,
             )
             feed_responses.append(feed_response)
-
-        # Run health checks in parallel
-        # Audit fix (2026-12-02): `verify=False` disabled TLS verification on
-        # every outbound HEAD request; that bypass is removed.
-        async with httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0"}) as client:
-            health_results = await asyncio.gather(
-                *[_check_feed_health(client, str(f.url)) for f in feed_responses]
-            )
-        for feed_response, status in zip(feed_responses, health_results):
-            feed_response.health_status = status
 
         # Sort by category and name
         feed_responses.sort(key=lambda f: (f.category, f.name))
@@ -448,6 +460,7 @@ async def update_subscription_notification(
         raise HTTPException(status_code=500, detail="Database operation failed")
 
 
+@router.delete("/feeds/{feed_id}")
 async def delete_feed(
     feed_id: UUID,
     current_user: dict[str, Any] = Depends(get_current_user),

@@ -12,11 +12,14 @@ from tenacity import (
     wait_exponential,
 )
 
+from app.core.ai_busy import AIBusyError
 from app.core.config import settings
 from app.core.exceptions import LLMServiceError
-from app.core.groq_pacing import background_pacer
+from app.core.groq_client import groq_http_client
+from app.core.groq_pacing import background_pacer, mark_background
 from app.core.model_config import fast_model, smart_model
 from app.schemas.article import AIAnalysis, ArticleSchema
+from app.services.article_depth import depth_index
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,7 @@ class LLMService:
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=API_TIMEOUT,
+            http_client=groq_http_client(),
         )
         # Centralized model selection (see app/core/model_config.py).
         # Resolved per-instance so tests/env can override without touching code.
@@ -154,6 +158,8 @@ class LLMService:
                     ],
                     response_format={"type": "json_object"},
                     temperature=0.1,
+                    # Without a cap Groq assumes more output than the per-minute limit.
+                    max_tokens=400,
                 )
 
             response = await self._call_groq(
@@ -168,32 +174,13 @@ class LLMService:
             content = content.replace("```json", "").replace("```", "").strip()
             data = json.loads(content)
 
-            # 提取 LLM 回傳的原始指標分數，在 Python 端進行權重公式計算
-            practical = int(data.get("practical_complexity", 1))
-            theoretical = int(data.get("theoretical_depth", 1))
-            actionability = int(data.get("actionability", 1))
             content_type = data.get("content_type", "news")
-
-            # 邊界值防禦：限制在 1-5 範圍內
-            practical = max(1, min(5, practical))
-            theoretical = max(1, min(5, theoretical))
-            actionability = max(1, min(5, actionability))
-
-            # 針對 news 和 opinion 的實作複雜度強制設上限
-            if content_type in ("news", "opinion"):
-                practical = max(1, min(2, practical))
-
-            # 依據 content_type 進行加權公式計算
-            if content_type in ("tutorial", "project"):
-                raw_score = 0.5 * practical + 0.3 * theoretical + 0.2 * actionability
-            elif content_type in ("guide", "reference"):
-                raw_score = 0.3 * practical + 0.4 * theoretical + 0.3 * actionability
-            else:  # news / opinion / 預設
-                raw_score = 0.1 * practical + 0.6 * theoretical + 0.3 * actionability
-
-            # 嚴格的 Python 四捨五入
-            tinkering_index = int(raw_score + 0.5)
-            tinkering_index = max(1, min(5, tinkering_index))
+            tinkering_index = depth_index(
+                content_type,
+                data.get("practical_complexity", 1),
+                data.get("theoretical_depth", 1),
+                data.get("actionability", 1),
+            )
 
             # 寫入 AIAnalysis，保持與舊 Schema 欄位相容
             return AIAnalysis(
@@ -234,6 +221,7 @@ class LLMService:
             "- 重點說明技術的核心價值和實際應用\n"
             "- 如果有值得關注的技術細節或趨勢，簡潔提及\n"
             "- 語調專業但不生硬，像是跟同事分享技術見解\n\n"
+            "只寫摘錄裡明確提到的內容。摘錄很少時就寫短一點，不要從標題猜測，不要用「可能」「似乎」。\n"
             "請直接輸出摘要內容，不超過 200 字。"
         )
 
@@ -294,6 +282,7 @@ class LLMService:
             Articles with populated ai_analysis fields (or NULL on failure)
         """
         logger.info(f"Evaluating {len(set_of_articles)} articles.")
+        mark_background()
 
         # Semaphore limits true concurrency to avoid hitting Groq rate limits.
         # Free tier: 6000 TPM, ~500 tokens/article → max 12 articles/min
@@ -308,6 +297,9 @@ class LLMService:
         async def process_article(article: ArticleSchema) -> ArticleSchema:
             nonlocal tinkering_failed_count, tinkering_success_count
             nonlocal summary_failed_count, summary_success_count
+
+            if article.tinkering_index is not None and article.ai_summary is not None:
+                return article  # already read in full
 
             async with semaphore:
                 # Add delay to respect rate limits (skip in test environment)
@@ -755,4 +747,6 @@ class LLMService:
 
         except Exception as e:
             logger.error(f"Failed to generate thread answer: {e}")
+            if isinstance(e, _RETRYABLE_EXCEPTIONS):
+                raise AIBusyError(e) from e
             raise LLMServiceError(f"Thread answer generation error: {e}")

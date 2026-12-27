@@ -15,6 +15,7 @@ Guarantees under test:
 """
 
 import time
+from types import SimpleNamespace
 from typing import Any, Dict
 from typing import get_args as _typing_get_args
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -240,7 +241,7 @@ class TestExecuteAction:
         ):
             result = await execute_action(make_ctx(decision))
 
-        searcher.assert_awaited_once_with("rust")
+        searcher.assert_awaited_once_with("rust", user_id="user-1")
         synthesizer.assert_awaited_once()
         assert result.articles == fake_articles
         assert result.answer == "grounded answer [1]"
@@ -334,3 +335,64 @@ class TestRoutingParity:
         # empty result path → no-articles insights branch
         assert resp.intent == "question"
         assert "找不到相關文章" in " ".join(resp.insights)
+
+
+@pytest.mark.asyncio
+async def test_search_answers_the_original_question_not_the_translated_query():
+    """A Chinese question must not be answered in English because the search was."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from app.qa_agent import action_registry
+
+    ctx = SimpleNamespace(
+        decision=SimpleNamespace(search_query="Rust new features"),
+        query="Rust 最近有什麼新功能？",
+        user_id="u1",
+    )
+    ctx.previous, ctx.user_id, ctx.article_id = None, "user-1", None
+    outcome = SimpleNamespace(
+        articles=[SimpleNamespace(title="t"), SimpleNamespace(title="u")],
+        mode="vector",
+        outside_subscriptions=False,
+    )
+    synthesize = AsyncMock(return_value="答案 [1]")
+    with (
+        patch("app.api._qa_helpers._search_articles_by_query", AsyncMock(return_value=outcome)),
+        patch("app.qa_agent.grounded_synthesis.synthesize_grounded_answer", synthesize),
+    ):
+        await action_registry.run_search(ctx)
+
+    question = synthesize.await_args.args[0]
+    assert question == "Rust 最近有什麼新功能？"
+
+
+@pytest.mark.asyncio
+async def test_own_stack_question_is_answered_with_facts_and_no_model():
+    from datetime import date
+
+    from app.qa_agent.action_registry import run_search
+    from app.services.stack_service import StackAlert, StackArticle, StackItem
+
+    alert = StackAlert(kind="eol", label="8", date=date(2026, 8, 31), url="https://e")
+    article = StackArticle(id="a1", title="T", url="https://x", point="重點")
+    items = [
+        StackItem(name="Proxmox VE 8", known=True, alerts=[alert], articles=[article]),
+        StackItem(name="mystery"),
+    ]
+    found = SimpleNamespace(article_id="a1", title="T")
+    ctx = MagicMock(query="最近有什麼會影響我的環境？", article_id=None, previous=None, user_id="u1")
+    with (
+        patch("app.services.stack_service.get_stack", AsyncMock(return_value=items)),
+        patch("app.api._qa_helpers._articles_by_id", AsyncMock(return_value=[found])),
+        patch("app.qa_agent.grounded_synthesis.synthesize_grounded_answer") as model,
+    ):
+        result = await run_search(ctx)
+    model.assert_not_called()
+    assert "**Proxmox VE 8** [原廠已在 2026-08-31 停止支援]" in result.answer
+    assert "- 重點 [1]" in result.answer
+    assert "查不到版本資料：mystery" in result.answer
+    assert result.articles == [found]
+
+    with patch("app.services.stack_service.get_stack", AsyncMock(return_value=[])):
+        assert "還不知道你在用什麼" in (await run_search(ctx)).answer

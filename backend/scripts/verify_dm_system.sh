@@ -74,10 +74,9 @@ echo ""
 
 echo -e "${BLUE}6. Frontend Integration${NC}"
 echo "------------------------------------------------------------"
-check_file "frontend/app/app/preferences/page.tsx" "Preferences page"
-check_file "frontend/app/app/settings/preferences/page.tsx" "Settings preferences page"
-check_content "frontend/lib/api/proactive-learning.ts" "getPreferenceSummary" "Frontend API: getPreferenceSummary"
-check_content "frontend/lib/api/proactive-learning.ts" "updatePreferenceSummary" "Frontend API: updatePreferenceSummary"
+check_file "../frontend/app/(protected)/settings/preferences/page.tsx" "Settings preferences page"
+check_content "../frontend/lib/api/proactive-learning.ts" "getPreferenceSummary" "Frontend API: getPreferenceSummary"
+check_content "../frontend/lib/api/proactive-learning.ts" "updatePreferenceSummary" "Frontend API: updatePreferenceSummary"
 echo ""
 
 echo "============================================================"

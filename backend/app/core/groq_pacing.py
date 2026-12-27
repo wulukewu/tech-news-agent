@@ -1,12 +1,24 @@
 """Keep background LLM work from starving people who are waiting for an answer.
 
 The Groq plan allows 10 requests and 1000 output tokens per minute per model,
-shared by every feature. Batch jobs call ``background_pacer.wait()`` before
+shared by every feature (daily limits are handled in ``groq_client``). Batch jobs call ``background_pacer.wait()`` before
 each request; interactive paths call ``note_interactive()``.
 """
 
 import asyncio
 import time
+from contextvars import ContextVar
+
+_background: ContextVar[bool] = ContextVar("groq_background", default=False)
+
+
+def mark_background() -> None:
+    """Calls made from here on, in this task, give way to people waiting for an answer."""
+    _background.set(True)
+
+
+def is_background() -> bool:
+    return _background.get()
 
 
 class BackgroundPacer:
@@ -21,6 +33,7 @@ class BackgroundPacer:
         self._last_interactive = time.monotonic()
 
     async def wait(self) -> None:
+        mark_background()
         async with self._lock:
             # Re-check after sleeping: a question may have arrived meanwhile.
             while True:

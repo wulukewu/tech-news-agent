@@ -19,6 +19,7 @@ the caller wraps it into QAQueryResponse once).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
@@ -27,6 +28,13 @@ logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Context / result containers
+
+
+@dataclass
+class PreviousAnswer:
+    question: str
+    answer: str
+    articles: List[Any]
 
 
 @dataclass
@@ -40,6 +48,10 @@ class ActionContext:
     conversation_id: str
     decision: Any  # agent_dispatcher.DispatcherDecision
     started_at: float = field(default_factory=time.monotonic)
+    # The last answer that listed articles, for follow-up questions
+    previous: Optional[PreviousAnswer] = None
+    # Set when the question was asked from an article
+    article_id: Optional[str] = None
 
 
 @dataclass
@@ -139,7 +151,11 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
     from app.api._qa_helpers import _store_preference
 
     memory = getattr(ctx.decision, "memory_to_record", None) or ctx.query
-    await _store_preference(ctx.user_id, memory)
+    if not await _store_preference(ctx.user_id, memory):
+        return ActionResult(
+            insights=["偏好學習已關閉。想指定推薦內容，可以到「今天」編輯探索記憶。"],
+            intent="other",
+        )
 
     # Trigger background summary update
     from app.services.auto_preference_summary import schedule_preference_summary_update
@@ -156,21 +172,137 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
     )
 
 
-async def run_search(ctx: ActionContext) -> ActionResult:
-    from app.api._qa_helpers import (
-        _get_article_index_stats,
-        _search_articles_by_query,
+async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
+    from app.api import _qa_helpers as helpers
+    from app.qa_agent.query_routing import is_overview, named_article, referred_index, refers_back
+
+    title = named_article(ctx.query)
+    if ctx.article_id or title:
+        named = await (
+            helpers._find_article("id", ctx.article_id)
+            if ctx.article_id
+            else helpers._find_article("title", title or "")
+        )
+        if named:
+            return helpers.ArticleSearchOutcome([named], mode="title")
+        if ctx.article_id:
+            # Never answer a question about an unavailable article from unrelated search hits.
+            return helpers.ArticleSearchOutcome([], mode="title")
+    if ctx.previous and refers_back(ctx.query):
+        earlier = ctx.previous.articles
+        index = referred_index(ctx.query, len(earlier))
+        # When it is clear which one is meant, only that one, so it can be read in full.
+        # Otherwise all of them, numbered as the user sees them.
+        meant = earlier if index is None else [earlier[index]]
+        return helpers.ArticleSearchOutcome(meant, mode="previous")
+    if is_overview(ctx.query):
+        recent = await helpers._recent_subscribed_articles(ctx.user_id)
+        if recent:
+            return helpers.ArticleSearchOutcome(recent, mode="recent")
+    found = await helpers._search_articles_by_query(search_query, user_id=ctx.user_id)
+    if not found.articles and ctx.previous:
+        # Nothing of its own to search for, so it continues the conversation.
+        return helpers.ArticleSearchOutcome(ctx.previous.articles, mode="previous")
+    return found
+
+
+async def _full_text(ctx: ActionContext, articles: List[Any]) -> Optional[str]:
+    """The text of the article, when the question is about exactly one."""
+    if len(articles) != 1:
+        return None
+    from app.services.article_reader import get_content
+
+    try:
+        return await get_content(ctx.supabase.client, articles[0].article_id)
+    except Exception as exc:  # noqa: BLE001 - the summary still answers something
+        logger.warning(f"Could not load the text of article {articles[0].article_id}: {exc}")
+        return None
+
+
+async def _own_stack_answer(ctx: ActionContext) -> ActionResult:
+    """What changed in the technologies the user listed. Facts only, so no model is asked."""
+    from app.api import _qa_helpers as helpers
+    from app.services.stack_service import describe, get_stack
+
+    english = not any("\u4e00" <= ch <= "\u9fff" for ch in ctx.query)
+    items = await get_stack(ctx.supabase.client, ctx.user_id)
+    if not items:
+        text = (
+            "I don't know what you use yet. Add your technologies under “What you use” on the "
+            "Today page, then I can tell you what affects you."
+            if english
+            else "我還不知道你在用什麼。到「今天」頁的「你在用的技術」填一下，我就能告訴你哪些事會影響你。"
+        )
+        return ActionResult(insights=[text], intent="question", answer=text)
+
+    lines = [
+        f"- {describe(item, a, english)}" for item in items for a in item.alerts if not a.dismissed
+    ]
+    found = {article.id: article for item in items for article in item.articles}
+    articles = (await helpers._articles_by_id(list(found)))[:5] if found else []
+    parts = []
+    if lines:
+        head = "What changed in what you use:" if english else "你在用的技術有這些變化："
+        parts.append(head + "\n" + "\n".join(lines))
+    else:
+        parts.append(
+            "No support deadlines, exploited flaws or new releases in what you use lately."
+            if english
+            else "你在用的技術，最近沒有查到停止支援、被攻擊的漏洞或新版本。"
+        )
+    if articles:
+        head = "Recent articles about it:" if english else "最近提到它們的文章："
+        points = [
+            f"- {found[a.article_id].point or a.title} [{n}]" for n, a in enumerate(articles, 1)
+        ]
+        parts.append(head + "\n" + "\n".join(points))
+    if unknown := [item.name for item in items if not item.known]:
+        names = "、".join(unknown)
+        parts.append(f"No version data for: {names}." if english else f"查不到版本資料：{names}，只能比對文章。")
+    answer = "\n\n".join(parts)
+    return ActionResult(
+        insights=[answer], articles=articles, intent="question", answer=answer, search_mode="stack"
     )
-    from app.qa_agent.grounded_synthesis import synthesize_grounded_answer
 
-    decision_search = getattr(ctx.decision, "search_query", None)
-    search_query = decision_search or ctx.query
-    outcome = await _search_articles_by_query(search_query)
+
+async def _own_stack_note(ctx: ActionContext) -> str:
+    """What the user runs, so that "does this affect me?" can be answered."""
+    from app.services.stack_service import describe, get_stack
+
+    try:
+        items = await get_stack(ctx.supabase.client, ctx.user_id)
+    except Exception as exc:  # noqa: BLE001 - the question can be answered without it
+        logger.warning(f"Could not load the technologies of the user: {exc}")
+        return ""
+    if not items:
+        return ""
+    lines = [item.name for item in items]
+    lines += [
+        re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", describe(item, alert))
+        for item in items
+        for alert in item.alerts
+        if alert.kind != "release"
+    ]
+    return "\n（使用者在用的技術，可以直接引用，不需要標編號。文章要求的版本比使用者的新時要明說：" + "；".join(lines) + "）"
+
+
+async def run_search(ctx: ActionContext) -> ActionResult:
+    from app.api._qa_helpers import _get_article_index_stats
+    from app.core.ai_busy import AIBusyError
+    from app.qa_agent.grounded_synthesis import (
+        NOT_FOUND,
+        NOT_FOUND_EN,
+        keep_cited,
+        synthesize_grounded_answer,
+    )
+    from app.qa_agent.query_routing import about_own_stack, concerns_user
+
+    if ctx.article_id is None and about_own_stack(ctx.query):
+        return await _own_stack_answer(ctx)
+
+    search_query = getattr(ctx.decision, "search_query", None) or ctx.query
+    outcome = await _find_articles(ctx, search_query)
     articles = list(outcome.articles)
-
-    insights: List[str] = []
-    recommendations: List[str] = []
-    answer: Optional[str] = None
 
     if not articles:
         # Tell users what the index actually covers instead of a bare retry hint.
@@ -185,19 +317,42 @@ async def run_search(ctx: ActionContext) -> ActionResult:
             insights = [f"找不到與「{search_query}」直接相關的文章。{scope}。試試換個關鍵字，或擴大主題範圍。"]
         else:
             insights = ["找不到相關文章。試試換個關鍵字，或先訂閱更多 RSS 來源。"]
-        recommendations = ["使用 /add_feed 訂閱更多 RSS 來源", "試試不同的關鍵字"]
+        return ActionResult(
+            insights=insights, intent="question", search_mode=getattr(outcome, "mode", None)
+        )
+
+    previous = (ctx.previous.question, ctx.previous.answer) if ctx.previous else None
+    question = ctx.query
+    if outcome.mode == "previous" and len(articles) == 1:
+        # The article is numbered [1] below, whatever its number was before.
+        question += f"\n（使用者指的是《{articles[0].title}》）"
+    if concerns_user(ctx.query):
+        question += await _own_stack_note(ctx)
+    answer: Optional[str] = None
+    try:
+        answer = await synthesize_grounded_answer(
+            question, articles, previous=previous, full_text=await _full_text(ctx, articles)
+        )
+    except AIBusyError as busy:
+        # The search itself worked, so show what it found.
+        insights = [f"{busy.message}先列出相關文章："]
+        articles = articles[:5]
     else:
-        # RAG synthesis: let the LLM answer from the retrieved content only.
-        answer = await synthesize_grounded_answer(search_query, articles)
-        if answer:
+        if answer in (NOT_FOUND, NOT_FOUND_EN):
+            articles = articles[:3]
+            insights = [answer]
+        elif answer:
+            answer, articles = keep_cited(answer, articles)
+            if outcome.outside_subscriptions and articles:
+                answer = f"你訂閱的來源裡沒有相關文章，以下來自其他來源。\n\n{answer}"
             insights = [answer]
         else:
+            articles = articles[:5]
             insights = [f"已為您搜尋關於「{search_query}」的相關文章："]
 
     return ActionResult(
         insights=insights,
         articles=articles,
-        recommendations=recommendations,
         intent="question",
         answer=answer,
         search_mode=outcome.mode,

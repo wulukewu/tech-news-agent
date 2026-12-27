@@ -12,6 +12,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.groq_client import groq_http_client
 from app.core.model_config import fast_model
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ class FeedbackProcessor:
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=30,
+            http_client=groq_http_client(),
         )
 
     async def process(

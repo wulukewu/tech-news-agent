@@ -17,6 +17,7 @@ from app.bot.utils.decorators import ensure_user_registered
 from app.bot.utils.interaction_guard import with_watchdog
 from app.bot.utils.qa_format import append_sources, chunk_content
 from app.bot.utils.thread_utils import ensure_discussion_thread
+from app.core.ai_busy import AIBusyError
 from app.core.exceptions import SupabaseServiceError
 from app.core.logger import get_logger
 from app.services.thread_memory_service import ThreadMemoryService
@@ -71,6 +72,9 @@ class QACommands(commands.Cog):
 
             for chunk in chunk_content(append_sources(result["answer"], result["articles"])):
                 await thread.send(chunk)
+
+        except AIBusyError as e:
+            await interaction.followup.send(e.message, ephemeral=True)
 
         except Exception as e:
             logger.error(

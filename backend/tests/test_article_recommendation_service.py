@@ -218,7 +218,7 @@ class TestArticleRecommendationService:
         await recommendation_service.dismiss_recommendation(sample_user_id, request)
 
         # Verify recommendation is in dismissed set
-        assert "test_rec_123" in recommendation_service._dismissed_recommendations
+        assert "test_rec_123" in recommendation_service._dismissed[sample_user_id]
 
     @pytest.mark.asyncio
     async def test_track_interaction(self, recommendation_service, sample_user_id):

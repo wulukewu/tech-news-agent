@@ -129,6 +129,12 @@ class TechNewsBot(commands.Bot):
                             exc_info=True,
                         )
 
+                elif custom_id == "discovery_feedback" and not interaction.guild_id:
+                    from app.bot.cogs.discovery_feedback import handle_feedback
+
+                    await handle_feedback(interaction)
+                    return
+
                 elif custom_id == "news_read_later_select":
                     try:
                         from app.bot.cogs.interactions import ReadLaterSelect
@@ -427,50 +433,32 @@ class TechNewsBot(commands.Bot):
                             f"Error in intercepted PersistentDigestRatingSelect: {e}", exc_info=True
                         )
 
-                elif custom_id.startswith("proactive_fb_"):
+                elif custom_id.startswith("proactive_fb_") and not interaction.guild_id:
+                    # Compatibility for buttons on older, pre-discovery DMs.
+                    from app.services.discovery import LearningPaused
+
+                    await interaction.response.defer(ephemeral=True)
                     try:
-                        parts = custom_id.split("_")
-                        if len(parts) >= 5:
-                            direction = parts[2]
-                            user_id = parts[3]
-                            category = "_".join(parts[4:])
+                        from app.qa_agent.proactive_learning.preference_model import PreferenceModel
 
-                            await interaction.response.defer(ephemeral=True)
-
-                            from app.bot.cogs.proactive_dm import FEEDBACK_DELTA
-                            from app.qa_agent.proactive_learning.preference_model import (
-                                PreferenceModel,
-                            )
-
-                            positive = direction == "up"
-                            delta = FEEDBACK_DELTA if positive else -FEEDBACK_DELTA
-
-                            pref = PreferenceModel()
-                            await pref.apply_adjustments(user_id, {category: delta})
-
-                            # Remove buttons after successful feedback
-                            try:
-                                await interaction.message.edit(view=None)
-                            except Exception:
-                                pass
-
-                            dir_text = "增加" if positive else "減少"
-                            await interaction.followup.send(
-                                f"✅ 已記錄，會{dir_text} **{category}** 的推薦頻率。",
-                                ephemeral=True,
-                            )
-                            return
-                        else:
-                            logger.error(f"Invalid proactive_fb_ custom_id format: {custom_id}")
-                    except Exception as e:
-                        logger.error(
-                            f"Error in stateless proactive_fb_ callback: {e}", exc_info=True
+                        _, _, direction, owner, category = custom_id.split("_", 4)
+                        pref = PreferenceModel()
+                        user = await pref.supabase.get_user_by_discord_id(str(interaction.user.id))
+                        if not user or str(user["id"]) != owner or direction not in ("up", "down"):
+                            raise ValueError("Invalid legacy feedback")
+                        await pref.apply_adjustments(
+                            owner, {category: 0.2 if direction == "up" else -0.2}
                         )
-                        try:
-                            await interaction.followup.send("❌ 處理偏好時發生錯誤，請稍後再試。", ephemeral=True)
-                        except Exception:
-                            pass
-                        return
+                    except LearningPaused:
+                        await interaction.followup.send("偏好學習已關閉。", ephemeral=True)
+                    except Exception:
+                        logger.warning("Could not process legacy DM feedback", exc_info=True)
+                        await interaction.followup.send("無法儲存，請稍後再試。", ephemeral=True)
+                    else:
+                        await interaction.followup.send("已更新分類權重。", ephemeral=True)
+                        if interaction.message:
+                            await interaction.message.edit(view=None)
+                    return
 
         # NOTE: In discord.py >=2.7, Client has no on_interaction to chain;
         # ConnectionState.parse_interaction_create already routes app commands

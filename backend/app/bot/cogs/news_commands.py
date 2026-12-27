@@ -1,5 +1,6 @@
 import asyncio
 from collections import defaultdict
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
@@ -7,9 +8,12 @@ from discord.ext import commands
 
 from app.bot.utils.decorators import ensure_user_registered
 from app.bot.utils.interaction_guard import with_watchdog
-from app.core.config import settings as settings  # noqa: F401
+from app.core.config import settings
 from app.core.exceptions import SupabaseServiceError
 from app.core.logger import get_logger
+from app.qa_agent.proactive_learning.preference_model import PreferenceModel
+from app.services.discovery import learning_enabled, recall
+from app.services.discovery_chat import describe
 from app.services.llm_service import LLMService
 from app.services.notion_service import NotionService as NotionService  # noqa: F401
 from app.services.rss_service import RSSService as RSSService  # noqa: F401
@@ -202,7 +206,10 @@ class NewsCommands(commands.Cog):
             if not user:
                 await interaction.followup.send("❌ 找不到你的帳號。", ephemeral=True)
                 return
-            user_id = user["id"]
+            user_id = str(user["id"])
+            if not await asyncio.to_thread(learning_enabled, self.supabase_service.client, user_id):
+                await interaction.followup.send("偏好學習已關閉。你仍可在「今天」編輯探索記憶。", ephemeral=True)
+                return
         except Exception:
             await interaction.followup.send("❌ 無法取得用戶資料。", ephemeral=True)
             return
@@ -213,9 +220,9 @@ class NewsCommands(commands.Cog):
         if summary:
             await interaction.followup.send(f"✅ 偏好摘要已更新！\n\n> {summary[:500]}", ephemeral=True)
         else:
-            await interaction.followup.send("⚠️ 沒有足夠的 DM 對話來生成摘要。先在 DM 裡多說幾句你的偏好吧！", ephemeral=True)
+            await interaction.followup.send("這次未產生摘要。明確指定的探索記憶可用 /my_profile 查看。", ephemeral=True)
 
-    @app_commands.command(name="my_profile", description="查看你的偏好摘要與分類權重")
+    @app_commands.command(name="my_profile", description="查看你的探索記憶、偏好摘要與分類權重")
     async def my_profile(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -225,59 +232,60 @@ class NewsCommands(commands.Cog):
             if not user:
                 await interaction.followup.send("❌ 找不到你的帳號，請先使用其他指令註冊。", ephemeral=True)
                 return
-            user_id = user["id"]
-
-            resp = (
-                self.supabase_service.client.table("preference_model")
-                .select("preference_summary, category_weights, summary_updated_at")
-                .eq("user_id", user_id)
-                .single()
-                .execute()
+            user_id = str(user["id"])
+            profile = await asyncio.to_thread(
+                recall, self.supabase_service.client, user_id, datetime.now(UTC)
             )
-            data = resp.data or {}
+            data = await PreferenceModel(self.supabase_service).get(user_id)
         except Exception as exc:
             logger.error("my_profile: failed to fetch preference model: %s", exc)
             await interaction.followup.send("❌ 無法取得偏好資料，請稍後再試。", ephemeral=True)
             return
 
-        import json
-
         summary = data.get("preference_summary")
         weights_raw = data.get("category_weights") or {}
-        if isinstance(weights_raw, str):
-            weights_raw = json.loads(weights_raw)
-
-        embed = discord.Embed(title="📊 我的偏好檔案", color=discord.Color.blurple())
-
-        if summary:
-            embed.add_field(name="💬 偏好摘要", value=summary[:1000], inline=False)
+        embed = discord.Embed(title="我的偏好檔案", color=discord.Color.blurple())
+        lines = [discord.utils.escape_markdown(describe(i)) for i in profile.memories[:8]]
+        embed.add_field(
+            name=f"探索記憶（{len(profile.memories)}）",
+            value="\n".join(lines)[:1000] or "可以私訊我「我喜歡 Rust」或「等 Finch 開源時通知我」。",
+            inline=False,
+        )
+        if not profile.learning_enabled:
+            embed.add_field(
+                name="偏好學習已關閉",
+                value="仍會依照你指定的記憶推薦，也可以選「已知道」略過個別文章。",
+                inline=False,
+            )
+        elif summary:
+            embed.add_field(name="偏好摘要", value=summary[:1000], inline=False)
             updated = data.get("summary_updated_at", "")
             if updated:
                 embed.set_footer(text=f"摘要更新於 {updated[:10]}")
         else:
             embed.add_field(
-                name="💬 偏好摘要",
-                value="還沒有足夠資料。在 DM 裡直接告訴我你喜歡什麼技術主題，我會記住！",
+                name="偏好摘要",
+                value="尚未從對話整理出偏好。明確指定的探索記憶已可用於推薦。",
                 inline=False,
             )
 
-        if weights_raw:
+        if profile.learning_enabled and weights_raw:
             top5 = sorted(weights_raw.items(), key=lambda x: x[1], reverse=True)[:5]
             bars = "\n".join(
                 f"`{cat:<20}` {'█' * int(w * 10)}{' ' * (10 - int(w * 10))} {w:.2f}"
                 for cat, w in top5
             )
-            embed.add_field(name="⚖️ 分類權重 (Top 5)", value=bars, inline=False)
-        else:
+            embed.add_field(name="分類權重 (Top 5)", value=bars[:1000], inline=False)
+        if profile.learning_enabled:
             embed.add_field(
-                name="⚖️ 分類權重",
-                value="尚無資料，對文章評分或點擊 👍/👎 後會開始累積。",
+                name="文章回饋",
+                value="「多看這類」與「少看這類」會調整近期推薦。「已知道」只略過該則消息。",
                 inline=False,
             )
 
         embed.add_field(
-            name="💡 如何改善推薦？",
-            value="直接在這個 DM 裡說出你的偏好，例如：\n「我喜歡 Rust 和系統設計，不喜歡入門教學」",
+            name="如何調整推薦？",
+            value="到「今天」的探索記憶查看全部、修改或撤銷回饋。也可以分別私訊「我喜歡 Rust」、「不要再推 NFT」或「忘記 Rust」。",
             inline=False,
         )
 
@@ -287,60 +295,37 @@ class NewsCommands(commands.Cog):
     async def recommend_now(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
 
+        from app.bot.cogs.proactive_dm import send_proactive_dm
+        from app.services.dm_notification_service import delivery_settings
+        from app.tasks.proactive_recommendation import manual_recommendations
+
         discord_id = str(interaction.user.id)
         try:
             user_uuid = await ensure_user_registered(interaction)
+            frequency, min_depth = await delivery_settings(self.supabase_service, user_uuid)
+            if not settings or not settings.enable_dm_listener or frequency == "disabled":
+                await interaction.followup.send("目前是勿擾時段或私訊通知已停用，請到「今天」查看推薦。", ephemeral=True)
+                return
         except Exception:
             await interaction.followup.send("❌ 無法取得用戶資料，請稍後再試。", ephemeral=True)
             return
 
-        # Fetch recent articles from user's subscribed feeds
         try:
-            article_objects = await self.supabase_service.get_user_articles(
-                discord_id=discord_id, days=7, limit=50
+            items = await manual_recommendations(
+                self.supabase_service, str(user_uuid), discord_id, min_depth
             )
-            # Convert ArticleSchema objects to dicts for scoring
-            articles = [
-                {
-                    "id": str(a.id) if hasattr(a, "id") and a.id else None,
-                    "title": a.title,
-                    "url": str(a.url),
-                    "category": getattr(a, "category", "") or "",
-                    "tinkering_index": a.tinkering_index,
-                    "ai_summary": a.ai_summary,
-                }
-                for a in (article_objects or [])
-            ]
+            success = await send_proactive_dm(self.bot, discord_id, items, self.supabase_service)
         except Exception as exc:
-            logger.error("recommend_now: failed to fetch articles: %s", exc)
-            await interaction.followup.send("❌ 無法取得文章，請稍後再試。", ephemeral=True)
+            logger.error("recommend_now: recommendations failed: %s", exc)
+            await interaction.followup.send("推薦生成失敗，請稍後再試。", ephemeral=True)
             return
 
-        if not articles:
-            await interaction.followup.send("目前沒有文章可以推薦。", ephemeral=True)
-            return
-
-        from app.bot.cogs.proactive_dm import send_proactive_dm
-        from app.tasks.proactive_recommendation import _build_recommendations
-
-        try:
-            items = await _build_recommendations(
-                self.supabase_service, None, str(user_uuid), discord_id, articles
-            )
-        except Exception as exc:
-            logger.error("recommend_now: build recommendations failed: %s", exc)
-            await interaction.followup.send("❌ 推薦生成失敗，請稍後再試。", ephemeral=True)
-            return
-
-        if not items:
-            await interaction.followup.send("目前沒有足夠資料生成個人化推薦。", ephemeral=True)
-            return
-
-        success = await send_proactive_dm(self.bot, discord_id, items)
-        if success:
-            await interaction.followup.send("✅ 已發送個人化推薦到你的 DM！", ephemeral=True)
+        if success is None:
+            await interaction.followup.send("目前沒有新的個人化推薦。", ephemeral=True)
+        elif success:
+            await interaction.followup.send("已發送個人化推薦到你的私訊。", ephemeral=True)
         else:
-            await interaction.followup.send("❌ 無法發送 DM，請確認你的 DM 設定是否開啟。", ephemeral=True)
+            await interaction.followup.send("無法發送，請確認 Discord 私訊設定。", ephemeral=True)
 
     @app_commands.command(name="news_now", description="查看你訂閱的最新技術文章")
     @with_watchdog(timeout_s=90.0)

@@ -606,17 +606,27 @@ class TestEmptyPayloadNoDm:
         sb.client.table.side_effect = table_with_users
 
         svc = MagicMock(return_value=sb)
-        dm_send = AsyncMock(return_value=True)
+        sb.get_or_create_user = AsyncMock(return_value="u-1")
+        sb.client.table("user_subscriptions").execute.side_effect = lambda: MagicMock(
+            data=[{"feed_id": "source"}]
+        )
+        low_row.update(feed_id="source", feeds={"category": "Misc", "name": "LowSignal"})
         fake_bot = MagicMock()
         fake_bot.is_ready.return_value = True
 
         with (
             patch.object(pr, "SupabaseService", svc),
             patch("app.bot.client.bot", fake_bot),
-            patch("app.bot.cogs.proactive_dm.send_proactive_dm", dm_send),
+            patch("app.services.dm_notification_service.SupabaseService", return_value=sb),
+            patch(
+                "app.services.dm_notification_service.delivery_settings",
+                AsyncMock(return_value=("daily", 1)),
+            ),
             patch.dict("os.environ", {"EVENT_AGGREGATION_ENABLED": "1"}),
         ):
             await pr.proactive_recommendation_job(["low-9"])
 
-        dm_send.assert_not_awaited()  # nothing worth recommending → silence
+        # Even if the watch-user query includes this recipient, there is no
+        # call to Discord for a stale, unrequested article.
+        fake_bot.fetch_user.assert_not_called()
         users_tbl.update.assert_not_called()  # cooldown bookkeeping untouched

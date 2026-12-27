@@ -175,7 +175,7 @@ export function CriticalResourcePreloader() {
 
       if (hasToken) {
         // Prefetch likely next pages with correct app paths
-        const prefetchUrls = ['/app/articles', '/app/recommendations', '/app/reading-list'];
+        const prefetchUrls = ['/today', '/articles', '/articles?tab=recommended', '/reading-list'];
 
         prefetchUrls.forEach((url) => {
           const link = document.createElement('link');

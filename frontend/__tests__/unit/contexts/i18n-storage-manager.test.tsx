@@ -101,7 +101,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Click to set Chinese locale
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       // Wait for locale change
       await waitFor(() => {
@@ -128,7 +128,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Click to set English locale
-      await user.click(screen.getByTestId('set-en-us'));
+      await user.click(await screen.findByTestId('set-en-us'));
 
       // Wait for locale change
       await waitFor(() => {
@@ -155,7 +155,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Change locale
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       // Wait for locale change
       await waitFor(() => {
@@ -367,7 +367,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Try to change locale - should not crash
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       // Wait for locale change
       await waitFor(() => {
@@ -422,7 +422,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Try to change locale - should not crash
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       // Wait for locale change
       await waitFor(() => {
@@ -553,7 +553,7 @@ describe('I18n Storage Manager', () => {
       });
 
       // Change to Chinese
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       await waitFor(() => {
         expect(screen.getAllByTestId('current-locale')[0]).toHaveTextContent('zh-TW');
@@ -563,7 +563,7 @@ describe('I18n Storage Manager', () => {
       expect(mockLocalStorage['language']).toBe('zh-TW');
 
       // Change to English
-      await user.click(screen.getByTestId('set-en-us'));
+      await user.click(await screen.findByTestId('set-en-us'));
 
       await waitFor(() => {
         expect(screen.getAllByTestId('current-locale')[0]).toHaveTextContent('en-US');
@@ -588,9 +588,9 @@ describe('I18n Storage Manager', () => {
       });
 
       // Rapidly change locales
-      await user.click(screen.getByTestId('set-zh-tw'));
-      await user.click(screen.getByTestId('set-en-us'));
-      await user.click(screen.getByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
+      await user.click(await screen.findByTestId('set-en-us'));
+      await user.click(await screen.findByTestId('set-zh-tw'));
 
       // Wait for final state
       await waitFor(() => {

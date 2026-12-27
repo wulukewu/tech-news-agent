@@ -222,7 +222,7 @@ describe('React Query Cache Behavior', () => {
       });
 
       // Go to page 2
-      await user.click(screen.getByTestId('next-page'));
+      await user.click(await screen.findByTestId('next-page'));
 
       await waitFor(() => {
         expect(screen.getByTestId('article-21')).toBeInTheDocument();
@@ -321,7 +321,7 @@ describe('React Query Cache Behavior', () => {
       expect(screen.getByTestId('item-1')).toBeInTheDocument();
 
       // Add article
-      await user.click(screen.getByTestId('add-button'));
+      await user.click(await screen.findByTestId('add-button'));
 
       // Wait for mutation to complete and cache to be invalidated
       await waitFor(() => {
@@ -419,7 +419,7 @@ describe('React Query Cache Behavior', () => {
       expect(screen.getByTestId('client-state')).toHaveTextContent('all');
 
       // Change client state
-      await user.click(screen.getByTestId('filter-button'));
+      await user.click(await screen.findByTestId('filter-button'));
 
       expect(screen.getByTestId('client-state')).toHaveTextContent('favorites');
 
@@ -483,11 +483,11 @@ describe('React Query Cache Behavior', () => {
       });
 
       // Increment client state
-      await user.click(screen.getByTestId('increment-button'));
+      await user.click(await screen.findByTestId('increment-button'));
       expect(screen.getByTestId('client-count')).toHaveTextContent('1');
 
       // Refetch server state
-      await user.click(screen.getByTestId('refetch-button'));
+      await user.click(await screen.findByTestId('refetch-button'));
 
       await waitFor(() => {
         expect(screen.getByTestId('server-count')).toHaveTextContent('2');

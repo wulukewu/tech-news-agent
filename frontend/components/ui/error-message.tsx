@@ -51,17 +51,17 @@ export function ErrorMessage({
     warning: {
       icon: AlertTriangle,
       title: t('ui.warning'),
-      className: 'border-yellow-500/50 text-yellow-600 dark:border-yellow-500',
+      className: 'border-warning/50 text-warning',
     },
     info: {
       icon: Info,
       title: t('ui.info'),
-      className: 'border-blue-500/50 text-blue-600 dark:border-blue-500',
+      className: 'border-info/50 text-info',
     },
     success: {
       icon: CheckCircle,
       title: t('ui.success'),
-      className: 'border-green-500/50 text-green-600 dark:border-green-500',
+      className: 'border-success/50 text-success',
     },
   };
 

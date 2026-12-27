@@ -28,19 +28,17 @@ class GenerateRequest(BaseModel):
     end_date: str | None = None  # ISO 8601 string
 
 
-@router.post("/weekly-insights/generate")
+@router.post("/weekly-insights/generate", status_code=status.HTTP_202_ACCEPTED)
 async def generate_weekly_insights(
     body: GenerateRequest = GenerateRequest(),
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
     """
-    Manually trigger weekly insights report generation.
+    Start weekly insights generation in the background.
 
-    Runs the full pipeline (collect → analyze → cluster → trend → report)
-    and returns the generated report.
+    Returns the job record at once; poll /weekly-insights/status for progress.
+    The full pipeline takes many minutes because LLM calls are paced.
     """
-    user_id = str(current_user.get("id", ""))
-
     end_date: datetime | None = None
     if body.end_date:
         try:
@@ -52,19 +50,31 @@ async def generate_weekly_insights(
             )
 
     try:
-        generator = InsightReportGenerator()
-        report = await generator.generate(
+        job = await InsightReportGenerator().start_background(
             days=body.days,
             end_date=end_date,
-            user_id=user_id or None,
+            user_id=str(current_user["user_id"]),
         )
-        return success_response(report)
+        return success_response(job)
     except Exception as exc:
-        logger.error("Failed to generate weekly insights: %s", exc, exc_info=True)
+        logger.error("Failed to start weekly insights: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to generate weekly insights report.",
         )
+
+
+@router.get("/weekly-insights/status")
+async def get_generation_status(
+    current_user: dict[str, Any] = Depends(get_current_user),
+):
+    """Return the current user's most recent generation job, or null."""
+    try:
+        job = await InsightReportGenerator().get_latest_job(str(current_user["user_id"]))
+        return success_response(job)
+    except Exception as exc:
+        logger.error("Failed to fetch insights status: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to fetch insights status.")
 
 
 @router.get("/weekly-insights/latest")
@@ -75,28 +85,29 @@ async def get_latest_insights(
     Falls back to the latest global report if no user-specific report exists."""
     try:
         supabase = SupabaseService()
-        user_id = str(current_user.get("id", ""))
+        user_id = str(current_user["user_id"])
 
         # Try user-specific report first
-        if user_id:
-            response = (
-                supabase.client.table("weekly_insights")
-                .select("*")
-                .eq("status", "completed")
-                .eq("user_id", user_id)
-                .order("created_at", desc=True)
-                .limit(1)
-                .execute()
-            )
-            rows = response.data or []
-            if rows:
-                return success_response(_deserialize_report(rows[0]))
+        response = (
+            supabase.client.table("weekly_insights")
+            .select("*")
+            .eq("status", "completed")
+            .gt("article_count", 0)
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        rows = response.data or []
+        if rows:
+            return success_response(_deserialize_report(rows[0]))
 
         # Fallback to global report (user_id IS NULL)
         response = (
             supabase.client.table("weekly_insights")
             .select("*")
             .eq("status", "completed")
+            .gt("article_count", 0)
             .is_("user_id", "null")
             .order("created_at", desc=True)
             .limit(1)
@@ -125,6 +136,8 @@ async def get_insights_history(
             supabase.client.table("weekly_insights")
             .select("id, period_start, period_end, article_count, executive_summary, created_at")
             .eq("status", "completed")
+            .gt("article_count", 0)
+            .or_(_visible_to(current_user))
             .order("created_at", desc=True)
             .range(offset, offset + page_size - 1)
             .execute()
@@ -148,13 +161,15 @@ async def get_insights_by_id(
             supabase.client.table("weekly_insights")
             .select("*")
             .eq("id", report_id)
-            .single()
+            .eq("status", "completed")
+            .or_(_visible_to(current_user))
+            .limit(1)
             .execute()
         )
-        row = response.data
-        if not row:
+        rows = response.data or []
+        if not rows:
             raise HTTPException(status_code=404, detail="Report not found.")
-        return success_response(_deserialize_report(row))
+        return success_response(_deserialize_report(rows[0]))
     except HTTPException:
         raise
     except Exception as exc:
@@ -173,6 +188,8 @@ async def get_trends_data(
             supabase.client.table("weekly_insights")
             .select("trend_data, period_start, period_end")
             .eq("status", "completed")
+            .gt("article_count", 0)
+            .or_(_visible_to(current_user))
             .order("created_at", desc=True)
             .limit(1)
             .execute()
@@ -196,6 +213,11 @@ async def get_trends_data(
     except Exception as exc:
         logger.error("Failed to fetch trends data: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to fetch trends data.")
+
+
+def _visible_to(current_user: dict[str, Any]) -> str:
+    """PostgREST filter: the user's own reports plus global ones."""
+    return f"user_id.eq.{current_user['user_id']},user_id.is.null"
 
 
 def _deserialize_report(row: dict[str, Any]) -> dict[str, Any]:

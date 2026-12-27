@@ -252,6 +252,7 @@ class TestSoftDeleteArticle:
     @pytest.mark.asyncio
     async def test_delete_preserves_article_for_audit(self, article_repo, mock_client):
         """Test that deleting an article preserves it for audit trail."""
+        article_repo.enable_soft_delete = True  # off by default: the table has no such column
         article_id = uuid4()
 
         # Mock the check query
@@ -314,6 +315,7 @@ class TestSoftDeleteReadingList:
     @pytest.mark.asyncio
     async def test_get_by_user_and_article_excludes_deleted(self, reading_list_repo, mock_client):
         """Test that get_by_user_and_article excludes soft-deleted items."""
+        reading_list_repo.enable_soft_delete = True  # off by default: the table has no such column
         user_id = uuid4()
         article_id = uuid4()
 

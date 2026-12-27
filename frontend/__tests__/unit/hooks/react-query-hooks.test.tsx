@@ -79,7 +79,9 @@ describe('React Query Hooks', () => {
       });
 
       expect(result.current.data).toEqual(mockData);
-      expect(mockedArticlesApi.fetchMyArticles).toHaveBeenCalledWith(1, 20, undefined);
+      expect(mockedArticlesApi.fetchMyArticles).toHaveBeenCalledWith(1, 20, {
+        categories: undefined,
+      });
     });
 
     it('should fetch articles with category filter', async () => {
@@ -101,7 +103,9 @@ describe('React Query Hooks', () => {
         expect(result.current.isSuccess).toBe(true);
       });
 
-      expect(mockedArticlesApi.fetchMyArticles).toHaveBeenCalledWith(1, 20, ['前端開發']);
+      expect(mockedArticlesApi.fetchMyArticles).toHaveBeenCalledWith(1, 20, {
+        categories: ['前端開發'],
+      });
     });
 
     it('should handle fetch error', async () => {

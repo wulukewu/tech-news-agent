@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tech News Agent 視覺方向草圖</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Bricolage+Grotesque:wght@500;700;800&family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;700&display=swap" rel="stylesheet">
+<script src="data.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}body{font:400 15px/1.65 "Noto Sans TC",sans-serif;color:var(--tx);background:var(--bg);min-height:100vh}
+a{color:inherit;text-decoration:none}.wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+nav{display:flex;align-items:center;gap:26px;height:66px;font-size:14.5px;color:var(--mu)}nav b{font-weight:800;font-size:17px;color:var(--tx);margin-right:14px;white-space:nowrap}nav .on{color:var(--tx);font-weight:700}nav i{margin-left:auto;font-style:normal;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px}
+nav a{white-space:nowrap}
+.meta{font-size:13px;color:var(--mu);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+h1,h2,h3{line-height:1.25;letter-spacing:-.01em}
+/* A 訊號 */
+.A.dark{--bg:#0b0a14;--tx:#f1eefb;--mu:#a29dbd;--cd:#15132280;--ln:#ffffff14;--g:#9dfc5d;--v:#a78bfa;--gt:#0c1405;--cbg:linear-gradient(150deg,#1b1830,#121020)}
+.A.light{--bg:#f3f1fb;--tx:#1a1530;--mu:#645d82;--ln:#1a153018;--g:#3f8f0d;--v:#6d43e0;--gt:#fff;--cbg:linear-gradient(150deg,#fff,#faf8ff)}
+.A{font-family:"Noto Sans TC"}.A:before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(900px 520px at 88% -8%,color-mix(in srgb,var(--v) 34%,transparent),transparent 70%),radial-gradient(760px 460px at 2% 8%,color-mix(in srgb,var(--g) 17%,transparent),transparent 70%),radial-gradient(700px 600px at 60% 110%,color-mix(in srgb,var(--v) 18%,transparent),transparent 70%)}
+.A:after{content:"";position:fixed;inset:0;z-index:-1;opacity:.5;background-image:radial-gradient(var(--ln) 1px,transparent 1px);background-size:22px 22px;mask-image:linear-gradient(#000,transparent 60%)}
+.A nav b{font-family:Outfit}.A nav i{background:linear-gradient(135deg,var(--g),var(--v));color:var(--gt)}
+.A .on{position:relative}.A nav .on:after{content:"";position:absolute;left:0;right:0;bottom:-8px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--g),var(--v))}
+.A .top{display:grid;grid-template-columns:1.55fr 1fr;gap:20px;margin-top:22px}
+.A .lead{border-radius:24px;padding:34px;border:1px solid var(--ln);position:relative;overflow:hidden;min-height:356px;display:flex;flex-direction:column;justify-content:flex-end;background:var(--cbg)}
+.A .lead svg{position:absolute;inset:0;width:100%;height:62%;opacity:.95}
+.A .lead>*{position:relative}.A .lead h2{font-size:29px;font-weight:900;margin:12px 0}
+.A .k{background:color-mix(in srgb,var(--g) 13%,transparent);color:var(--tx);border-radius:12px;padding:11px 14px;font-size:14px}
+.A .side{display:grid;gap:14px;grid-template-rows:1fr 1fr 1fr}.A .cd{background:var(--cbg);border:1px solid var(--ln);border-radius:18px;padding:18px 20px}
+.A .cd h3{font-size:16.5px;font-weight:700;margin:6px 0 6px}.A .chips{display:flex;gap:9px;margin:30px 0 16px;overflow:hidden}.A .chips a{padding:7px 15px;border-radius:99px;border:1px solid var(--ln);font-size:13.5px;color:var(--mu);white-space:nowrap}.A .chips .s{background:var(--g);color:var(--gt);border-color:transparent;font-weight:700}
+.A .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding-bottom:50px}.A .grid p{font-size:14px;color:var(--mu)}
+.bars{display:inline-flex;gap:3px;align-items:flex-end;height:15px}.bars u{width:4px;border-radius:2px;background:var(--ln)}.bars u.y{background:linear-gradient(var(--g),var(--v))}
+/* B 深潛 */
+.B.dark{--tx:#e9f7fa;--mu:#9cc3cf;--cd:#ffffff0d;--ln:#ffffff1c;--co:#ff8a6b;--sf:#74f0d0;--b0:#0e5a72;--b1:#0a3a56;--b2:#081f3c;--b3:#050f22}
+.B.light{--tx:#08293a;--mu:#3f6878;--cd:#ffffffb8;--ln:#08293a1c;--co:#d9482a;--sf:#0b7f74;--b0:#e6fbf8;--b1:#c5ecf2;--b2:#9fd3e6;--b3:#7db6d8}
+.B{background:linear-gradient(var(--b0),var(--b1) 26%,var(--b2) 62%,var(--b3)) fixed}
+.B nav b{font-family:"Bricolage Grotesque"}.B nav i{background:var(--co);color:#fff}
+.B .hd{padding:26px 0 8px}.B .hd h1{font-size:40px;font-weight:900}.B .hd p{color:var(--mu);margin-top:6px}
+.B svg.w{position:absolute;left:0;right:0;width:100%;height:70px;top:200px;opacity:.55;z-index:-1}
+.B .band{display:grid;grid-template-columns:150px 1fr;gap:26px;padding:26px 0;position:relative}
+.B .ga{text-align:right;padding-right:22px;border-right:2px solid var(--ln);position:relative}.B .ga:after{content:"";position:absolute;right:-8px;top:6px;width:14px;height:14px;border-radius:50%;background:var(--co);box-shadow:0 0 0 5px color-mix(in srgb,var(--co) 25%,transparent)}
+.B .ga b{font:700 23px "Bricolage Grotesque","Noto Sans TC";display:block}.B .ga span{font-size:13px;color:var(--mu)}
+.B .row{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.B .band.deep .row{grid-template-columns:1.4fr 1fr}
+.B .cd{background:var(--cd);border:1px solid var(--ln);border-radius:22px 22px 22px 6px;padding:20px 22px;backdrop-filter:blur(8px)}.B .cd h3{font-size:17px;font-weight:700;margin:8px 0}.B .deep .cd h3{font-size:20px}.B .cd p{font-size:14px;color:var(--mu)}
+.B .k{margin-top:12px;padding-top:12px;border-top:1px dashed var(--ln);font-size:13.5px;color:var(--sf);font-weight:500}
+/* C 晨報 */
+.C.dark{--bg:#17142b;--tx:#f7f4ff;--mu:#b5aed6;--cd:#221e3d;--ln:#ffffff17;--p:#ff7a3d}
+.C.light{--bg:#eceafd;--tx:#1b1640;--mu:#625b8c;--cd:#ffffff;--ln:#1b164014;--p:#ea4f12}
+.C{font-family:"Noto Sans TC"}.C nav b{font-family:"Bricolage Grotesque";font-weight:800;font-size:19px}.C nav i{background:var(--p);color:#fff;border-radius:10px}
+.C .brief{display:grid;grid-template-columns:1fr 1.25fr;gap:0;border-radius:28px;overflow:hidden;margin-top:18px;background:linear-gradient(120deg,#5b34e6,#8a3ff0 45%,#ff6a3d 130%);color:#fff;position:relative}
+.C .brief .l{padding:38px 36px}.C .brief h1{font:800 46px/1.12 "Bricolage Grotesque","Noto Sans TC"}.C .brief .l p{opacity:.88;margin-top:14px}.C .brief button{margin-top:26px;border:0;background:#fff;color:#3a1fae;font:700 15px "Noto Sans TC";padding:12px 22px;border-radius:12px}
+.C .brief ol{list-style:none;padding:22px 26px;background:#0000002e;display:grid;gap:2px}.C .brief li{padding:13px 4px;border-bottom:1px solid #ffffff2e;display:grid;gap:3px;font-size:15px;font-weight:500}.C .brief li:last-child{border:0}.C .brief li small{opacity:.8;font-size:13px;font-weight:400}
+.C .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:30px;padding-bottom:50px}.C .col h2{font-size:15px;font-weight:700;padding:9px 16px;border-radius:14px 14px 0 0;color:#fff;background:var(--q);display:inline-block}
+.C .st{background:var(--cd);border-radius:0 18px 18px 18px;border-top:3px solid var(--q);overflow:hidden}.C .it{padding:17px 18px;border-bottom:1px solid var(--ln)}.C .it:last-child{border:0}.C .it h3{font-size:16.5px;font-weight:700;margin-bottom:6px}.C .it p{font-size:13.8px;color:var(--mu)}
+.dots{letter-spacing:2px;color:var(--q,var(--p));font-size:11px}
+@media(max-width:800px){nav{gap:14px}nav a:not(.on){display:none}.wrap{padding:0 16px}.A .top,.A .grid,.B .band,.B .row,.B .band.deep .row,.C .brief,.C .cols{grid-template-columns:1fr}.A .side{grid-template-rows:auto}.B .ga{text-align:left;border:0;display:flex;gap:10px;align-items:baseline}.B .ga:after{display:none}.C .brief h1{font-size:34px}.A .lead h2{font-size:23px}.A .lead{min-height:430px;padding:22px}.A .lead svg{height:42%}}
+</style><body><div id="r"></div><script>
+const q=new URLSearchParams(location.search),d=q.get("d")||"A",th=q.get("t")||"dark";document.body.className=d+" "+th;
+const NAV=`<nav><b>Tech News Agent</b><a class="on">文章</a><a>閱讀清單</a><a>訂閱</a><a>問答</a><a>學習</a><a>每週洞察</a><i>W</i></nav>`;
+const D=["","入門","入門","進階","深入","專家"],bars=n=>`<span class="bars" title="技術深度 ${n}/5">${[1,2,3,4,5].map(i=>`<u class="${i<=n?'y':''}" style="height:${3+i*2.4}px"></u>`).join("")}</span>`;
+const m=(a,x="")=>`<div class="meta">${x}<span>${a.f}</span><span>${a.p}</span></div>`;let h="";
+if(d=="A"){const w=(c,o,k)=>{let p="M0 "+120;for(let x=0;x<=900;x+=6)p+=` L${x} ${120+Math.sin(x/47+k)*34*Math.sin(x/210+k)+Math.sin(x/13+k)*9*Math.exp(-Math.pow((x-520)/170,2))*3}`;return`<path d="${p}" fill="none" stroke="${c}" stroke-width="2" opacity="${o}"/>`};
+h=`<div class="wrap">${NAV}<section class="top"><a class="lead"><svg viewBox="0 0 800 240" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g"><stop stop-color="var(--g)"/><stop offset="1" stop-color="var(--v)"/></linearGradient></defs>${[0,1,2,3,4,5,6].map(i=>w("url(#g)",.95-i*.13,i*.32)).join("")}</svg>${m(A[0],bars(A[0].d))}<h2>${A[0].t}</h2><div class="k">${A[0].k}</div></a><div class="side">${A.slice(1,4).map(a=>`<a class="cd">${m(a,bars(a.d))}<h3 class="clamp2">${a.t}</h3><div class="meta clamp2" style="display:-webkit-box">${a.k}</div></a>`).join("")}</div></section>
+<div class="chips"><a class="s">全部</a><a>AI 與機器學習</a><a>架構與系統設計</a><a>雲原生與 SRE</a><a>資安</a><a>程式語言</a><a>前端</a></div><section class="grid">${A.slice(4,10).map(a=>`<a class="cd">${m(a,bars(a.d))}<h3 class="clamp2">${a.t}</h3><p class="clamp3">${a.s}</p></a>`).join("")}</section></div>`}
+if(d=="B"){const b=[["水面","幾分鐘掌握",a=>a.d<=2,""],["淺水區","需要一點背景",a=>a.d==3,""],["深水區","值得坐下來讀",a=>a.d>=4,"deep"]];
+h=`<svg class="w" viewBox="0 0 1200 70" preserveAspectRatio="none"><path d="M0 34 Q150 4 300 34T600 34T900 34T1200 34V70H0Z" fill="var(--b1)"/></svg><div class="wrap">${NAV}<div class="hd"><h1>今天想潛多深？</h1><p>依技術深度排列。往下捲，愈深愈硬。</p></div>${b.map(([n,s,f,c])=>`<section class="band ${c}"><div class="ga"><b>${n}</b><span>${s}</span></div><div class="row">${A.filter(f).slice(0,c?4:3).map((a,i)=>`<a class="cd">${m(a)}<h3>${a.t}</h3><p class="${c?'clamp3':'clamp2'}">${a.s}</p>${c?`<div class="k">${a.k}</div>`:""}</a>`).join("")}</div></section>`).join("")}</div>`}
+if(d=="C"){const g=[["架構與系統設計","#6d43e0",a=>/Arch/.test(a.c)],["雲原生與資安","#0c8f86",a=>/Cloud|Cyber/.test(a.c)],["AI 與工程實務","#e2460c",a=>/AI &|Eng|Off/.test(a.c)]];
+h=`<div class="wrap">${NAV}<section class="brief"><div class="l"><h1>早安，<br>今天有三件事<br>值得知道。</h1><p>12 月 25 日星期五，從你訂閱的 36 個來源挑出。</p><button>從第一篇開始讀</button></div><ol>${A.slice(0,3).map(a=>`<li>${a.k}<small>${a.f}：${a.t}</small></li>`).join("")}</ol></section><section class="cols">${g.map(([n,c,f])=>`<div class="col" style="--q:${c}"><h2>${n}</h2><div class="st">${A.filter(f).slice(0,3).map(a=>`<a class="it" style="display:block"><h3>${a.t}</h3><p class="clamp2">${a.s}</p><div class="meta" style="margin-top:8px"><span class="dots">${"●".repeat(a.d)+"○".repeat(5-a.d)}</span>${a.f}・${a.p}</div></a>`).join("")}</div></div>`).join("")}</section></div>`}
+document.getElementById("r").innerHTML=h</script></body></html>

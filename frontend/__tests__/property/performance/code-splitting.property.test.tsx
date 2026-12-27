@@ -14,7 +14,6 @@ import fc from 'fast-check';
 import {
   createLazyComponent,
   routeComponents,
-  featureComponents,
   dynamicImport,
   BundleAnalyzer,
 } from '@/lib/utils/code-splitting';
@@ -53,27 +52,6 @@ describe('Property: Code Splitting Implementation', () => {
     const routes = Object.keys(routeComponents);
     // routeComponents is empty (Next.js handles route-level code splitting automatically)
     expect(routes.length).toBeGreaterThanOrEqual(0);
-  });
-
-  /**
-   * Property 3: Feature Components Lazy Loading
-   * For any feature component, it should be lazily loaded
-   */
-  it('should have lazy-loaded feature components', () => {
-    const features = Object.keys(featureComponents);
-
-    fc.assert(
-      fc.property(fc.constantFrom(...features), (featureName) => {
-        const component = featureComponents[featureName as keyof typeof featureComponents];
-
-        // Should be defined
-        expect(component).toBeDefined();
-
-        // Should be a lazy component
-        expect(component).toHaveProperty('$$typeof');
-      }),
-      { numRuns: features.length }
-    );
   });
 
   /**

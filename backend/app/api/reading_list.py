@@ -38,6 +38,7 @@ async def _fire_reminder(discord_id: str, article_id: UUID, trigger: str) -> Non
     """背景觸發智能提醒，失敗不影響主流程"""
     try:
         from app.services.intelligent_reminder_generator import IntelligentReminderGenerator
+        from app.services.reminder_service import reminder_allowed
         from app.services.supabase_service import SupabaseService
 
         supabase = SupabaseService()
@@ -47,16 +48,8 @@ async def _fire_reminder(discord_id: str, article_id: UUID, trigger: str) -> Non
         user_uuid = await supabase.get_or_create_user(discord_id)
         user_id = str(user_uuid)
 
-        # 檢查用戶是否啟用提醒
-        settings_result = (
-            supabase.client.table("reminder_settings")
-            .select("enabled")
-            .eq("user_id", user_id)
-            .execute()
-        )
-
-        if settings_result.data and not settings_result.data[0].get("enabled", True):
-            logger.debug(f"Reminders disabled for user {user_id}")
+        if not await reminder_allowed(supabase, user_id, trigger):
+            logger.debug(f"Reminder skipped by settings for user {user_id} (trigger: {trigger})")
             return
 
         # 生成提醒

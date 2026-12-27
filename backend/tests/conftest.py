@@ -419,3 +419,22 @@ def cleanup_test_data(test_supabase_client: Client):
         except Exception:
             # Ignore errors (might be already deleted by cascade)
             pass
+
+
+@pytest.fixture(autouse=True)
+def _fetch_job_reads_no_web_pages(monkeypatch):
+    """The fetch job downloads each new article; its own tests cover that part."""
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("app.tasks._fetch_job.read_articles", AsyncMock())
+
+
+@pytest.fixture(autouse=True)
+def _keep_certificates():
+    """Two tests reload app.main with a made-up certificate path; later ones need the real one."""
+    before = os.environ.get("SSL_CERT_FILE")
+    yield
+    if before is None:
+        os.environ.pop("SSL_CERT_FILE", None)
+    else:
+        os.environ["SSL_CERT_FILE"] = before

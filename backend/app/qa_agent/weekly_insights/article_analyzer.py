@@ -12,6 +12,7 @@ from typing import Any
 from openai import AsyncOpenAI, RateLimitError
 
 from app.core.config import settings
+from app.core.groq_client import groq_http_client
 from app.core.groq_pacing import background_pacer
 from app.core.model_config import fast_model
 
@@ -48,6 +49,7 @@ class ArticleAnalyzer:
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=30,
+            http_client=groq_http_client(),
         )
         # The weekly job runs once per user over the same articles.
         self._analysis_cache: dict[str, dict[str, Any]] = {}

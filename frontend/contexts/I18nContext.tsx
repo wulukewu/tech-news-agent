@@ -37,6 +37,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Locale, I18nContextType, TranslationFunction } from '@/types/i18n';
+import zhTW from '@/locales/zh-TW.json';
 
 /**
  * I18n Context
@@ -61,8 +62,9 @@ const SUPPORTED_LOCALES: Locale[] = ['zh-TW', 'en-US'];
  * @see Requirement 2: Language Persistence
  */
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>('en-US');
-  const [translations, setTranslations] = useState<Record<string, unknown>>({});
+  const [locale, setLocaleState] = useState<Locale>('zh-TW');
+  // Rendered on the server and before hydration, so readers never see raw keys.
+  const [translations, setTranslations] = useState<Record<string, unknown>>(zhTW);
   const [isLoading, setIsLoading] = useState(true);
 
   /**

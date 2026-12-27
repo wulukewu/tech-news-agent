@@ -9,7 +9,7 @@ Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 3.10
 
 import hashlib
 import random
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from app.core.errors import ErrorCode
@@ -28,6 +28,13 @@ from app.services.base import BaseService
 logger = get_logger(__name__)
 
 
+def _aware(moment: datetime | str) -> datetime:
+    """Rows carry ISO text, and only some of it names a time zone."""
+    if isinstance(moment, str):
+        moment = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
 class ArticleRecommendationService(BaseService):
     """
     Service for generating personalized article recommendations.
@@ -41,6 +48,8 @@ class ArticleRecommendationService(BaseService):
     MIN_RATINGS_REQUIRED = 3  # Minimum ratings needed for recommendations
     MAX_RECOMMENDATIONS = 50  # Maximum recommendations to generate
     CONFIDENCE_THRESHOLD = 0.3  # Minimum confidence score for recommendations
+    # Shared across requests (a service instance is built per request); lost on restart
+    _dismissed: dict[UUID, set[str]] = {}
 
     def __init__(
         self,
@@ -58,7 +67,6 @@ class ArticleRecommendationService(BaseService):
         self.article_repo = article_repo
         self.reading_list_repo = reading_list_repo
         self.logger = get_logger(f"{__name__}.ArticleRecommendationService")
-        self._dismissed_recommendations = set()  # In-memory store for dismissed recommendations
 
     async def get_recommendations(
         self, user_id: UUID, limit: int = 10
@@ -127,7 +135,7 @@ class ArticleRecommendationService(BaseService):
             self.logger.info("Refreshing recommendations", user_id=str(user_id))
 
             # Clear dismissed recommendations for this user
-            self._dismissed_recommendations.clear()
+            self._dismissed.pop(user_id, None)
 
             # Generate new recommendations
             return await self.get_recommendations(user_id, request.limit or 10)
@@ -156,7 +164,7 @@ class ArticleRecommendationService(BaseService):
             )
 
             # Add to dismissed set (in production, this would be stored in database)
-            self._dismissed_recommendations.add(request.recommendation_id)
+            self._dismissed.setdefault(user_id, set()).add(request.recommendation_id)
 
         except Exception as e:
             self._handle_error(
@@ -196,15 +204,24 @@ class ArticleRecommendationService(BaseService):
 
     # Private helper methods
 
+    async def _reading_list(self, user_id: UUID) -> list:
+        """The whole reading list; the repository returns at most 100 items a page."""
+        items: list = []
+        page = 1
+        while True:
+            batch, _ = await self.reading_list_repo.list_by_user_with_pagination(
+                user_id=user_id, page=page, page_size=100
+            )
+            items += batch
+            if len(batch) < 100:
+                return items
+            page += 1
+
     async def _get_user_rating_count(self, user_id: UUID) -> int:
         """Get the number of articles the user has rated."""
         try:
             # Count reading list items with ratings
-            items, _ = await self.reading_list_repo.list_by_user_with_pagination(
-                user_id=user_id,
-                page=1,
-                page_size=1000,  # Get all items to count ratings
-            )
+            items = await self._reading_list(user_id)
 
             rating_count = sum(1 for item in items if item.rating is not None and item.rating >= 4)
             return rating_count
@@ -223,11 +240,7 @@ class ArticleRecommendationService(BaseService):
         """Generate personalized recommendations based on user preferences."""
         try:
             # Get user's highly rated articles (4+ stars)
-            rated_items, _ = await self.reading_list_repo.list_by_user_with_pagination(
-                user_id=user_id,
-                page=1,
-                page_size=1000,
-            )
+            rated_items = await self._reading_list(user_id)
 
             # Filter for highly rated articles
             highly_rated_items = [
@@ -243,6 +256,8 @@ class ArticleRecommendationService(BaseService):
             # Get candidate articles (not in reading list)
             candidate_articles = await self._get_candidate_articles(user_id, limit * 3)
 
+            feeds = self._add_feed_details(candidate_articles)
+
             # Score and rank articles
             recommendations = []
             for article in candidate_articles:
@@ -252,7 +267,7 @@ class ArticleRecommendationService(BaseService):
                     recommendation_id = self._generate_recommendation_id(user_id, article.id)
 
                     # Skip if dismissed
-                    if recommendation_id in self._dismissed_recommendations:
+                    if recommendation_id in self._dismissed.get(user_id, ()):
                         continue
 
                     reason = self._generate_recommendation_reason(article, user_preferences)
@@ -262,8 +277,8 @@ class ArticleRecommendationService(BaseService):
                         article_id=article.id,
                         title=article.title,
                         url=article.url,
-                        feed_name=article.feed_name,
-                        category=article.category,
+                        feed_name=feeds.get(str(article.feed_id), {}).get("name") or "",
+                        category=article.category or "",
                         published_at=article.published_at,
                         tinkering_index=article.tinkering_index or 3,
                         ai_summary=article.ai_summary,
@@ -287,24 +302,41 @@ class ArticleRecommendationService(BaseService):
             )
             return []
 
+    def _add_feed_details(self, articles: list) -> dict[str, dict]:
+        """Feeds by id. Articles without their own category take the feed's."""
+        feed_ids = {str(article.feed_id) for article in articles}
+        if not feed_ids:
+            return {}
+        rows = (
+            self.article_repo.client.table("feeds")
+            .select("id, name, category")
+            .in_("id", sorted(feed_ids))
+            .execute()
+        )
+        feeds = {row["id"]: row for row in rows.data or []}
+        for article in articles:
+            article.category = article.category or feeds.get(str(article.feed_id), {}).get(
+                "category"
+            )
+        return feeds
+
     async def _analyze_user_preferences(self, rated_items) -> dict:
         """Analyze user preferences from their highly rated articles."""
-        categories = {}
-        tinkering_levels = []
-
+        articles = []
         for item in rated_items:
-            # Get article details (in production, this would be a join query)
             try:
                 article = await self.article_repo.get_by_id(item.article_id)
-                if article:
-                    # Count category preferences
-                    categories[article.category] = categories.get(article.category, 0) + 1
-
-                    # Track tinkering level preferences
-                    if article.tinkering_index:
-                        tinkering_levels.append(article.tinkering_index)
-            except Exception:
+            except Exception as e:
+                self.logger.warning("Rated article could not be loaded", error=str(e))
                 continue
+            if article:
+                articles.append(article)
+        self._add_feed_details(articles)
+
+        categories: dict[str, int] = {}
+        for article in articles:
+            categories[article.category] = categories.get(article.category, 0) + 1
+        tinkering_levels = [a.tinkering_index for a in articles if a.tinkering_index]
 
         # Calculate preferred categories (top 3)
         preferred_categories = sorted(categories.items(), key=lambda x: x[1], reverse=True)[:3]
@@ -322,22 +354,18 @@ class ArticleRecommendationService(BaseService):
         """Get articles that are candidates for recommendation."""
         try:
             # Get user's reading list article IDs to exclude
-            user_items, _ = await self.reading_list_repo.list_by_user_with_pagination(
-                user_id=user_id,
-                page=1,
-                page_size=1000,
-            )
+            user_items = await self._reading_list(user_id)
 
             excluded_article_ids = {item.article_id for item in user_items}
 
             # Get recent articles (last 30 days) that user hasn't read
-            cutoff_date = datetime.utcnow() - timedelta(days=30)
+            cutoff_date = datetime.now(UTC) - timedelta(days=30)
 
             # In production, this would be a more sophisticated query
             # For now, get recent articles and filter out user's articles
             articles, _ = await self.article_repo.list_with_pagination(
                 page=1,
-                page_size=limit,
+                page_size=max(limit, 100),
                 order_by="published_at",
                 ascending=False,
             )
@@ -348,7 +376,7 @@ class ArticleRecommendationService(BaseService):
                 for article in articles
                 if article.id not in excluded_article_ids
                 and article.published_at
-                and article.published_at >= cutoff_date
+                and _aware(article.published_at) >= cutoff_date
                 and article.tinkering_index is not None
             ]
 
@@ -379,7 +407,7 @@ class ArticleRecommendationService(BaseService):
 
         # Recency bonus (newer articles get higher scores)
         if article.published_at:
-            days_old = (datetime.utcnow() - article.published_at).days
+            days_old = (datetime.now(UTC) - _aware(article.published_at)).days
             recency_score = max(0, 1.0 - (days_old / 30.0))  # Decay over 30 days
             score += 0.2 * recency_score  # Max 0.2 for recency
 

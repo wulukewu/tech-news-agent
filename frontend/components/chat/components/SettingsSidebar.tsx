@@ -5,6 +5,7 @@ import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { toast } from '@/lib/toast';
 import { updateConversation, type ConversationDetail } from '@/lib/api/conversations';
 import {
   Settings,
@@ -17,18 +18,26 @@ import {
   Download,
   Star,
   Loader2,
+  Trash2,
 } from 'lucide-react';
+import { DeleteConversationDialog } from '../DeleteConversationDialog';
 
 export function SettingsSidebar({
   conversation,
   onUpdate,
+  onDeleted,
   onExport,
   exporting,
+  className,
+  hideHeading,
 }: {
   conversation: ConversationDetail;
   onUpdate: (updates: Partial<ConversationDetail>) => void;
+  onDeleted: () => void;
   onExport: () => void;
   exporting: boolean;
+  className?: string;
+  hideHeading?: boolean;
 }) {
   const { t } = useI18n();
   const [editingTitle, setEditingTitle] = useState(false);
@@ -37,6 +46,7 @@ export function SettingsSidebar({
   const [newTag, setNewTag] = useState('');
   const [savingFavorite, setSavingFavorite] = useState(false);
   const [savingArchive, setSavingArchive] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -62,6 +72,7 @@ export function SettingsSidebar({
       onUpdate({ title: updated.title });
       setEditingTitle(false);
     } catch {
+      toast.error(t('chat.update-failed'));
       setTitleValue(conversation.title);
       setEditingTitle(false);
     } finally {
@@ -82,7 +93,7 @@ export function SettingsSidebar({
       onUpdate({ tags: updated.tags });
       setNewTag('');
     } catch {
-      /* ignore */
+      toast.error(t('chat.update-failed'));
     }
   };
 
@@ -93,7 +104,7 @@ export function SettingsSidebar({
       });
       onUpdate({ tags: updated.tags });
     } catch {
-      /* ignore */
+      toast.error(t('chat.update-failed'));
     }
   };
 
@@ -106,7 +117,7 @@ export function SettingsSidebar({
       });
       onUpdate({ is_favorite: updated.is_favorite });
     } catch {
-      /* ignore */
+      toast.error(t('chat.update-failed'));
     } finally {
       setSavingFavorite(false);
     }
@@ -121,7 +132,7 @@ export function SettingsSidebar({
       });
       onUpdate({ is_archived: updated.is_archived });
     } catch {
-      /* ignore */
+      toast.error(t('chat.update-failed'));
     } finally {
       setSavingArchive(false);
     }
@@ -129,14 +140,16 @@ export function SettingsSidebar({
 
   return (
     <aside
-      className="flex flex-col gap-5 p-4 border-l bg-muted/20 w-64 flex-shrink-0 overflow-y-auto"
+      className={cn('flex min-h-0 flex-col gap-5 overflow-y-auto bg-muted/20 p-4', className)}
       aria-label={t('chat.settings-sidebar-label')}
     >
       <div>
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-          <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('chat.settings-title')}
-        </h2>
+        {!hideHeading && (
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('chat.settings-title')}
+          </h2>
+        )}
         <div className="mb-4">
           <label className="text-xs text-muted-foreground mb-1 block">
             {t('chat.title-label')}
@@ -155,7 +168,7 @@ export function SettingsSidebar({
                   }
                 }}
                 onBlur={handleSaveTitle}
-                className="h-7 text-sm"
+                className="text-sm"
                 aria-label={t('chat.edit-title-aria')}
                 disabled={savingTitle}
               />
@@ -166,14 +179,11 @@ export function SettingsSidebar({
           ) : (
             <button
               onClick={() => setEditingTitle(true)}
-              className="flex items-center gap-1.5 w-full text-left text-sm font-medium hover:text-primary transition-colors group cursor-pointer"
+              className="flex min-h-11 items-center gap-1.5 w-full text-left text-sm font-medium hover:text-primary transition-colors group cursor-pointer"
               aria-label={t('chat.click-to-edit-aria')}
             >
               <span className="flex-1 line-clamp-2">{conversation.title}</span>
-              <Pencil
-                className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                aria-hidden="true"
-              />
+              <Pencil className="h-3 w-3 text-muted-foreground flex-shrink-0" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -191,7 +201,7 @@ export function SettingsSidebar({
                 {tag}
                 <button
                   onClick={() => handleRemoveTag(tag)}
-                  className="hover:text-destructive transition-colors cursor-pointer"
+                  className="-my-2 -mr-2 flex h-9 w-9 items-center justify-center hover:text-destructive transition-colors cursor-pointer"
                   aria-label={t('chat.remove-tag-aria', { tag })}
                 >
                   <X className="h-2.5 w-2.5" aria-hidden="true" />
@@ -210,7 +220,7 @@ export function SettingsSidebar({
                 }
               }}
               placeholder={t('chat.add-tag-placeholder')}
-              className="h-7 text-xs"
+              className="min-w-0"
               aria-label={t('chat.add-tag-aria')}
             />
             <Button
@@ -218,7 +228,7 @@ export function SettingsSidebar({
               size="sm"
               onClick={handleAddTag}
               disabled={!newTag.trim()}
-              className="h-7 w-7 p-0 cursor-pointer"
+              className="h-11 w-11 flex-shrink-0 p-0 cursor-pointer"
               aria-label={t('chat.confirm-add-tag-aria')}
             >
               <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -232,8 +242,8 @@ export function SettingsSidebar({
             onClick={handleToggleFavorite}
             disabled={savingFavorite}
             className={cn(
-              'justify-start gap-2 cursor-pointer',
-              conversation.is_favorite && 'text-yellow-600 border-yellow-300'
+              'h-11 justify-start gap-2 cursor-pointer',
+              conversation.is_favorite && 'text-warning border-warning/30'
             )}
             aria-pressed={conversation.is_favorite}
             aria-label={
@@ -256,7 +266,7 @@ export function SettingsSidebar({
             size="sm"
             onClick={handleToggleArchive}
             disabled={savingArchive}
-            className="justify-start gap-2 cursor-pointer"
+            className="h-11 justify-start gap-2 cursor-pointer"
             aria-pressed={conversation.is_archived}
             aria-label={
               conversation.is_archived ? t('chat.unarchive-aria') : t('chat.archive-aria')
@@ -276,7 +286,7 @@ export function SettingsSidebar({
             size="sm"
             onClick={onExport}
             disabled={exporting}
-            className="justify-start gap-2 cursor-pointer"
+            className="h-11 justify-start gap-2 cursor-pointer"
             aria-label={t('chat.export-aria')}
           >
             {exporting ? (
@@ -286,8 +296,23 @@ export function SettingsSidebar({
             )}
             {t('chat.export-markdown')}
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirmingDelete(true)}
+            className="h-11 cursor-pointer justify-start gap-2 text-destructive hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('chat.delete-conversation')}
+          </Button>
         </div>
       </div>
+      <DeleteConversationDialog
+        conversation={conversation}
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        onDeleted={onDeleted}
+      />
     </aside>
   );
 }

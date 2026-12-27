@@ -1,82 +1,68 @@
 /**
  * Recommendation API Service
- *
- * Provides API methods for fetching and managing article recommendations
- *
- * Validates Requirements 3.1-3.10
  */
 
 import { apiClient, handleApiError } from '@/lib/api/client';
-import {
-  RecommendationsResponse,
-  RefreshRecommendationsRequest,
-  DismissRecommendationRequest,
-  RecommendationInteraction,
-} from '@/types/recommendation';
+import { RecommendationsResponse, DismissRecommendationRequest } from '@/types/recommendation';
 
-/**
- * Get personalized article recommendations for the current user
- *
- * Validates: Requirements 3.1, 3.2
- */
+/** Shape returned by GET /api/v1/recommendations */
+interface RecommendationDto {
+  id: string;
+  article_id: string;
+  title: string;
+  url: string;
+  feedName: string;
+  category: string;
+  publishedAt: string | null;
+  tinkeringIndex: number;
+  aiSummary: string | null;
+  reason: string;
+  confidence: number;
+  generatedAt: string;
+}
+
 export async function getRecommendations(limit?: number): Promise<RecommendationsResponse> {
   try {
-    const response = await apiClient.get<RecommendationsResponse>('/api/v1/recommendations', {
-      params: { limit },
-    });
-    return response.data;
+    const response = await apiClient.get<{
+      success: boolean;
+      data: Omit<RecommendationsResponse, 'recommendations'> & {
+        recommendations: RecommendationDto[];
+      };
+    }>('/api/v1/recommendations', { params: { limit } });
+    const data = response.data.data;
+
+    return {
+      ...data,
+      recommendations: data.recommendations.map((item) => ({
+        id: item.id,
+        reason: item.reason,
+        confidence: item.confidence,
+        generatedAt: item.generatedAt,
+        article: {
+          id: item.article_id,
+          title: item.title,
+          url: item.url,
+          feedName: item.feedName,
+          category: item.category,
+          publishedAt: item.publishedAt,
+          tinkeringIndex: item.tinkeringIndex,
+          aiSummary: item.aiSummary,
+          // The service only recommends articles that are not on the reading list
+          isInReadingList: false,
+        },
+      })),
+    };
   } catch (error: any) {
-    const apiError = handleApiError(error);
-    throw new Error(apiError.message);
+    throw new Error(handleApiError(error).message);
   }
 }
 
-/**
- * Refresh recommendations to generate new suggestions
- *
- * Validates: Requirement 3.5
- */
-export async function refreshRecommendations(
-  request: RefreshRecommendationsRequest = {}
-): Promise<RecommendationsResponse> {
-  try {
-    const response = await apiClient.post<RecommendationsResponse>(
-      '/api/v1/recommendations/refresh',
-      request
-    );
-    return response.data;
-  } catch (error: any) {
-    const apiError = handleApiError(error);
-    throw new Error(apiError.message);
-  }
-}
-
-/**
- * Dismiss a recommendation
- *
- * Validates: Requirement 3.7
- */
 export async function dismissRecommendation(request: DismissRecommendationRequest): Promise<void> {
   try {
-    await apiClient.post('/api/v1/recommendations/dismiss', request);
+    await apiClient.post('/api/v1/recommendations/dismiss', {
+      recommendation_id: request.recommendationId,
+    });
   } catch (error: any) {
-    const apiError = handleApiError(error);
-    throw new Error(apiError.message);
-  }
-}
-
-/**
- * Track recommendation interaction for analytics
- *
- * Validates: Requirement 3.8
- */
-export async function trackRecommendationInteraction(
-  interaction: RecommendationInteraction
-): Promise<void> {
-  try {
-    await apiClient.post('/api/v1/recommendations/track', interaction);
-  } catch (error: any) {
-    const apiError = handleApiError(error);
-    throw new Error(apiError.message);
+    throw new Error(handleApiError(error).message);
   }
 }

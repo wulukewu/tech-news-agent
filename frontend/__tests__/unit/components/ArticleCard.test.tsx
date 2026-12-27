@@ -38,7 +38,7 @@ describe('ArticleCard', () => {
     render(<ArticleCard article={mockArticle} />);
 
     // Should have aria-label for tinkering index
-    const tinkeringBadge = screen.getByLabelText(/tinkering index: 4 out of 5/i);
+    const tinkeringBadge = screen.getByLabelText(/depth: 4 \/ 5/i);
     expect(tinkeringBadge).toBeInTheDocument();
   });
 

@@ -52,7 +52,7 @@ const CharacterCount = React.forwardRef<HTMLParagraphElement, CharacterCountProp
         return 'text-destructive';
       } else if (percentage >= warningThreshold) {
         // Warning threshold (80-99%) - yellow/warning color
-        return 'text-yellow-600 dark:text-yellow-500';
+        return 'text-warning';
       } else {
         // Default - muted color
         return 'text-muted-foreground';

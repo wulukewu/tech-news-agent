@@ -140,7 +140,7 @@ export function FeedNotificationSettings({
                         <span>{t('settings.notifications.min-technical-depth')}</span>
                         <div className="flex items-center gap-1">
                           {Array.from({ length: setting.minTinkeringIndex }).map((_, i) => (
-                            <Star key={i} className="h-3 w-3 fill-yellow-400 text-yellow-400" />
+                            <Star key={i} className="h-3 w-3 fill-warning text-warning" />
                           ))}
                         </div>
                       </div>

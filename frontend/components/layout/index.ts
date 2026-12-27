@@ -1,8 +1,6 @@
 export { AppLayout } from './AppLayout';
-export { DashboardLayout } from './DashboardLayout';
-export { Sidebar } from './Sidebar';
-export { Header } from './Header';
-export { Breadcrumb } from './Breadcrumb';
-
-export type { NavigationItem } from './Sidebar';
-export type { BreadcrumbItem } from './Breadcrumb';
+export { DocumentTitle } from './DocumentTitle';
+export { SettingsHeader } from './SettingsHeader';
+export { FilterTabs } from './FilterTabs';
+export { Page, PageHeader, PAGE_WIDTH, ROW_LIST, SectionTitle } from './Page';
+export { SettingRow } from './SettingRow';

@@ -111,9 +111,13 @@ describe('Split Contexts - Context Isolation', () => {
       let themeRenderCount = 0;
 
       const AuthComponent: React.FC = () => {
-        const { isAuthenticated } = useAuth();
+        const { isAuthenticated, loading } = useAuth();
         authRenderCount++;
-        return <div data-testid="auth-component">{isAuthenticated ? 'auth' : 'no-auth'}</div>;
+        return (
+          <div data-testid="auth-component">
+            {loading ? 'loading' : isAuthenticated ? 'auth' : 'no-auth'}
+          </div>
+        );
       };
 
       const ThemeComponent: React.FC = () => {
@@ -138,8 +142,9 @@ describe('Split Contexts - Context Isolation', () => {
         </AllProviders>
       );
 
+      // The auth check finishes on its own schedule; count only after it has settled.
       await waitFor(() => {
-        expect(screen.getByTestId('theme-component')).toBeInTheDocument();
+        expect(screen.getByTestId('auth-component')).not.toHaveTextContent('loading');
       });
 
       const initialAuthRenders = authRenderCount;

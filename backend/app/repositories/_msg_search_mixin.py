@@ -244,8 +244,7 @@ class MsgSearchMixin:
         conversation_id: UUID | str,
         last_message_at: str,
     ) -> None:
-        """Increment ``message_count`` and update ``last_message_at`` on the
-        parent conversation row.
+        """Update ``last_message_at`` on the parent conversation row.
 
         This is a best-effort operation — failures are logged but do not
         propagate to the caller.
@@ -255,23 +254,11 @@ class MsgSearchMixin:
             last_message_at: ISO-8601 timestamp string of the latest message.
         """
         try:
-            # Fetch current message_count first
-            response = (
-                self.client.table(self.CONVERSATIONS_TABLE)
-                .select("message_count")
-                .eq("id", str(conversation_id))
-                .limit(1)
-                .execute()
-            )
-
-            if response.data:
-                current_count = response.data[0].get("message_count", 0) or 0
-                self.client.table(self.CONVERSATIONS_TABLE).update(
-                    {
-                        "message_count": current_count + 1,
-                        "last_message_at": last_message_at,
-                    }
-                ).eq("id", str(conversation_id)).execute()
+            # message_count is maintained by the trg_conversation_stats_insert
+            # trigger; incrementing it here would count every message twice.
+            self.client.table(self.CONVERSATIONS_TABLE).update(
+                {"last_message_at": last_message_at}
+            ).eq("id", str(conversation_id)).execute()
 
         except Exception as exc:
             self.logger.warning(

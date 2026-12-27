@@ -19,7 +19,7 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
         type={type}
         className={cn(
           // Base styles
-          'flex w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background',
+          'flex w-full rounded-md border border-input bg-card/70 px-3 py-2 text-base ring-offset-background',
           // File input styles
           'file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground',
           // Placeholder with muted color (Req 11.2)

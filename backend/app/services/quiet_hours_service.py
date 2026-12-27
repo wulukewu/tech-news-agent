@@ -26,7 +26,7 @@ class QuietHoursSettings:
         start_time: time,
         end_time: time,
         timezone: str = "UTC",
-        weekdays: List[int] = None,
+        weekdays: Optional[List[int]] = None,
         enabled: bool = True,
         id: Optional[UUID] = None,
         created_at: Optional[datetime] = None,
@@ -41,6 +41,12 @@ class QuietHoursSettings:
         self.enabled = enabled
         self.created_at = created_at
         self.updated_at = updated_at
+
+    def applies_on(self, local_time: datetime) -> bool:
+        """Weekdays identify the start of an overnight interval."""
+        if self.start_time > self.end_time and local_time.time() <= self.end_time:
+            local_time -= timedelta(days=1)
+        return local_time.isoweekday() in self.weekdays
 
     def to_dict(self) -> Dict:
         """Convert to dictionary for API responses."""
@@ -215,7 +221,7 @@ class QuietHoursService:
             raise SupabaseServiceError(f"Failed to update quiet hours: {e}")
 
     async def is_in_quiet_hours(
-        self, user_id: UUID, check_time: Optional[datetime] = None
+        self, user_id: UUID, check_time: Optional[datetime] = None, *, strict: bool = False
     ) -> Tuple[bool, Optional[QuietHoursSettings]]:
         """
         Check if the current time (or specified time) is within user's quiet hours.
@@ -239,6 +245,8 @@ class QuietHoursService:
             try:
                 user_tz = zoneinfo.ZoneInfo(quiet_hours.timezone)
             except zoneinfo.ZoneInfoNotFoundError:
+                if strict:
+                    raise
                 logger.warning(
                     f"Invalid timezone {quiet_hours.timezone} for user {user_id}, using UTC"
                 )
@@ -249,15 +257,7 @@ class QuietHoursService:
 
             local_time = check_time.astimezone(user_tz)
 
-            # Check if current weekday is in the quiet hours weekdays
-            # Python weekday: Monday=0, Sunday=6
-            # Our format: Monday=1, Sunday=7
-            current_weekday = local_time.weekday() + 1
-
-            if current_weekday not in quiet_hours.weekdays:
-                logger.debug(
-                    f"User {user_id}: Current weekday {current_weekday} not in quiet hours weekdays {quiet_hours.weekdays}"
-                )
+            if not quiet_hours.applies_on(local_time):
                 return False, quiet_hours
 
             # Check if current time is within quiet hours
@@ -275,6 +275,8 @@ class QuietHoursService:
 
         except Exception as e:
             logger.error(f"Failed to check quiet hours for user {user_id}: {e}")
+            if strict:
+                raise
             # Return False on error to avoid blocking notifications
             return False, None
 
@@ -367,60 +369,14 @@ class QuietHoursService:
         """
         Find the next time when notifications can be sent.
         """
-        # Start from current time
-        next_time = current_time
-        max_days_ahead = 7  # Prevent infinite loops
-
-        for _ in range(max_days_ahead):
-            # Check if this day has quiet hours
-            weekday = next_time.weekday() + 1  # Convert to our format
-
-            if weekday not in quiet_hours.weekdays:
-                # This day doesn't have quiet hours, so any time is fine
-                return next_time
-
-            # This day has quiet hours, check if we're past the end time
-            current_time_only = next_time.time()
-
-            if not self._is_time_in_range(
-                current_time_only, quiet_hours.start_time, quiet_hours.end_time
-            ):
-                # We're not in quiet hours on this day
-                return next_time
-
-            # We're in quiet hours, move to the end time
-            if quiet_hours.start_time <= quiet_hours.end_time:
-                # Same day range - move to end time
-                next_time = next_time.replace(
-                    hour=quiet_hours.end_time.hour,
-                    minute=quiet_hours.end_time.minute,
-                    second=quiet_hours.end_time.second,
-                    microsecond=0,
-                )
-                return next_time
-            else:
-                # Overnight range - move to end time next day
-                if current_time_only >= quiet_hours.start_time:
-                    # We're in the first part (after start_time), move to next day's end_time
-                    next_time = (next_time + timedelta(days=1)).replace(
-                        hour=quiet_hours.end_time.hour,
-                        minute=quiet_hours.end_time.minute,
-                        second=quiet_hours.end_time.second,
-                        microsecond=0,
-                    )
-                    return next_time
-                else:
-                    # We're in the second part (before end_time), move to end_time today
-                    next_time = next_time.replace(
-                        hour=quiet_hours.end_time.hour,
-                        minute=quiet_hours.end_time.minute,
-                        second=quiet_hours.end_time.second,
-                        microsecond=0,
-                    )
-                    return next_time
-
-        # Fallback: return current time + 1 hour
-        return current_time + timedelta(hours=1)
+        start, end = quiet_hours.start_time, quiet_hours.end_time
+        if not quiet_hours.applies_on(current_time) or not self._is_time_in_range(
+            current_time.time(), start, end
+        ):
+            return current_time
+        if start > end and current_time.time() >= start:
+            current_time += timedelta(days=1)
+        return datetime.combine(current_time.date(), end, tzinfo=current_time.tzinfo)
 
     async def create_default_quiet_hours(
         self, user_id: UUID, timezone: str = "UTC"

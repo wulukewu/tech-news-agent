@@ -35,7 +35,7 @@ describe('CharacterCount', () => {
       const { container } = render(<CharacterCount current={50} max={100} />);
       const element = container.querySelector('p');
       expect(element).toHaveClass('text-muted-foreground');
-      expect(element).not.toHaveClass('text-yellow-600');
+      expect(element).not.toHaveClass('text-warning');
       expect(element).not.toHaveClass('text-destructive');
     });
 
@@ -56,7 +56,7 @@ describe('CharacterCount', () => {
     it('should use warning color at 80% threshold (default)', () => {
       const { container } = render(<CharacterCount current={80} max={100} />);
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
       expect(element).not.toHaveClass('text-muted-foreground');
       expect(element).not.toHaveClass('text-destructive');
     });
@@ -64,13 +64,13 @@ describe('CharacterCount', () => {
     it('should use warning color at 90%', () => {
       const { container } = render(<CharacterCount current={90} max={100} />);
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
 
     it('should use warning color at 99% (just below limit)', () => {
       const { container } = render(<CharacterCount current={99} max={100} />);
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
       expect(element).not.toHaveClass('text-destructive');
     });
   });
@@ -80,7 +80,7 @@ describe('CharacterCount', () => {
       const { container } = render(<CharacterCount current={100} max={100} />);
       const element = container.querySelector('p');
       expect(element).toHaveClass('text-destructive');
-      expect(element).not.toHaveClass('text-yellow-600');
+      expect(element).not.toHaveClass('text-warning');
       expect(element).not.toHaveClass('text-muted-foreground');
     });
 
@@ -112,7 +112,7 @@ describe('CharacterCount', () => {
         <CharacterCount current={90} max={100} warningThreshold={0.9} />
       );
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
 
     it('should respect custom warning threshold of 50%', () => {
@@ -120,7 +120,7 @@ describe('CharacterCount', () => {
         <CharacterCount current={50} max={100} warningThreshold={0.5} />
       );
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
 
     it('should show muted below custom 50% threshold', () => {
@@ -163,7 +163,7 @@ describe('CharacterCount', () => {
       const { container } = render(<CharacterCount current={8} max={10} />);
       // 80% should trigger warning
       const element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
   });
 
@@ -224,13 +224,13 @@ describe('CharacterCount', () => {
 
       rerender(<CharacterCount current={80} max={100} />);
       element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
 
     it('should update color when crossing error threshold', () => {
       const { container, rerender } = render(<CharacterCount current={99} max={100} />);
       let element = container.querySelector('p');
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
 
       rerender(<CharacterCount current={100} max={100} />);
       element = container.querySelector('p');
@@ -271,7 +271,7 @@ describe('CharacterCount', () => {
       expect(screen.getByText('450 / 500')).toBeInTheDocument();
       const element = container.querySelector('p');
       // 90% should show warning
-      expect(element).toHaveClass('text-yellow-600');
+      expect(element).toHaveClass('text-warning');
     });
   });
 });

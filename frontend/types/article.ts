@@ -6,6 +6,25 @@
  * - 10.4: THE page SHALL support pagination with "Load More" button or infinite scroll
  */
 
+/** What the AI made of the full article */
+export interface ReadingGuide {
+  /** "partial" for long articles; "summary" when the page could not be read */
+  basis: 'full' | 'partial' | 'summary';
+  verdict: string;
+  /** For somebody who has never heard of the subject */
+  plain?: string | null;
+  points: string[];
+  /** The sentence of the article behind each point; missing in older guides */
+  quotes?: string[];
+  prerequisites: { term: string; meaning: string }[];
+  audience: string | null;
+  /** Heading of the section most worth reading in the original */
+  section: string | null;
+  section_reason: string | null;
+  /** Page that was read along with a short post */
+  linked_url?: string | null;
+}
+
 /**
  * Article interface representing a single article from an RSS feed
  */
@@ -30,6 +49,7 @@ export interface Article {
   aiSummary: string | null;
   /** Actionable technical takeaway (1-second takeaway) */
   actionableTakeaway?: string | null;
+  readingGuide?: ReadingGuide | null;
   /** Whether the article is already in the user's reading list */
   isInReadingList: boolean;
   /** Reading status from reading list: 'read' | 'unread' | null */
@@ -84,4 +104,34 @@ export interface ArticleFilters {
   endDate?: Date;
   /** Filter by sources (optional) - supports multiple sources */
   sources?: string[];
+}
+
+/** An article chosen for the user, with the reason when there is a personal one */
+export interface TodayPick extends Article {
+  reason: {
+    kind:
+      | 'stack'
+      | 'goal'
+      | 'saved'
+      | 'security'
+      | 'release'
+      | 'interest'
+      | 'background'
+      | 'focus'
+      | 'watch'
+      | 'open_source'
+      | 'topic'
+      | 'feedback'
+      | 'coverage'
+      | 'explore';
+    value: string;
+    count: number | null;
+  } | null;
+}
+
+export interface TodayPicks {
+  articles: TodayPick[];
+  /** New articles from the user's sources in the last `days` days */
+  total: number;
+  days: number;
 }

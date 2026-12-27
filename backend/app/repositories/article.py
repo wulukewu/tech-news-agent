@@ -37,6 +37,7 @@ class Article:
         updated_at: datetime | None = None,
         modified_by: str | None = None,
         deleted_at: datetime | None = None,
+        category: str | None = None,
     ):
         self.id = id
         self.feed_id = feed_id
@@ -52,6 +53,7 @@ class Article:
         self.updated_at = updated_at
         self.modified_by = modified_by
         self.deleted_at = deleted_at
+        self.category = category
 
     def __eq__(self, other):
         if not isinstance(other, Article):
@@ -107,7 +109,8 @@ class ArticleRepository(BaseRepository[Article]):
         Args:
             client: Supabase client instance
         """
-        super().__init__(client, "articles", enable_audit_trail=True)
+        # The table has no deleted_at column.
+        super().__init__(client, "articles", enable_audit_trail=True, enable_soft_delete=False)
 
     def _validate_business_rules_create(self, data: dict[str, Any]) -> None:
         """
@@ -158,6 +161,7 @@ class ArticleRepository(BaseRepository[Article]):
             updated_at=row.get("updated_at"),
             modified_by=row.get("modified_by"),
             deleted_at=row.get("deleted_at"),
+            category=row.get("category"),
         )
 
     def _validate_create_data(self, data: dict[str, Any]) -> dict[str, Any]:

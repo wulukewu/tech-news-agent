@@ -73,7 +73,8 @@ class ReadingListRepository(BaseRepository[ReadingListItem]):
         Args:
             client: Supabase client instance
         """
-        super().__init__(client, "reading_list", enable_audit_trail=True)
+        # The table has no deleted_at column.
+        super().__init__(client, "reading_list", enable_audit_trail=True, enable_soft_delete=False)
 
     def _validate_business_rules_create(self, data: dict[str, Any]) -> None:
         """

@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Article, ArticleListResponse } from '@/types/article';
+import type { Article, ArticleListResponse, ReadingGuide, TodayPicks } from '@/types/article';
 
 /**
  * Articles API functions
@@ -21,48 +21,30 @@ export async function fetchCategories(): Promise<string[]> {
   return response.data.data.categories;
 }
 
+export interface ArticleQuery {
+  categories?: string[];
+  search?: string;
+  minTinkering?: number;
+  sort?: 'latest' | 'tinkering';
+}
+
 /**
- * Fetch articles with optional category filtering
- *
- * @param page - Page number (1-indexed, defaults to 1)
- * @param pageSize - Number of articles per page (defaults to 20)
- * @param categories - Array of categories to filter by (optional)
- * @returns Promise resolving to ArticleListResponse with articles and pagination metadata
- *
- * @example
- * ```typescript
- * // Fetch all articles
- * const response = await fetchMyArticles();
- *
- * // Fetch articles filtered by categories
- * const response = await fetchMyArticles(1, 20, ['前端開發', 'AI 應用']);
- * ```
+ * Fetch one page of articles from the user's subscribed feeds
  */
 export async function fetchMyArticles(
   page: number = 1,
   pageSize: number = 20,
-  categories?: string[]
+  query: ArticleQuery = {}
 ): Promise<ArticleListResponse> {
-  let url = `/api/articles/me?page=${page}&page_size=${pageSize}`;
-
-  if (categories && categories.length > 0) {
-    url += `&categories=${encodeURIComponent(categories.join(','))}`;
-  }
+  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  query.categories?.forEach((category) => params.append('category', category));
+  if (query.search) params.set('search', query.search);
+  if (query.minTinkering) params.set('min_tinkering', String(query.minTinkering));
+  if (query.sort) params.set('sort', query.sort);
 
   const response = await apiClient.get<{
     success: boolean;
-    data: Array<{
-      id: string;
-      title: string;
-      url: string;
-      publishedAt: string | null;
-      tinkeringIndex: number;
-      aiSummary: string | null;
-      actionableTakeaway?: string | null;
-      feedName: string;
-      category: string;
-      isInReadingList: boolean;
-    }>;
+    data: Article[];
     pagination: {
       total_count: number;
       page: number;
@@ -71,7 +53,7 @@ export async function fetchMyArticles(
       has_next: boolean;
       has_previous: boolean;
     };
-  }>(url);
+  }>(`/api/articles/me?${params.toString()}`);
 
   // Transform backend response to frontend format
   return {
@@ -85,7 +67,10 @@ export async function fetchMyArticles(
       tinkeringIndex: article.tinkeringIndex,
       aiSummary: article.aiSummary,
       actionableTakeaway: article.actionableTakeaway,
+      readingGuide: article.readingGuide,
+      imageUrl: article.imageUrl,
       isInReadingList: article.isInReadingList,
+      readStatus: article.readStatus,
     })),
     page: response.data.pagination.page,
     pageSize: response.data.pagination.page_size,
@@ -101,39 +86,34 @@ export async function fetchMyArticles(
  * @returns Promise resolving to an array of Article items
  */
 export async function fetchPublicRecommendedArticles(limit: number = 3): Promise<Article[]> {
-  try {
-    const response = await apiClient.get<{
-      success: boolean;
-      data: Array<{
-        id: string;
-        title: string;
-        url: string;
-        published_at: string | null;
-        tinkering_index: number;
-        ai_summary: string | null;
-        actionable_takeaway?: string | null;
-        feed_name: string;
-        category: string;
-        is_in_reading_list: boolean;
-      }>;
-    }>(`/api/articles/public/recommended?limit=${limit}`);
+  const response = await apiClient.get<{
+    success: boolean;
+    data: Array<{
+      id: string;
+      title: string;
+      url: string;
+      published_at: string | null;
+      tinkering_index: number;
+      ai_summary: string | null;
+      actionable_takeaway?: string | null;
+      feed_name: string;
+      category: string;
+      is_in_reading_list: boolean;
+    }>;
+  }>(`/api/articles/public/recommended?limit=${limit}`);
 
-    return response.data.data.map((article) => ({
-      id: article.id,
-      title: article.title,
-      url: article.url,
-      feedName: article.feed_name,
-      category: article.category,
-      publishedAt: article.published_at,
-      tinkeringIndex: article.tinkering_index,
-      aiSummary: article.ai_summary,
-      actionableTakeaway: article.actionable_takeaway,
-      isInReadingList: article.is_in_reading_list,
-    }));
-  } catch (error) {
-    console.error('Failed to fetch public recommended articles:', error);
-    return [];
-  }
+  return response.data.data.map((article) => ({
+    id: article.id,
+    title: article.title,
+    url: article.url,
+    feedName: article.feed_name,
+    category: article.category,
+    publishedAt: article.published_at,
+    tinkeringIndex: article.tinkering_index,
+    aiSummary: article.ai_summary,
+    actionableTakeaway: article.actionable_takeaway,
+    isInReadingList: article.is_in_reading_list,
+  }));
 }
 
 /**
@@ -154,6 +134,7 @@ export async function fetchArticle(id: string): Promise<Article> {
       tinkeringIndex: number;
       aiSummary: string | null;
       actionableTakeaway?: string | null;
+      readingGuide?: ReadingGuide | null;
       feedName: string;
       category: string;
       isInReadingList: boolean;
@@ -173,7 +154,28 @@ export async function fetchArticle(id: string): Promise<Article> {
     tinkeringIndex: article.tinkeringIndex,
     aiSummary: article.aiSummary,
     actionableTakeaway: article.actionableTakeaway,
+    readingGuide: article.readingGuide,
     isInReadingList: article.isInReadingList,
     readStatus: article.readStatus,
   };
+}
+
+/** The AI's guide to an article. The first request for an article takes several seconds. */
+export async function fetchReadingGuide(id: string): Promise<ReadingGuide> {
+  const response = await apiClient.post<{ success: boolean; data: ReadingGuide }>(
+    `/api/articles/${id}/guide`,
+    null,
+    { timeout: 90_000 }
+  );
+  return response.data.data;
+}
+
+/** The few new articles the user should know about today; `seen` were shown on an earlier day */
+export async function fetchToday(seen: string[] = [], digest: string[] = []): Promise<TodayPicks> {
+  const params = new URLSearchParams(seen.map((id) => ['seen', id]));
+  digest.forEach((id) => params.append('digest', id));
+  const response = await apiClient.get<{ success: boolean; data: TodayPicks }>(
+    `/api/articles/today?${params}`
+  );
+  return response.data.data;
 }

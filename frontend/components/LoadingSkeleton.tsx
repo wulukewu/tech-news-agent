@@ -329,3 +329,15 @@ export function FeedGridSkeleton() {
 export function ArticleListSkeleton() {
   return <ReadingListSkeleton count={5} />;
 }
+
+/** Same shape as the article grid, so nothing jumps when the articles arrive */
+export function ArticleFeedSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+      <Skeleton className="h-96 rounded-3xl md:col-span-2 lg:row-span-2 lg:h-auto" />
+      {Array.from({ length: 5 }, (_, i) => (
+        <Skeleton key={i} className="h-72 rounded-xl" />
+      ))}
+    </div>
+  );
+}

@@ -13,6 +13,7 @@ from typing import Any
 from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.groq_client import groq_http_client
 from app.core.model_config import fast_model
 from app.services.supabase_service import SupabaseService
 
@@ -39,6 +40,7 @@ class ConversationManager:
             base_url="https://api.groq.com/openai/v1",
             api_key=settings.groq_api_key,
             timeout=30,
+            http_client=groq_http_client(),
         )
 
     async def create_conversation(self, user_id: str, context: dict[str, Any]) -> dict[str, Any]:

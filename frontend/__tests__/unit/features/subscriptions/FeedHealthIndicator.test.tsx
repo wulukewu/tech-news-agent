@@ -8,7 +8,7 @@ describe('FeedHealthIndicator', () => {
       render(
         <FeedHealthIndicator lastUpdateTime={new Date('2024-01-15T10:00:00Z')} status="healthy" />
       );
-      expect(screen.getByText('Healthy')).toBeInTheDocument();
+      expect(screen.getByText('OK')).toBeInTheDocument();
     });
 
     it('should display warning status correctly', () => {
@@ -22,14 +22,14 @@ describe('FeedHealthIndicator', () => {
       render(
         <FeedHealthIndicator lastUpdateTime={new Date('2024-01-15T10:00:00Z')} status="error" />
       );
-      expect(screen.getByText('Error')).toBeInTheDocument();
+      expect(screen.getByText('Fetch failed')).toBeInTheDocument();
     });
 
     it('should display unknown status correctly', () => {
       render(
         <FeedHealthIndicator lastUpdateTime={new Date('2024-01-15T10:00:00Z')} status="unknown" />
       );
-      expect(screen.getByText('Unknown')).toBeInTheDocument();
+      expect(screen.getByText('Not fetched yet')).toBeInTheDocument();
     });
   });
 
@@ -46,7 +46,7 @@ describe('FeedHealthIndicator', () => {
 
     it('should handle string date format', () => {
       render(<FeedHealthIndicator lastUpdateTime="2024-01-15T10:00:00Z" status="healthy" />);
-      expect(screen.getByText('Healthy')).toBeInTheDocument();
+      expect(screen.getByText('OK')).toBeInTheDocument();
     });
   });
 
@@ -69,7 +69,12 @@ describe('FeedHealthIndicator', () => {
         'error',
         'unknown',
       ];
-      const labels = { healthy: 'Healthy', warning: 'Warning', error: 'Error', unknown: 'Unknown' };
+      const labels = {
+        healthy: 'OK',
+        warning: 'Warning',
+        error: 'Fetch failed',
+        unknown: 'Not fetched yet',
+      };
       statuses.forEach((status) => {
         const { unmount } = render(
           <FeedHealthIndicator lastUpdateTime={new Date()} status={status} />
@@ -91,7 +96,7 @@ describe('FeedHealthIndicator', () => {
     it('should handle invalid date strings', () => {
       render(<FeedHealthIndicator lastUpdateTime={'invalid-date' as any} status="error" />);
       expect(screen.getByText('Never updated')).toBeInTheDocument();
-      expect(screen.getByText('Error')).toBeInTheDocument();
+      expect(screen.getByText('Fetch failed')).toBeInTheDocument();
     });
   });
 });

@@ -29,6 +29,8 @@ export async function fetchReadingList(
       updatedAt: string;
       tinkeringIndex?: number;
       aiSummary?: string | null;
+      actionableTakeaway?: string | null;
+      source?: string;
     }>;
     pagination: {
       total_count: number;
@@ -60,6 +62,8 @@ export async function fetchReadingList(
       updatedAt: item.updatedAt,
       tinkeringIndex: item.tinkeringIndex,
       aiSummary: item.aiSummary,
+      actionableTakeaway: item.actionableTakeaway,
+      source: item.source,
     })),
     page: responseData.pagination.page,
     pageSize: responseData.pagination.page_size,

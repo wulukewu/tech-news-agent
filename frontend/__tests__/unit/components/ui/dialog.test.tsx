@@ -43,8 +43,7 @@ describe('Dialog Component', () => {
       const closeButton = screen.getByRole('button', { name: /close/i });
       expect(closeButton).toBeInTheDocument();
 
-      // Check positioning classes
-      expect(closeButton).toHaveClass('absolute', 'right-4', 'top-4');
+      expect(closeButton).toHaveClass('absolute', 'right-2', 'top-2');
     });
 
     it('should have minimum 44px touch target size', () => {
@@ -450,7 +449,7 @@ describe('Dialog Component', () => {
   });
 
   describe('Responsive behavior', () => {
-    it('should have appropriate duration class', () => {
+    it('uses a 200ms transition for the dialog', () => {
       render(
         <Dialog open>
           <DialogContent>
@@ -462,7 +461,7 @@ describe('Dialog Component', () => {
       );
 
       const content = screen.getByRole('dialog');
-      expect(content).toHaveClass('duration-300');
+      expect(content).toHaveClass('duration-200');
     });
   });
 

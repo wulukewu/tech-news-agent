@@ -159,19 +159,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   useEffect(() => {
     const handleUnauthorized = () => {
+      // The protected layout owns the return URL. Public pages stay put on a 401.
       setIsAuthenticated(false);
-      const publicPaths = ['/', '/login', '/auth/callback'];
-      if (!publicPaths.includes(window.location.pathname)) {
-        router.push('/login');
-      }
+    };
+    const handleSessionChange = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage || (event.key && event.key !== 'auth_token'))
+        return;
+      // Drop private React state, drafts and caches together before switching accounts.
+      if (window.location.pathname !== '/auth/callback') window.location.reload();
     };
 
     window.addEventListener('unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleSessionChange);
 
     return () => {
       window.removeEventListener('unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleSessionChange);
     };
-  }, [router]);
+  }, []);
 
   const value: AuthContextType = {
     isAuthenticated,

@@ -67,6 +67,8 @@ class ArticleMixin:
                         "embedding": article.get("embedding"),
                         "actionable_takeaway": article.get("actionable_takeaway"),
                         "content_type": article.get("content_type"),
+                        "content": article.get("content"),
+                        "reading_guide": article.get("reading_guide"),
                     }
 
                     # 移除 None 值以避免覆蓋預設值

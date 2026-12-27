@@ -7,17 +7,8 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  getRecommendations,
-  refreshRecommendations,
-  dismissRecommendation,
-  trackRecommendationInteraction,
-} from '../services/recommendationApi';
-import {
-  RefreshRecommendationsRequest,
-  DismissRecommendationRequest,
-  RecommendationInteraction,
-} from '@/types/recommendation';
+import { getRecommendations, dismissRecommendation } from '../services/recommendationApi';
+import { DismissRecommendationRequest } from '@/types/recommendation';
 
 /**
  * Query keys for recommendations
@@ -42,23 +33,6 @@ export function useRecommendations(limit?: number) {
 }
 
 /**
- * Hook to refresh recommendations
- *
- * Validates: Requirement 3.5
- */
-export function useRefreshRecommendations() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (request: RefreshRecommendationsRequest) => refreshRecommendations(request),
-    onSuccess: () => {
-      // Invalidate all recommendation queries to refetch
-      queryClient.invalidateQueries({ queryKey: recommendationKeys.all });
-    },
-  });
-}
-
-/**
  * Hook to dismiss a recommendation
  *
  * Validates: Requirement 3.7
@@ -71,22 +45,6 @@ export function useDismissRecommendation() {
     onSuccess: () => {
       // Invalidate recommendation queries to refetch
       queryClient.invalidateQueries({ queryKey: recommendationKeys.all });
-    },
-  });
-}
-
-/**
- * Hook to track recommendation interactions
- *
- * Validates: Requirement 3.8
- */
-export function useTrackRecommendationInteraction() {
-  return useMutation({
-    mutationFn: (interaction: RecommendationInteraction) =>
-      trackRecommendationInteraction(interaction),
-    // Don't show errors for analytics tracking
-    onError: (error) => {
-      console.error('Failed to track recommendation interaction:', error);
     },
   });
 }

@@ -12,14 +12,7 @@ export function ThemeColorMeta() {
   const { resolvedTheme } = useTheme();
 
   useEffect(() => {
-    // Define theme colors matching our design system
-    const themeColors = {
-      light: '#ffffff', // Light mode background
-      dark: '#0f172a', // Dark mode background (slate-900)
-    };
-
-    // Get the appropriate color based on resolved theme
-    const color = themeColors[resolvedTheme as keyof typeof themeColors] || themeColors.light;
+    const color = resolvedTheme === 'light' ? '#f0f6fa' : '#020817';
 
     // Update or create the meta theme-color tag
     let metaThemeColor = document.querySelector('meta[name="theme-color"]');

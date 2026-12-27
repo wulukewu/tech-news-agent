@@ -115,7 +115,7 @@ async def test_reminder_components():
         print("   1. Create the database tables in Supabase (SQL provided)")
         print("   2. The agent will start analyzing article relationships")
         print("   3. Users will receive intelligent reminders via Discord")
-        print("   4. Check /app/reminders page for reminder management")
+        print("   4. Check /reminders page for reminder management")
 
         return True
 

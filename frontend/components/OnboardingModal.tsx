@@ -344,8 +344,8 @@ export function OnboardingModal({ isOpen, onClose, onComplete }: OnboardingModal
             <DialogHeader>
               <div className="flex items-center justify-center mb-4 animate-in zoom-in-50 duration-1000">
                 <div className="relative">
-                  <CheckCircle2 className="h-16 w-16 text-green-500 animate-pulse" />
-                  <div className="absolute inset-0 h-16 w-16 text-green-500/20 animate-ping">
+                  <CheckCircle2 className="h-16 w-16 text-success animate-pulse" />
+                  <div className="absolute inset-0 h-16 w-16 text-success/20 animate-ping">
                     <CheckCircle2 className="h-16 w-16" />
                   </div>
                 </div>

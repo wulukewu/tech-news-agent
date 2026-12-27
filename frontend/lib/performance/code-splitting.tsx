@@ -63,7 +63,7 @@ export function lazyWithSuspense<T extends ComponentType<any>>(
 export function dynamicWithLoading<T extends ComponentType<any>>(
   importFn: () => Promise<{ default: T }>,
   options?: {
-    loading?: () => JSX.Element;
+    loading?: () => React.JSX.Element;
     ssr?: boolean;
   }
 ) {
@@ -94,7 +94,7 @@ export function createLazyRoute<T extends ComponentType<any>>(
 export function createLazyComponent<T extends ComponentType<any>>(
   importFn: () => Promise<{ default: T }>,
   options?: {
-    fallback?: JSX.Element;
+    fallback?: React.JSX.Element;
     ssr?: boolean;
   }
 ) {
