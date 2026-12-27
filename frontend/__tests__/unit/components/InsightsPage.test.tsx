@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
-import InsightsPage from '@/app/app/insights/page';
+import InsightsPage from '@/app/(protected)/insights/page';
 
 vi.mock('@/lib/api/weekly-insights', () => {
   const trend = (name: string, current: number, previous: number) => ({

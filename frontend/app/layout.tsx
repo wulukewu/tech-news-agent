@@ -2,14 +2,12 @@ import type { Metadata, Viewport } from 'next';
 import { Outfit } from 'next/font/google';
 import './globals.css';
 import { AuthProvider, UserProvider } from '@/contexts';
-import { NotFoundProvider } from '@/contexts/NotFoundContext';
 import { I18nProvider } from '@/contexts/I18nContext';
 import { Toaster } from '@/components/ui/sonner';
 import { Providers } from '@/providers';
 import { PWAProvider } from '@/providers/PWAProvider';
 import { PerformanceProvider } from '@/components/PerformanceInitializer';
 import { ThemeColorMeta } from '@/components/ThemeColorMeta';
-import { ConditionalLayout } from '@/components/ConditionalLayout';
 import { SkipToMainContent } from '@/components/SkipToMainContent';
 
 const outfit = Outfit({ subsets: ['latin'], variable: '--font-outfit', display: 'swap' });
@@ -72,22 +70,15 @@ export default function RootLayout({
         <Providers>
           <I18nProvider>
             <PWAProvider>
-              <NotFoundProvider>
-                <AuthProvider>
-                  <UserProvider>
-                    {/* Dynamic theme-color meta tag update - Req 17.8 */}
-                    <ThemeColorMeta />
-
-                    {/* Performance optimization initialization */}
-                    <PerformanceProvider />
-
-                    {/* Skip to main content link for keyboard navigation - Req 15.4 */}
-                    <SkipToMainContent />
-                    <ConditionalLayout>{children}</ConditionalLayout>
-                    <Toaster />
-                  </UserProvider>
-                </AuthProvider>
-              </NotFoundProvider>
+              <AuthProvider>
+                <UserProvider>
+                  <ThemeColorMeta />
+                  <PerformanceProvider />
+                  <SkipToMainContent />
+                  {children}
+                  <Toaster />
+                </UserProvider>
+              </AuthProvider>
             </PWAProvider>
           </I18nProvider>
         </Providers>

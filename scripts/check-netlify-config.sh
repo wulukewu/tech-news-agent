@@ -101,14 +101,22 @@ echo ""
 
 # Check 4: Duplicate routes
 echo "4️⃣  Checking for duplicate routes..."
-ROUTES=$(find frontend/app -name "page.tsx" -type f | sed 's|frontend/app/||' | sed 's|/page.tsx||' | sed 's|(dashboard)/||g' | sort)
+# Route groups such as (protected) do not contribute to the public path.
+route_for_page() {
+    sed 's|^frontend/app/||; s|([^/]*)/||g; s|page\.tsx$||; s|/$||; s|^|/|'
+}
+ROUTES=$(find frontend/app -name "page.tsx" -type f | route_for_page | sort)
 DUPLICATES=$(echo "$ROUTES" | uniq -d)
 
 if [ -n "$DUPLICATES" ]; then
     echo -e "${RED}✗${NC} Found duplicate routes:"
     echo "$DUPLICATES" | while read -r route; do
-        echo -e "   ${RED}Duplicate:${NC} /$route"
-        find frontend/app -name "page.tsx" -type f | grep -E "(^|/)$route/page.tsx$" | sed 's|^|   - |'
+        echo -e "   ${RED}Duplicate:${NC} $route"
+        find frontend/app -name "page.tsx" -type f | while read -r page; do
+            if [ "$(echo "$page" | route_for_page)" = "$route" ]; then
+                echo "   - $page"
+            fi
+        done
     done
     ERRORS=$((ERRORS + 1))
 else

@@ -9,22 +9,21 @@ const APP_NAME = 'Tech News Agent';
 
 // Longest prefix first.
 const TITLES: [string, TranslationKey][] = [
-  ['/app/settings/notifications', 'settings.notifications.title'],
-  ['/app/settings/preferences', 'preferences.title'],
-  ['/app/settings/reminders', 'pages.reminders.title'],
-  ['/app/settings/account', 'settings.account.title'],
-  ['/app/settings/appearance', 'pages.appearance.title'],
-  ['/app/settings/system-status', 'pages.system-status.title'],
-  ['/app/today', 'nav.today'],
-  ['/app/articles', 'nav.articles'],
-  ['/app/reading-list', 'nav.reading-list'],
-  ['/app/subscriptions', 'nav.subscriptions'],
-  ['/app/chat', 'nav.chat'],
-  ['/app/learning', 'nav.learning-path'],
-  ['/app/knowledge-graph', 'nav.knowledge-graph'],
-  ['/app/insights', 'nav.insights'],
-  ['/app/reminders', 'nav.reminders'],
-  ['/app/recommendations', 'nav.recommendations'],
+  ['/settings/notifications', 'settings.notifications.title'],
+  ['/settings/preferences', 'preferences.title'],
+  ['/settings/reminders', 'pages.reminders.title'],
+  ['/settings/account', 'settings.account.title'],
+  ['/settings/appearance', 'pages.appearance.title'],
+  ['/settings/system-status', 'pages.system-status.title'],
+  ['/today', 'nav.today'],
+  ['/articles', 'nav.articles'],
+  ['/reading-list', 'nav.reading-list'],
+  ['/subscriptions', 'nav.subscriptions'],
+  ['/chat', 'nav.chat'],
+  ['/learning', 'nav.learning-path'],
+  ['/knowledge-graph', 'nav.knowledge-graph'],
+  ['/insights', 'nav.insights'],
+  ['/reminders', 'nav.reminders'],
 ];
 
 export function DocumentTitle() {

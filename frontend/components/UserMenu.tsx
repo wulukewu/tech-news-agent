@@ -57,7 +57,7 @@ export function UserMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuItem asChild className="min-h-[44px] cursor-pointer">
-          <Link href="/app/settings">
+          <Link href="/settings/notifications">
             <Settings className="mr-2 h-4 w-4" aria-hidden="true" />
             {t('nav.settings')}
           </Link>

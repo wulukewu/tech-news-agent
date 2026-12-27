@@ -142,7 +142,7 @@ class QAAgentDispatcher:
                 .single()
                 .execute()
             )
-            if resp.data:
+            if isinstance(resp.data, dict):
                 pref_summary = resp.data.get("preference_summary") or pref_summary
         except Exception as e:
             logger.warning(f"Failed to fetch preference profile for user {user_id}: {e}")
@@ -171,12 +171,12 @@ class QAAgentDispatcher:
         system_prompt = (
             "你是技術新聞網站 Tech News Agent 的助理。判斷使用者的訊息該執行哪個動作，並用繁體中文（台灣用語）簡短回覆。\n\n"
             f"使用者目前在{'網頁' if platform == 'web' else ' Discord 私訊'}。網站功能（介紹時附上連結，只列相關的）：\n"
-            "- [文章](/app/articles)：訂閱來源的文章與 AI 摘要\n"
-            "- [問答](/app/chat)：針對文章提問，回答附出處\n"
-            "- [閱讀清單](/app/reading-list)：稍後讀與評分\n"
-            "- [學習路徑](/app/learning)、[知識圖譜](/app/knowledge-graph)：照順序學一項技術\n"
-            "- [每週洞察](/app/insights)：近七天的主題\n"
-            "- [訂閱管理](/app/subscriptions)、[通知設定](/app/settings/notifications)\n"
+            "- [文章](/articles)：訂閱來源的文章與 AI 摘要\n"
+            "- [問答](/chat)：針對文章提問，回答附出處\n"
+            "- [閱讀清單](/reading-list)：稍後讀與評分\n"
+            "- [學習路徑](/learning)、[知識圖譜](/knowledge-graph)：照順序學一項技術\n"
+            "- [每週洞察](/insights)：近七天的主題\n"
+            "- [訂閱管理](/subscriptions)、[通知設定](/settings/notifications)\n"
             "Discord 指令：/ask、/news_now、/reading_list、/add_feed、/list_feeds、/notifications、/quiet-hours\n\n"
             f"使用者的偏好摘要：{pref_summary}\n"
             f"{subs_text}\n\n"

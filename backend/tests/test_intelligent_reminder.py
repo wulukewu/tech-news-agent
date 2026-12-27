@@ -174,7 +174,7 @@ async def test_intelligent_reminder_agent():
         print("   1. Make sure the database tables are created in Supabase")
         print("   2. Add some articles to your reading list")
         print("   3. The agent will analyze relationships and send smart reminders")
-        print("   4. Check the /app/reminders page in the web interface")
+        print("   4. Check the /reminders page in the web interface")
 
         return True
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Navigation } from '@/components/Navigation';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
-const mockUsePathname = vi.fn(() => '/app/articles');
+const mockUsePathname = vi.fn(() => '/articles');
 vi.mock('next/navigation', () => ({
   usePathname: () => mockUsePathname(),
   useRouter: vi.fn(() => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() })),
@@ -37,7 +37,7 @@ vi.mock('@/lib/hooks/useAuth', () => ({
 describe('Navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUsePathname.mockReturnValue('/app/articles');
+    mockUsePathname.mockReturnValue('/articles');
   });
 
   const openDrawer = () => fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
@@ -45,24 +45,33 @@ describe('Navigation', () => {
   it('should show the main destinations in order, without reminders', () => {
     render(<Navigation />);
     openDrawer();
-    const hrefs = Array.from(screen.getByRole('dialog').querySelectorAll('a'))
-      .map((link) => link.getAttribute('href'))
-      .filter((href) => href !== '/app/settings');
+    const hrefs = Array.from(screen.getByRole('dialog').querySelectorAll('a')).map((link) =>
+      link.getAttribute('href')
+    );
     expect(hrefs).toEqual([
-      '/app/today',
-      '/app/articles',
-      '/app/chat',
-      '/app/reading-list',
-      '/app/subscriptions',
-      '/app/learning',
-      '/app/knowledge-graph',
-      '/app/insights',
+      '/today',
+      '/articles',
+      '/chat',
+      '/reading-list',
+      '/subscriptions',
+      '/learning',
+      '/knowledge-graph',
+      '/insights',
+      '/settings/notifications',
     ]);
   });
 
   it('should display application name', () => {
     render(<Navigation />);
     expect(screen.getByText('Tech News Agent')).toBeInTheDocument();
+  });
+
+  it('keeps settings highlighted when a different tab is open', () => {
+    mockUsePathname.mockReturnValue('/settings/preferences');
+    render(<Navigation />);
+    openDrawer();
+    const current = screen.getByRole('dialog').querySelector('a[aria-current="page"]');
+    expect(current).toHaveAttribute('href', '/settings/notifications');
   });
 
   it('should group learning pages under a keyboard-operable menu', async () => {
@@ -73,9 +82,9 @@ describe('Navigation', () => {
     await user.keyboard('{Enter}');
     const items = await screen.findAllByRole('menuitem');
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
-      '/app/learning',
-      '/app/knowledge-graph',
-      '/app/insights',
+      '/learning',
+      '/knowledge-graph',
+      '/insights',
     ]);
     await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus());
     await user.keyboard('{Escape}');

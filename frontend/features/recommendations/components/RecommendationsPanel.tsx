@@ -42,7 +42,7 @@ export function RecommendationsPanel({ onAnalyze }: { onAnalyze: (articleId: str
         count: data.userRatingCount,
       }),
       <Button asChild>
-        <Link href="/app/reading-list?status=all">{t('recommendations.go-to-rate')}</Link>
+        <Link href="/reading-list?status=all">{t('recommendations.go-to-rate')}</Link>
       </Button>
     );
   }
@@ -52,7 +52,7 @@ export function RecommendationsPanel({ onAnalyze }: { onAnalyze: (articleId: str
       t('recommendations.no-recommendations'),
       t('recommendations.rate-more-articles'),
       <Button asChild variant="outline">
-        <Link href="/app/reading-list?status=all">{t('recommendations.go-to-rate')}</Link>
+        <Link href="/reading-list?status=all">{t('recommendations.go-to-rate')}</Link>
       </Button>
     );
   }
