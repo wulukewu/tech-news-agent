@@ -77,7 +77,7 @@ export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGu
               {t('reading-guide.reading')}
             </p>
           )}
-          {guide && onAsk && (
+          {onAsk && (
             <Button variant="outline" className="h-11 w-full" onClick={onAsk}>
               <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
               {t('reading-guide.ask')}

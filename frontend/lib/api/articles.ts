@@ -171,8 +171,9 @@ export async function fetchReadingGuide(id: string): Promise<ReadingGuide> {
 }
 
 /** The few new articles the user should know about today; `seen` were shown on an earlier day */
-export async function fetchToday(seen: string[] = []): Promise<TodayPicks> {
+export async function fetchToday(seen: string[] = [], digest: string[] = []): Promise<TodayPicks> {
   const params = new URLSearchParams(seen.map((id) => ['seen', id]));
+  digest.forEach((id) => params.append('digest', id));
   const response = await apiClient.get<{ success: boolean; data: TodayPicks }>(
     `/api/articles/today?${params}`
   );

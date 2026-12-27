@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api/client';
 import { retryMinutes } from '@/lib/api/errors';
 import { fetchArticle } from '@/lib/api/articles';
+import { useRefreshDiscovery } from '@/lib/hooks/useDiscovery';
 import { toast } from '@/lib/toast';
 import {
   getConversation,
@@ -83,6 +84,7 @@ export function ChatShell({
   initialArticleTitle?: string | null;
 }) {
   const { t } = useI18n();
+  const refreshDiscovery = useRefreshDiscovery();
   const pathname = usePathname() ?? '';
 
   const [activeId, setActiveId] = useState<string | null>(initialId);
@@ -276,6 +278,7 @@ export function ChatShell({
         );
         data = res.data.data;
       }
+      if (data.intent === 'preference') void refreshDiscovery();
       setSidebarRefreshKey((k) => k + 1);
       if (stale()) return;
 

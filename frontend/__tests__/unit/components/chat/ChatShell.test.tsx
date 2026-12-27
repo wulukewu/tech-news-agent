@@ -18,6 +18,8 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/app/chat',
 }));
 vi.mock('@/lib/api/client', () => ({ apiClient: { post: vi.fn(), get: vi.fn() } }));
+const refreshDiscovery = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/hooks/useDiscovery', () => ({ useRefreshDiscovery: () => refreshDiscovery }));
 vi.mock('@/lib/api/conversations', () => ({
   getConversations: vi.fn().mockResolvedValue({ items: [], has_next: false }),
   getConversation: vi.fn().mockRejectedValue(new Error('not needed')),
@@ -33,6 +35,7 @@ const submit = () => fireEvent.submit(input().closest('form')!);
 describe('ChatShell sending', () => {
   beforeEach(() => {
     post.mockReset();
+    refreshDiscovery.mockReset();
   });
 
   it('keeps the typed question and reuses the conversation on retry', async () => {
@@ -50,6 +53,26 @@ describe('ChatShell sending', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
     expect(post.mock.calls[2][0]).toBe('/api/qa/conversations/c1/continue');
+  });
+
+  it('refreshes picks and memory when a chat instruction is saved', async () => {
+    post.mockResolvedValueOnce({
+      data: {
+        data: {
+          conversation_id: 'c1',
+          query_result: {
+            intent: 'preference',
+            insights: ['Watching releases: Rust'],
+            articles: [],
+          },
+        },
+      },
+    });
+    render(<ChatShell initialId={null} />);
+    fireEvent.change(input(), { target: { value: 'Track Rust releases' } });
+    submit();
+    await screen.findByText('Watching releases: Rust');
+    expect(refreshDiscovery).toHaveBeenCalledOnce();
   });
 
   it('says when the AI quota comes back', async () => {

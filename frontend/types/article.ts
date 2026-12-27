@@ -109,7 +109,21 @@ export interface ArticleFilters {
 /** An article chosen for the user, with the reason when there is a personal one */
 export interface TodayPick extends Article {
   reason: {
-    kind: 'stack' | 'goal' | 'saved' | 'security' | 'release';
+    kind:
+      | 'stack'
+      | 'goal'
+      | 'saved'
+      | 'security'
+      | 'release'
+      | 'interest'
+      | 'background'
+      | 'focus'
+      | 'watch'
+      | 'open_source'
+      | 'topic'
+      | 'feedback'
+      | 'coverage'
+      | 'explore';
     value: string;
     count: number | null;
   } | null;

@@ -1,6 +1,20 @@
-import axios, { AxiosError, AxiosResponse } from 'axios';
-import { logger } from '@/lib/utils/logger';
+import axios, { AxiosError, AxiosResponse, CanceledError } from 'axios';
 import { getRuntimeConfig } from '@/lib/config';
+
+// Bind this tab to its session. Another tab may replace localStorage between
+// opening a private editor and submitting it, even before the storage event.
+let tabToken: string | null | undefined;
+
+export function setSessionToken(token: string | null) {
+  if (typeof window === 'undefined') return;
+  if (token === null) {
+    if (tabToken !== undefined && tabToken !== localStorage.getItem('auth_token')) return;
+    localStorage.removeItem('auth_token');
+  } else {
+    localStorage.setItem('auth_token', token);
+  }
+  tabToken = token;
+}
 
 // Create axios instance - baseURL will be set lazily on first request
 export const apiClient = axios.create({
@@ -22,6 +36,8 @@ apiClient.interceptors.request.use(
     // Add auth token if available
     if (typeof window !== 'undefined') {
       const token = localStorage.getItem('auth_token');
+      if (tabToken === undefined) tabToken = token;
+      if (token !== tabToken) throw new CanceledError('Session changed in another tab');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
@@ -42,8 +58,12 @@ apiClient.interceptors.response.use(
     // Handle 401 errors (unauthorized)
     if (error.response?.status === 401) {
       // Clear auth token
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('auth_token');
+      if (
+        typeof window !== 'undefined' &&
+        error.config?.headers.Authorization === (tabToken ? `Bearer ${tabToken}` : undefined) &&
+        tabToken === localStorage.getItem('auth_token')
+      ) {
+        setSessionToken(null);
 
         // Dispatch unauthorized event for AuthContext to handle
         window.dispatchEvent(new CustomEvent('unauthorized'));
@@ -51,7 +71,7 @@ apiClient.interceptors.response.use(
     }
 
     // Handle network errors
-    if (!error.response) {
+    if (!error.response && !axios.isCancel(error)) {
       console.error('Network error:', error.message);
     }
 
