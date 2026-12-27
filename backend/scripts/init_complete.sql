@@ -180,6 +180,7 @@ CREATE TABLE IF NOT EXISTS dm_sent_articles (
     article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
     sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     notification_type TEXT NOT NULL,
+    related_ids UUID[] NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(user_id, article_id)
 );
@@ -187,6 +188,71 @@ CREATE TABLE IF NOT EXISTS dm_sent_articles (
 CREATE INDEX IF NOT EXISTS idx_dm_sent_articles_user_id ON dm_sent_articles(user_id);
 CREATE INDEX IF NOT EXISTS idx_dm_sent_articles_article_id ON dm_sent_articles(article_id);
 CREATE INDEX IF NOT EXISTS idx_dm_sent_articles_sent_at ON dm_sent_articles(sent_at);
+
+-- Serialize only the claim, never hold a database lock while calling Discord.
+CREATE OR REPLACE FUNCTION claim_discovery_articles(p_user UUID, p_claim UUID, p_picks JSONB)
+RETURNS SETOF UUID LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE
+    pick JSONB;
+    chosen UUID;
+    siblings UUID[];
+    is_watch BOOLEAN := COALESCE((p_picks->0->>'watch')::BOOLEAN, false);
+    cooldown INTEGER;
+BEGIN
+    SELECT COALESCE(NULLIF(proactive_dm_frequency_hours, 0), 20)
+    INTO cooldown FROM users WHERE id = p_user FOR UPDATE;
+    DELETE FROM dm_sent_articles
+    WHERE user_id = p_user AND notification_type LIKE 'pending:%'
+      AND sent_at < now() - interval '15 minutes';
+    -- A fetch and the hourly catch-up can discover different watches at once.
+    IF is_watch AND EXISTS (
+        SELECT 1 FROM dm_sent_articles WHERE user_id = p_user AND (
+            notification_type LIKE 'pending:watch:%'
+            OR (notification_type = 'watch' AND sent_at > now() - make_interval(hours => cooldown))
+        )
+    ) THEN RETURN; END IF;
+    FOR pick IN SELECT value FROM jsonb_array_elements(p_picks) LOOP
+        chosen := (pick->>'id')::UUID;
+        siblings := ARRAY(SELECT value::UUID FROM jsonb_array_elements_text(pick->'related_ids'));
+        -- Keep cluster membership on the receipt, not as extra deliveries.
+        -- The other worker may see only a subset (a different window or a muted feed).
+        IF NOT EXISTS (
+            SELECT 1 FROM dm_sent_articles WHERE user_id = p_user
+            AND (article_id = ANY(siblings) OR related_ids && siblings)
+        ) THEN
+            INSERT INTO dm_sent_articles (user_id, article_id, related_ids, notification_type)
+            VALUES (p_user, chosen, siblings, (CASE WHEN is_watch THEN 'pending:watch:' ELSE 'pending:' END) || p_claim)
+            ON CONFLICT (user_id, article_id) DO NOTHING;
+            IF FOUND THEN RETURN NEXT chosen; END IF;
+        END IF;
+    END LOOP;
+END;
+$$;
+REVOKE ALL ON FUNCTION claim_discovery_articles(UUID, UUID, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION claim_discovery_articles(UUID, UUID, JSONB) TO service_role;
+
+-- Explicit discovery instructions, separate from the stack and inferred preferences.
+CREATE TABLE IF NOT EXISTS discovery_memories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('topic', 'interest', 'background', 'focus', 'watch', 'open_source', 'avoid')),
+    term TEXT NOT NULL CHECK (char_length(trim(term)) BETWEEN 1 AND 80),
+    origin TEXT NOT NULL CHECK (origin IN ('web', 'chat', 'import')),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ,
+    UNIQUE (user_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS discovery_feedback (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    article_id UUID NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    reaction TEXT NOT NULL CHECK (reaction IN ('more', 'less', 'skip')),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, article_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discovery_feedback_recent ON discovery_feedback(user_id, updated_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- NOTIFICATION TABLES
@@ -1104,6 +1170,8 @@ ALTER TABLE conversation_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE conversation_tags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dm_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dm_sent_articles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE discovery_memories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE discovery_feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE feed_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_notification_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_quiet_hours ENABLE ROW LEVEL SECURITY;
@@ -1148,7 +1216,8 @@ DECLARE
     tables_list text[] := ARRAY[
         'users', 'feeds', 'articles', 'user_subscriptions', 'reading_list',
         'conversations', 'conversation_messages', 'conversation_tags', 'dm_conversations',
-        'dm_sent_articles', 'feed_categories', 'user_notification_preferences', 'user_quiet_hours',
+        'dm_sent_articles', 'discovery_memories', 'discovery_feedback',
+        'feed_categories', 'user_notification_preferences', 'user_quiet_hours',
         'notification_history', 'notification_locks', 'user_profiles', 'user_platform_links',
         'preference_model', 'user_behavior_patterns', 'user_behavior_events', 'article_embeddings',
         'article_classifications', 'article_graph', 'content_feedback', 'content_quality_metrics',
