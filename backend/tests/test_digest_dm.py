@@ -76,9 +76,10 @@ async def send(picks, send_error=None, stack=()):
     supabase = MagicMock(
         get_or_create_user=AsyncMock(return_value=uuid4()), record_sent_articles=AsyncMock()
     )
+    supabase.client.rpc.return_value.execute.return_value.data = [str(p.id) for p in picks.articles]
     with (
         patch.object(dm, "SupabaseService", return_value=supabase),
-        patch.object(dm, "_digest_settings", return_value=("daily", 1)),
+        patch.object(dm, "delivery_settings", AsyncMock(return_value=("daily", 1))),
         patch.object(dm, "get_today_picks", return_value=picks) as choose,
         patch.object(dm, "get_stack", AsyncMock(return_value=list(stack))),
         patch.object(dm.DMNotificationService, "_record", AsyncMock()),
@@ -95,15 +96,72 @@ async def test_all_picks_are_sent_and_remembered():
     assert ok
     view = user.send.await_args.kwargs["view"]
     [link] = [item for item in view.children if getattr(item, "url", None)]
-    assert link.url.endswith("/app/today")
-    assert supabase.record_sent_articles.await_args.args[1] == [str(p.id) for p in picks.articles]
+    assert link.url.endswith("/app/today?" + "&".join(f"digest={p.id}" for p in picks.articles))
+    feedback = next(item for item in view.children if item.custom_id == "discovery_feedback")
+    assert len(feedback.options) == 15
+    assert feedback.options[0].value == f"more:{picks.articles[0].id}"
+    claim = supabase.client.rpc.call_args.args[1]
+    assert [item["id"] for item in claim["p_picks"]] == [str(p.id) for p in picks.articles]
+    update = supabase.client.table.return_value.update
+    assert update.call_args.args[0]["notification_type"] == "daily"
+    update.return_value.eq.return_value.eq.assert_called_once_with(
+        "notification_type", f"pending:{claim['p_claim']}"
+    )
 
 
 @pytest.mark.asyncio
 async def test_nothing_new_sends_nothing():
     ok, user, _ = await send(TodayPicks(total=0, days=1, articles=[]))
-    assert ok
+    assert ok is None
     user.send.assert_not_awaited()
+
+
+async def test_paused_digest_only_offers_skipping_and_is_routed_statelessly():
+    item = pick()
+    ok, user, _ = await send(TodayPicks(total=1, days=1, articles=[item], learning_enabled=False))
+    assert ok
+    view = user.send.await_args.kwargs["view"]
+    assert view.is_finished()
+    feedback = next(child for child in view.children if child.custom_id == "discovery_feedback")
+    assert [option.value for option in feedback.options] == [f"skip:{item.id}"]
+
+
+async def test_one_manual_dm_includes_only_winning_stories_and_retries_only_the_receipt():
+    from app.bot.cogs.proactive_dm import send_proactive_dm
+
+    user = MagicMock(send=AsyncMock())
+    bot = MagicMock(fetch_user=AsyncMock(return_value=user))
+    service = MagicMock()
+    first, second, lost = pick(), pick(), pick()
+    sibling = str(uuid4())
+    first.related_ids = [sibling]
+    service.client.rpc.return_value.execute.return_value.data = [str(first.id), str(second.id)]
+    items = [
+        {
+            "user_id": "u",
+            "pick": p,
+            "article": {"id": str(p.id), "url": str(p.url)},
+            "reason": "符合你的學習目標",
+        }
+        for p in [first, second, lost]
+    ]
+    table = service.client.table.return_value
+    finish = table.update.return_value.eq.return_value.eq.return_value.execute
+    finish.side_effect = [OSError("connection lost"), OSError("retry"), None]
+    with patch("app.services.discovery_delivery.asyncio.sleep", AsyncMock()):
+        assert await send_proactive_dm(bot, "123", items, service) is True
+    assert finish.call_count == 3
+    user.send.assert_awaited_once()
+    kwargs = user.send.await_args.kwargs
+    assert len(kwargs["embeds"]) == 2
+    link = next(child.url for child in kwargs["view"].children if getattr(child, "url", None))
+    assert link.endswith(f"?digest={first.id}&digest={second.id}")
+    claim = service.client.rpc.call_args.args[1]["p_picks"][0]
+    assert set(claim["related_ids"]) == {sibling, str(first.id)}
+    service.client.rpc.return_value.execute.return_value.data = []
+    assert await send_proactive_dm(bot, "123", items, service) is None
+    user.send.assert_awaited_once()
+    assert finish.call_count == 3
 
 
 @pytest.mark.asyncio
@@ -112,6 +170,7 @@ async def test_blocked_messages_are_not_remembered_as_sent():
     ok, _, supabase = await send(TodayPicks(total=1, days=1, articles=[pick()]), error)
     assert not ok
     supabase.record_sent_articles.assert_not_awaited()
+    supabase.client.table.return_value.delete.assert_called_once()
 
 
 @pytest.mark.asyncio

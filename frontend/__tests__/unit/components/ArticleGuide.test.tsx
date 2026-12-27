@@ -45,15 +45,18 @@ describe('ArticleGuide', () => {
     expect(fetchReadingGuide).toHaveBeenCalledTimes(1);
   });
 
-  it('says when the quota comes back', async () => {
+  it('says when the quota comes back and still allows a question about the article', async () => {
+    const onAsk = vi.fn();
     const details = [{ field: 'retry_after_seconds', message: '600' }];
     const response = { status: 503, data: { details } } as AxiosResponse;
     vi.mocked(fetchReadingGuide).mockRejectedValue(
       new AxiosError('503', undefined, undefined, undefined, response)
     );
-    render(<ArticleGuide article={{ id: 'a1' }} />);
+    render(<ArticleGuide article={{ id: 'a1' }} onAsk={onAsk} />);
     toggle();
     expect(await screen.findByRole('alert')).toHaveTextContent('10 minutes');
+    fireEvent.click(screen.getByRole('button', { name: 'Ask about this article' }));
+    expect(onAsk).toHaveBeenCalledOnce();
   });
 
   it('explains in plain words and names the page it also read', () => {

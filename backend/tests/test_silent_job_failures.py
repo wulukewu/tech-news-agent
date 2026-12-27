@@ -28,27 +28,23 @@ async def test_proactive_job_continues_past_a_failing_recipient():
     table = MagicMock()
     for method in ("select", "eq", "in_", "update"):
         getattr(table, method).return_value = table
-    table.execute.side_effect = [MagicMock(data=[{"id": "a1"}]), MagicMock(data=users)] + [
-        MagicMock(data=[])
-    ] * 5
+    table.execute.return_value.data = users
     supabase = MagicMock()
     supabase.client.table.return_value = table
     send = AsyncMock(side_effect=[ValueError("bad id"), True])
 
     with (
         patch("app.tasks.proactive_recommendation.SupabaseService", return_value=supabase),
-        patch(
-            "app.tasks.proactive_recommendation._build_recommendations",
-            AsyncMock(return_value=[{"article": {}}]),
-        ),
-        patch("app.tasks.proactive_recommendation._record_event_deliveries", AsyncMock()),
-        patch("app.tasks.proactive_recommendation._collect_delivered_article_ids", return_value=[]),
         patch("app.bot.client.bot", MagicMock()),
-        patch("app.bot.cogs.proactive_dm.send_proactive_dm", send),
+        patch(
+            "app.tasks.proactive_recommendation.DMNotificationService.send_personalized_digest",
+            send,
+        ),
     ):
         await proactive_recommendation_job(["a1"])
 
-    assert [call.args[1] for call in send.await_args_list] == ["discord_abc", "123"]
+    assert [call.args[0] for call in send.await_args_list] == ["discord_abc", "123"]
+    assert send.await_args.kwargs == {"watch_ids": {"a1"}}
 
 
 @pytest.mark.asyncio
@@ -92,6 +88,9 @@ async def _run_stagnation(goals, delivered=True):
     bot = MagicMock(fetch_user=AsyncMock(return_value=user))
     with (
         patch.object(learning_stagnation, "SupabaseService", return_value=supabase),
+        patch.object(
+            learning_stagnation, "delivery_settings", AsyncMock(return_value=("daily", 1))
+        ),
         patch("app.bot.client.bot", bot),
     ):
         await learning_stagnation.learning_stagnation_check_job()
@@ -104,6 +103,24 @@ async def test_stagnation_sends_one_reminder_per_user_per_day():
     send.assert_awaited_once()
     goals_table.update.assert_called_once()
     assert "dm_notifications_enabled" in goals_table.select.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_stagnation_names_the_next_stage_and_ignores_finished_paths():
+    from app.services.discovery_stage import StageFocus
+
+    with patch.object(
+        learning_stagnation,
+        "current_stage",
+        side_effect=[
+            StageFocus("", [], {"finished"}),
+            StageFocus("Async IO", ["asyncio"], {"basics"}),
+        ],
+    ):
+        send, _ = await _run_stagnation([_goal("finished"), _goal("active")])
+    send.assert_awaited_once()
+    message = send.await_args.args[0]
+    assert "active" in message and "Async IO" in message and "100%" not in message
 
 
 @pytest.mark.asyncio

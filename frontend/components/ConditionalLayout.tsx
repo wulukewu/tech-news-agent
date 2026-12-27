@@ -50,7 +50,8 @@ export function ConditionalLayout({ children }: ConditionalLayoutProps) {
   // Handle auth redirect for protected routes
   useEffect(() => {
     if (isProtectedRoute && !loading && !isAuthenticated) {
-      router.push(`/login?redirect=${encodeURIComponent(pathname)}`);
+      const destination = pathname === '/app/today' ? pathname + window.location.search : pathname;
+      router.push(`/login?redirect=${encodeURIComponent(destination)}`);
     }
   }, [isProtectedRoute, loading, isAuthenticated, pathname, router]);
 

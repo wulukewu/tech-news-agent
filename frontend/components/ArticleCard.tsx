@@ -42,6 +42,7 @@ interface ArticleCardProps {
   hideActions?: boolean;
   /** Why this article is shown, e.g. a recommendation reason */
   note?: string;
+  feedback?: React.ReactNode;
   /** Show a "not interested" button */
   onDismiss?: () => void;
 }
@@ -57,6 +58,7 @@ export function ArticleCard({
   layout = 'mobile',
   hideActions = false,
   note,
+  feedback,
   onDismiss,
 }: ArticleCardProps) {
   const { t, locale } = useI18n();
@@ -422,6 +424,7 @@ export function ArticleCard({
               </div>
             </div>
           </div>
+          {feedback}
           {isCompact && actions}
         </Card>
       </div>

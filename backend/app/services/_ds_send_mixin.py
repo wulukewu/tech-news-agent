@@ -178,7 +178,10 @@ class DsSendMixin:
                 dm_service = DMNotificationService(bot)
                 success = await dm_service.send_personalized_digest(discord_id)
 
-                if success:
+                if success is None:
+                    # Suppression is normal. There was no digest to measure engagement on.
+                    await lock_manager.release_lock(lock.id, "completed")
+                elif success:
                     self.logger.info(
                         "Successfully sent notification to user",
                         user_id=str(user_id),

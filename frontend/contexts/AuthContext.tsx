@@ -161,15 +161,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const handleUnauthorized = () => {
       setIsAuthenticated(false);
       // Only app pages require a session; public pages and 404 stay put
-      if (window.location.pathname.startsWith('/app')) {
+      const { pathname, search } = window.location;
+      if (pathname === '/app/today' && search) {
+        router.push(`/login?redirect=${encodeURIComponent(pathname + search)}`);
+      } else if (pathname.startsWith('/app')) {
         router.push('/login');
       }
     };
+    const handleSessionChange = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage || (event.key && event.key !== 'auth_token'))
+        return;
+      // Drop private React state, drafts and caches together before switching accounts.
+      if (window.location.pathname !== '/auth/callback') window.location.reload();
+    };
 
     window.addEventListener('unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleSessionChange);
 
     return () => {
       window.removeEventListener('unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleSessionChange);
     };
   }, [router]);
 

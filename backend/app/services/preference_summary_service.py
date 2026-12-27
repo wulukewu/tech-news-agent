@@ -8,8 +8,10 @@ Requirements: dm-conversation-memory §2, §3
 
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from app.core.model_config import fast_model
+from app.services.discovery_chat import is_memory_turn
 from app.services.supabase_service import SupabaseService
 
 logger = logging.getLogger(__name__)
@@ -35,16 +37,27 @@ async def update_preference_summary(user_id: str, supabase: SupabaseService) -> 
     Fetch recent DM conversations and merge with existing summary.
     Returns the new summary, or None if no conversations found.
     """
+    db: Any = supabase.client
     try:
+        prefs = (
+            db.table("preference_model")
+            .select("preference_summary, learning_enabled")
+            .eq("user_id", user_id)
+            .execute()
+        ).data
+        pref = (prefs or [{}])[0]
+        if not pref.get("learning_enabled", True):
+            return None
+        existing_summary = pref.get("preference_summary") or ""
         resp = (
-            supabase.client.table("dm_conversations")
+            db.table("dm_conversations")
             .select("content, created_at")
             .eq("user_id", user_id)
             .order("created_at", desc=True)
             .limit(30)
             .execute()
         )
-        rows = resp.data or []
+        rows = [r for r in (resp.data or []) if not is_memory_turn(r["content"])]
     except Exception as exc:
         logger.error("Failed to fetch dm_conversations for %s: %s", user_id, exc)
         return None
@@ -52,27 +65,14 @@ async def update_preference_summary(user_id: str, supabase: SupabaseService) -> 
     if not rows:
         return None
 
-    # Fetch existing summary to merge with
-    existing_summary = ""
-    try:
-        pref_resp = (
-            supabase.client.table("preference_model")
-            .select("preference_summary")
-            .eq("user_id", user_id)
-            .execute()
-        )
-        existing_summary = (pref_resp.data or [{}])[0].get("preference_summary") or ""
-    except Exception as exc:
-        logger.warning("Failed to fetch preference_summary for user %s: %s", user_id, exc)
-
     messages = "\n".join(f"- {r['content']}" for r in reversed(rows))
 
     try:
         from groq import AsyncGroq
 
-        from app.core.config import settings
+        from app.core.config import get_settings
 
-        client = AsyncGroq(api_key=settings.groq_api_key)
+        client = AsyncGroq(api_key=get_settings().groq_api_key)
         response = await client.chat.completions.create(
             model=fast_model(),
             messages=[
@@ -87,7 +87,9 @@ async def update_preference_summary(user_id: str, supabase: SupabaseService) -> 
             max_tokens=300,
             temperature=0.3,
         )
-        summary = response.choices[0].message.content.strip()
+        summary = (response.choices[0].message.content or "").strip()
+        if not summary:
+            return None
     except Exception as exc:
         logger.error("LLM summary generation failed for %s: %s", user_id, exc)
         return None

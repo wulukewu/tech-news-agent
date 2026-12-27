@@ -19,6 +19,7 @@ from app.qa_agent.proactive_learning.learning_trigger import LearningTrigger
 from app.qa_agent.proactive_learning.preference_model import PreferenceModel
 from app.qa_agent.proactive_learning.weight_adjuster import WeightAdjuster
 from app.schemas.responses import success_response
+from app.services.discovery import learning_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,8 @@ async def respond_to_conversation(
     from app.services.supabase_service import SupabaseService
 
     supabase = SupabaseService()
+    if not learning_enabled(supabase.client, user_id):
+        raise HTTPException(status_code=409, detail="Learning is paused")
     try:
         resp = (
             supabase.client.table("learning_conversations")
@@ -193,7 +196,10 @@ async def update_settings(
     if not update:
         raise HTTPException(status_code=422, detail="No valid fields to update.")
     model = PreferenceModel()
-    await model.update_settings(user_id, update)
+    try:
+        await model.update_settings(user_id, update)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not save learning settings") from exc
     return success_response({"updated": update})
 
 
@@ -205,6 +211,8 @@ async def record_behavior_event(
     """Record a user behavior event (read, rate, click, etc.)."""
     user_id = str(current_user["user_id"])
     analyzer = BehaviorAnalyzer()
+    if not learning_enabled(analyzer.supabase.client, user_id):
+        return success_response({"recorded": False})
     await analyzer.record_event(
         user_id=user_id,
         event_type=body.event_type,

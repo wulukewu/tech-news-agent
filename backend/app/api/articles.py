@@ -81,12 +81,18 @@ def search_filter(term: str) -> str:
 @router.get("/today", response_model=SuccessResponse[TodayPicks])
 def get_today(
     seen: list[UUID] = Query([], max_length=100, description="Articles shown on an earlier day"),
+    digest: list[UUID] | None = Query(None, min_length=1, max_length=5),
     current_user: dict = Depends(get_current_user),
 ):
     """The few new articles this user should know about today."""
     client = SupabaseService(validate_connection=False).client
     return success_response(
-        get_today_picks(client, str(current_user["user_id"]), seen={str(i) for i in seen})
+        get_today_picks(
+            client,
+            str(current_user["user_id"]),
+            seen={str(i) for i in seen},
+            digest_ids=[str(i) for i in digest] if digest else None,
+        )
     )
 
 

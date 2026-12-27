@@ -3,17 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
 import TodayPage from '@/app/app/today/page';
 import { fetchToday } from '@/lib/api/articles';
-import { batchUnsubscribe, fetchFeeds } from '@/lib/api/feeds';
+import { fetchDiscovery, forget, reactToArticle, remember } from '@/lib/api/discovery';
+import { batchUnsubscribe } from '@/lib/api/feeds';
 import { dismissAlert, fetchStack, saveStack } from '@/lib/api/stack';
 import type { TodayPick } from '@/types/article';
-import type { Feed } from '@/types/feed';
 import type { StackItem } from '@/types/stack';
 
-const push = vi.fn();
+const { push, params } = vi.hoisted(() => ({ push: vi.fn(), params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
   usePathname: () => '/app/today',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => params,
 }));
 vi.mock('@/lib/api/articles', () => ({ fetchToday: vi.fn(), fetchReadingGuide: vi.fn() }));
 vi.mock('@/lib/api/stack', () => ({
@@ -23,6 +23,13 @@ vi.mock('@/lib/api/stack', () => ({
   fetchStackNames: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('@/lib/api/feeds', () => ({ fetchFeeds: vi.fn(), batchUnsubscribe: vi.fn() }));
+vi.mock('@/lib/api/discovery', async (original) => ({
+  ...(await original<typeof import('@/lib/api/discovery')>()),
+  fetchDiscovery: vi.fn(),
+  remember: vi.fn(),
+  forget: vi.fn(),
+  reactToArticle: vi.fn(),
+}));
 
 const pick = (id: string, extra: Partial<TodayPick> = {}): TodayPick => ({
   id,
@@ -37,14 +44,6 @@ const pick = (id: string, extra: Partial<TodayPick> = {}): TodayPick => ({
   reason: null,
   ...extra,
 });
-const feed = (id: string, category: string, is_subscribed = true) =>
-  ({ id, name: id, url: '', category, is_subscribed }) as Feed;
-
-const FEEDS = [
-  feed('ai', 'AI & Machine Learning'),
-  feed('sec', 'Cybersecurity & InfoSec'),
-  feed('mine', 'My own category'),
-];
 
 const K3S: StackItem = {
   name: 'k3s',
@@ -77,7 +76,12 @@ describe('TodayPage', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
-    vi.mocked(fetchFeeds).mockResolvedValue(FEEDS);
+    params.delete('digest');
+    vi.mocked(fetchDiscovery).mockResolvedValue({
+      memories: [],
+      feedback: [],
+      learning_enabled: true,
+    });
     vi.mocked(fetchStack).mockResolvedValue([K3S]);
     vi.mocked(fetchToday).mockResolvedValue({
       articles: [
@@ -90,13 +94,13 @@ describe('TodayPage', () => {
     });
   });
 
-  it('shows the picks with their reasons and what is left', async () => {
+  it('shows the picks with their reasons and links to the full list', async () => {
     render(<TodayPage />);
     expect(await screen.findByText('Article 1')).toBeInTheDocument();
     expect(screen.getByText('Related to your learning goal: Rust')).toBeInTheDocument();
     expect(screen.getByText('You have saved 4 articles like this')).toBeInTheDocument();
     expect(screen.getByText(/9 new articles in the past 2 days/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Want more? 6 other articles' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'See all articles' })).toHaveAttribute(
       'href',
       '/app/articles'
     );
@@ -108,15 +112,15 @@ describe('TodayPage', () => {
     expect(await screen.findByText('Nothing new lately')).toBeInTheDocument();
   });
 
-  it('keeps the chosen topics and sources it cannot place', async () => {
-    vi.mocked(batchUnsubscribe).mockResolvedValue({} as never);
+  it('prioritizes topics without cancelling any subscriptions', async () => {
     render(<TodayPage />);
-    const save = await screen.findByRole('button', { name: 'Only these topics' });
+    const save = await screen.findByRole('button', { name: 'Prioritize these topics' });
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'AI and machine learning' }));
     fireEvent.click(save);
-    await waitFor(() => expect(batchUnsubscribe).toHaveBeenCalledWith(['sec']));
-    expect(await screen.findByText(/2 sources kept/)).toBeInTheDocument();
+    await waitFor(() => expect(remember).toHaveBeenCalledWith([{ kind: 'topic', term: 'ai' }]));
+    expect(batchUnsubscribe).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchToday).toHaveBeenCalledTimes(2));
   });
 
   it('does not ask again after "Keep everything"', async () => {
@@ -128,11 +132,119 @@ describe('TodayPage', () => {
     expect(screen.queryByText('What do you want to read about?')).not.toBeInTheDocument();
   });
 
-  it('does not ask people who already chose their sources', async () => {
-    vi.mocked(fetchFeeds).mockResolvedValue([...FEEDS, feed('x', 'Official Updates', false)]);
+  it('can correct a chat memory, remove a term and undo a signal', async () => {
+    vi.mocked(fetchDiscovery).mockResolvedValue({
+      memories: [{ id: 'm1', kind: 'interest', term: 'Rust', origin: 'chat', expires_at: null }],
+      feedback: [{ article_id: 'a2', title: 'AI report', category: 'AI', reaction: 'less' }],
+      learning_enabled: true,
+    });
     render(<TodayPage />);
     await screen.findByText('Article 1');
     expect(screen.queryByText('What do you want to read about?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery memory' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Change how I use Rust' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'watch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remember this' }));
+    await waitFor(() =>
+      expect(remember).toHaveBeenCalledWith([{ kind: 'watch', term: 'Rust' }], 'web')
+    );
+    const remove = screen.getByRole('button', { name: 'Forget Rust' });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    await waitFor(() => expect(forget).toHaveBeenCalledWith('m1'));
+    fireEvent.click(screen.getByText('Recent feedback (1)'));
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
+    await waitFor(() => expect(reactToArticle).toHaveBeenCalledWith('a2', null));
+  });
+
+  it('previews pasted interests locally and submits only the deduplicated names', async () => {
+    render(<TodayPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery memory' }));
+    fireEvent.change(await screen.findByLabelText('Topics or technology names'), {
+      target: { value: '- Rust\n- C++、rust、Ｒｕｓｔ' },
+    });
+    expect(remember).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2 names' }));
+    await waitFor(() =>
+      expect(remember).toHaveBeenCalledWith(
+        [
+          { kind: 'interest', term: 'Rust' },
+          { kind: 'interest', term: 'C++' },
+        ],
+        'import'
+      )
+    );
+  });
+
+  it('keeps the draft on save failure and ties validation to the input', async () => {
+    vi.mocked(remember).mockRejectedValueOnce(new Error('offline'));
+    render(<TodayPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery memory' }));
+    const input = await screen.findByLabelText('Topics or technology names');
+    fireEvent.change(input, { target: { value: 'https://example.com/notes' } });
+    expect(input).toHaveAccessibleDescription(/Leave out links/);
+    const save = screen.getByRole('button', { name: 'Remember this' });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'Self-hosting' } });
+    fireEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(input).toHaveValue('Self-hosting');
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(input).toHaveValue(''));
+  });
+
+  it('explains how to make room without discarding a rejected import', async () => {
+    vi.mocked(remember).mockRejectedValueOnce({ isAxiosError: true, response: { status: 409 } });
+    render(<TodayPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery memory' }));
+    const input = await screen.findByLabelText('Topics or technology names');
+    fireEvent.change(input, { target: { value: 'Rust, Go' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2 names' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('64 memories');
+    expect(input).toHaveValue('Rust, Go');
+  });
+
+  it('reopens the delivered IDs instead of using today’s seen list and accepts feedback', async () => {
+    params.append('digest', '1');
+    params.append('digest', '2');
+    render(<TodayPage />);
+    await screen.findByText('Article 1');
+    expect(fetchToday).toHaveBeenCalledWith([], ['1', '2']);
+    expect(fetchStack).not.toHaveBeenCalled();
+    expect(localStorage.getItem('today-shown:test-user-id')).toBeNull();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Already know' }))[1]);
+    await waitFor(() => expect(reactToArticle).toHaveBeenCalledWith('2', 'skip'));
+  });
+
+  it('still lets a reader skip stories and undo earlier feedback while learning is paused', async () => {
+    vi.mocked(fetchDiscovery).mockResolvedValue({
+      memories: [],
+      feedback: [{ article_id: 'a2', title: 'AI report', category: 'AI', reaction: 'less' }],
+      learning_enabled: false,
+    });
+    render(<TodayPage />);
+    const [skip] = await screen.findAllByRole('button', { name: 'Already know' });
+    expect(screen.queryByRole('button', { name: 'More like this' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Less like this' })).toBeNull();
+    fireEvent.click(skip);
+    await waitFor(() => expect(reactToArticle).toHaveBeenCalledWith('1', 'skip'));
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery memory' }));
+    fireEvent.click(await screen.findByText('Recent feedback (1)'));
+    expect(screen.getByText(/Learning is off/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(reactToArticle).toHaveBeenCalledWith('a2', null));
+  });
+
+  it('keeps a failed vote actionable without claiming success', async () => {
+    vi.mocked(reactToArticle).mockRejectedValueOnce(new Error('offline'));
+    render(<TodayPage />);
+    const [button] = await screen.findAllByRole('button', { name: 'More like this' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('asks what people run before anything else, and only once', async () => {
@@ -173,11 +285,12 @@ describe('TodayPage', () => {
   });
 
   it('tells the server which picks were shown on an earlier day', async () => {
-    localStorage.setItem('today-shown', JSON.stringify({ old: '2020-01-01' }));
+    localStorage.setItem('today-shown:other', JSON.stringify({ unrelated: '2020-01-01' }));
+    localStorage.setItem('today-shown:test-user-id', JSON.stringify({ old: '2020-01-01' }));
     render(<TodayPage />);
     await screen.findByText('Article 1');
     expect(fetchToday).toHaveBeenCalledWith(['old']);
-    const shown = JSON.parse(localStorage.getItem('today-shown') ?? '{}');
+    const shown = JSON.parse(localStorage.getItem('today-shown:test-user-id') ?? '{}');
     expect(Object.keys(shown).sort()).toEqual(['1', '2', '3']);
   });
 

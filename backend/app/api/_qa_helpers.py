@@ -196,15 +196,17 @@ def _detect_intent(text: str) -> str:
     return "other"
 
 
-async def _store_preference(user_id: str, content: str) -> None:
+async def _store_preference(user_id: str, content: str) -> bool:
     """Store a preference statement in dm_conversations for learning."""
-    try:
-        supabase = _get_supabase()
-        supabase.client.table("dm_conversations").insert(
-            {"user_id": user_id, "content": content}
-        ).execute()
-    except Exception as e:
-        logger.warning("Failed to store preference: %s", e)
+    from app.services.discovery import learning_enabled
+
+    supabase = _get_supabase()
+    if not learning_enabled(supabase.client, user_id):
+        return False
+    supabase.client.table("dm_conversations").insert(
+        {"user_id": user_id, "content": content}
+    ).execute()
+    return True
 
 
 class ArticleSearchOutcome:
@@ -676,9 +678,24 @@ async def _process_query_with_intent(
 
     from app.qa_agent.agent_dispatcher import QAAgentDispatcher
     from app.qa_agent.query_routing import about_own_stack, needs_dispatcher
+    from app.services.discovery_chat import discovery_reply
 
     start_time = time.time()
     supabase = _get_supabase()
+
+    if article_id is None and platform in ("web", "discord"):
+        reply = await discovery_reply(supabase.client, str(user_id), query)
+        if reply:
+            intent, message = reply
+            return QAQueryResponse(
+                query=query,
+                articles=[],
+                insights=[message],
+                recommendations=[],
+                conversation_id=conversation_id,
+                response_time=round(time.time() - start_time, 2),
+                intent=intent,
+            )
 
     # 1. Fetch user's discord_id to fetch active subscriptions
     discord_id = ""
@@ -705,7 +722,7 @@ async def _process_query_with_intent(
             # Audit fix (2026-12-02): descend + reverse picks the LATEST turns.
             # The old asc+limit(10) silently returned the FIRST ten messages,
             # so newer context never reached the dispatcher.
-            msg_resp = (
+            msg_resp: Any = (
                 supabase.client.table("conversation_messages")
                 .select("role, content, platform, metadata")
                 .eq("conversation_id", conversation_id)
@@ -714,7 +731,8 @@ async def _process_query_with_intent(
                 .execute()
             )
             if msg_resp.data:
-                previous = _previous_answer(msg_resp.data)
+                if article_id is None:
+                    previous = _previous_answer(msg_resp.data)
                 for msg in reversed(msg_resp.data):
                     history_turns.append(
                         {

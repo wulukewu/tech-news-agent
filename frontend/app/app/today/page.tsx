@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { EmptyState } from '@/app/app/articles/components/EmptyState';
 import { ArticleCard } from '@/components/ArticleCard';
@@ -10,72 +10,103 @@ import { Page, PageHeader } from '@/components/layout';
 import { ArticleFeedSkeleton } from '@/components/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
+import { useUser } from '@/contexts/UserContext';
 import { fetchToday } from '@/lib/api/articles';
 import { fetchStack } from '@/lib/api/stack';
 import { articleKeys } from '@/lib/hooks/useArticles';
+import { useDiscovery } from '@/lib/hooks/useDiscovery';
 import { cn } from '@/lib/utils';
 import { articleChatHref } from '@/lib/utils/article-chat';
 import { markShown, seenBefore } from '@/lib/utils/seen-picks';
+import type { Topic } from '@/lib/utils/topics';
 import type { TodayPick } from '@/types/article';
-import { StackPanel, stackKey } from './StackPanel';
+import { DiscoveryPanel } from './DiscoveryPanel';
+import { PickFeedback } from './PickFeedback';
+import { StackPanel, stackKeyFor } from './StackPanel';
 import { TopicPicker } from './TopicPicker';
 
-const STACK_SKIPPED_KEY = 'stack-setup-skipped';
-
-export default function TodayPage() {
+function TodayContent({ userId }: { userId: string }) {
   const router = useRouter();
   const { t } = useI18n();
+  const digest = useSearchParams().getAll('digest');
+  const fromDiscord = digest.length > 0;
+  const discovery = useDiscovery();
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: articleKeys.today(),
-    queryFn: () => fetchToday(seenBefore()),
-    staleTime: 5 * 60 * 1000,
+    queryKey: [...articleKeys.today(), userId, digest],
+    queryFn: () => (fromDiscord ? fetchToday([], digest) : fetchToday(seenBefore(userId))),
+    // An instruction in chat or Discord can change the next visit.
+    refetchOnMount: 'always',
   });
 
   // One question at a time: what they run, then what they want to read about.
+  const skippedKey = `stack-setup-skipped:${userId}`;
   const [stackSkipped, setStackSkipped] = useState(true);
-  useEffect(() => setStackSkipped(localStorage.getItem(STACK_SKIPPED_KEY) === '1'), []);
-  const { data: stack } = useQuery({ queryKey: stackKey, queryFn: fetchStack, enabled: false });
+  useEffect(() => setStackSkipped(localStorage.getItem(skippedKey) === '1'), [skippedKey]);
+  const { data: stack } = useQuery({
+    queryKey: stackKeyFor(userId),
+    queryFn: fetchStack,
+    enabled: false,
+  });
   const askingStack = !stackSkipped && stack?.length === 0;
 
   useEffect(() => {
-    if (data) markShown(data.articles.map((article) => article.id));
-  }, [data]);
+    if (!fromDiscord && data)
+      markShown(
+        userId,
+        data.articles.map((article) => article.id)
+      );
+  }, [data, fromDiscord, userId]);
 
   const why = ({ reason }: TodayPick) => {
     if (reason?.kind === 'stack') return t('today.why-stack', { name: reason.value });
     if (reason?.kind === 'goal') return t('today.why-goal', { goal: reason.value });
     if (reason?.kind === 'saved') return t('today.why-saved', { count: reason.count ?? 0 });
-    return reason ? t(`today.why-${reason.kind}`) : undefined;
+    if (reason?.kind === 'topic')
+      return t('today.why-topic', { name: t(`today.topic-${reason.value as Topic}`) });
+    return reason
+      ? t(`today.why-${reason.kind}`, { name: reason.value, count: reason.count ?? 0 })
+      : undefined;
   };
 
   const picks = data?.articles ?? [];
-  const rest = (data?.total ?? 0) - picks.length;
   const split = picks.length >= 3;
 
   return (
     <Page className="space-y-4 lg:py-1">
       <PageHeader
-        title={t('today.title')}
+        title={t(fromDiscord ? 'discovery.digest' : 'today.title')}
+        actions={
+          <DiscoveryPanel
+            profile={discovery.data}
+            failed={discovery.isError}
+            retry={() => void discovery.refetch()}
+          />
+        }
+        back={fromDiscord ? { href: '/app/today', label: t('today.title') } : undefined}
         description={
-          picks.length > 0 &&
-          t('today.summary-days', {
-            days: data?.days ?? 0,
-            total: data?.total ?? 0,
-            count: picks.length,
-          })
+          fromDiscord
+            ? t('discovery.digest-hint')
+            : picks.length > 0 &&
+              t('today.summary-days', {
+                days: data?.days ?? 0,
+                total: data?.total ?? 0,
+                count: picks.length,
+              })
         }
       />
-      <StackPanel
-        onSkip={
-          stackSkipped
-            ? undefined
-            : () => {
-                localStorage.setItem(STACK_SKIPPED_KEY, '1');
-                setStackSkipped(true);
-              }
-        }
-      />
-      {stack && !askingStack && <TopicPicker />}
+      {!fromDiscord && (
+        <StackPanel
+          userId={userId}
+          onSkip={
+            stackSkipped
+              ? undefined
+              : () => {
+                  localStorage.setItem(skippedKey, '1');
+                  setStackSkipped(true);
+                }
+          }
+        />
+      )}
 
       {isLoading ? (
         <ArticleFeedSkeleton />
@@ -84,8 +115,12 @@ export default function TodayPage() {
       ) : picks.length === 0 ? (
         <section className="flex min-h-[40vh] flex-col items-center justify-center gap-4 text-center">
           <div>
-            <h2 className="mb-1 text-xl font-semibold">{t('today.empty-title')}</h2>
-            <p className="max-w-md text-muted-foreground">{t('today.empty-desc')}</p>
+            <h2 className="mb-1 text-xl font-semibold">
+              {t(fromDiscord ? 'discovery.digest-empty' : 'today.empty-title')}
+            </h2>
+            <p className="max-w-md text-muted-foreground">
+              {t(fromDiscord ? 'discovery.digest-missing' : 'today.empty-desc')}
+            </p>
           </div>
           <Button asChild variant="outline" className="h-11">
             <Link href="/app/articles">{t('today.browse')}</Link>
@@ -120,6 +155,19 @@ export default function TodayPage() {
                   article={article}
                   layout={index === 0 ? 'banner' : 'pick'}
                   note={why(article)}
+                  feedback={
+                    !discovery.isError &&
+                    discovery.data && (
+                      <PickFeedback
+                        article={article}
+                        current={
+                          discovery.data.feedback.find((item) => item.article_id === article.id)
+                            ?.reaction
+                        }
+                        learning={discovery.data.learning_enabled}
+                      />
+                    )
+                  }
                   showAnalysisButton
                   onAnalyze={() => router.push(articleChatHref(article))}
                 />
@@ -127,15 +175,28 @@ export default function TodayPage() {
             ))}
           </ol>
           <div className="flex flex-col items-center gap-3 py-4 text-center">
-            <p className="text-sm text-muted-foreground">{t('today.done')}</p>
+            {!fromDiscord && <p className="text-sm text-muted-foreground">{t('today.done')}</p>}
             <Button asChild variant="outline" className="h-11">
-              <Link href="/app/articles">
-                {rest > 0 ? t('today.more', { count: rest }) : t('today.browse')}
-              </Link>
+              <Link href="/app/articles">{t('today.browse')}</Link>
             </Button>
           </div>
         </>
       )}
+      {!fromDiscord && stack && !askingStack && discovery.data?.memories.length === 0 && (
+        <TopicPicker />
+      )}
     </Page>
+  );
+}
+
+export default function TodayPage() {
+  const { user, loading, refreshUser } = useUser();
+  if (!user && !loading) {
+    return <EmptyState type="error" onRetry={() => void refreshUser()} />;
+  }
+  return (
+    <Suspense fallback={<ArticleFeedSkeleton />}>
+      {user ? <TodayContent key={user.id} userId={user.id} /> : <ArticleFeedSkeleton />}
+    </Suspense>
   );
 }

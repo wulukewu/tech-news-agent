@@ -11,7 +11,7 @@ import { logger } from '@/lib/utils/logger';
  * with the JWT token from localStorage.
  */
 
-import { apiClient } from './client';
+import { apiClient, setSessionToken } from './client';
 import { User } from '@/types/auth';
 
 /**
@@ -26,16 +26,14 @@ export function getToken(): string | null {
  * Set the JWT token in localStorage
  */
 export function setToken(token: string): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem('auth_token', token);
+  setSessionToken(token);
 }
 
 /**
  * Remove the JWT token from localStorage
  */
 export function removeToken(): void {
-  if (typeof window === 'undefined') return;
-  localStorage.removeItem('auth_token');
+  setSessionToken(null);
 }
 
 /**

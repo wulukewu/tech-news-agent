@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils';
 import type { StackAlert, StackItem } from '@/types/stack';
 import { StackEditor } from './StackEditor';
 
-export const stackKey = ['stack', 'items'] as const;
+export const stackKeyFor = (userId: string) => ['stack', 'items', userId] as const;
 const URGENCY: StackAlert['kind'][] = ['exploited', 'eol', 'eol_soon', 'release'];
 
 const LOOK = {
@@ -32,7 +32,8 @@ const LOOK = {
 } as const;
 
 /** What changed in the technologies the user runs. Asks for them first when there are none. */
-export function StackPanel({ onSkip }: { onSkip?: () => void }) {
+export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => void }) {
+  const stackKey = stackKeyFor(userId);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);

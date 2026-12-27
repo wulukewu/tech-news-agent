@@ -24,6 +24,7 @@ import {
   type LearningSettings,
 } from '@/lib/api/proactive-learning';
 import { useI18n } from '@/contexts/I18nContext';
+import { useRefreshDiscovery } from '@/lib/hooks/useDiscovery';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -218,6 +219,7 @@ function ConversationCard({
 
 export default function PreferencesPage() {
   const { t } = useI18n();
+  const refreshDiscovery = useRefreshDiscovery();
   const [conversations, setConversations] = useState<LearningConversation[]>([]);
   const [prefs, setPrefs] = useState<PreferenceModel | null>(null);
   const [settings, setSettings] = useState<LearningSettings | null>(null);
@@ -274,6 +276,7 @@ export default function PreferencesPage() {
     try {
       await updateLearningSettings({ learning_enabled: newVal });
       setSettings((s) => (s ? { ...s, learning_enabled: newVal } : s));
+      void refreshDiscovery();
       toast.success(t('preferences.settings-updated'));
     } catch {
       toast.error(t('preferences.settings-failed'));
@@ -364,7 +367,7 @@ export default function PreferencesPage() {
           )}
 
           {/* Pending conversations */}
-          {conversations.length > 0 && (
+          {settings?.learning_enabled && conversations.length > 0 && (
             <section
               aria-labelledby="conversations-heading"
               className="animate-in fade-in slide-in-from-bottom-4 duration-500 delay-400"
