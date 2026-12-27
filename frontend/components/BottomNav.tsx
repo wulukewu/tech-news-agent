@@ -7,15 +7,15 @@ import { useI18n } from '@/contexts/I18nContext';
 import { cn } from '@/lib/utils';
 
 const ITEMS = [
-  { href: '/app/today', labelKey: 'nav.today', icon: Home },
-  { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
-  { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
-  { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
+  { href: '/today', labelKey: 'nav.today', icon: Home },
+  { href: '/articles', labelKey: 'nav.articles', icon: Newspaper },
+  { href: '/chat', labelKey: 'nav.chat', icon: MessageSquare },
+  { href: '/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
 ] as const;
 
 /** An open conversation needs the bottom of the screen for typing. */
 export function hasBottomNav(pathname: string): boolean {
-  return !/^\/app\/chat\/(?!conversations)/.test(pathname);
+  return !pathname.startsWith('/chat/') || pathname === '/chat/conversations';
 }
 
 /** The pages used most, one thumb away on phones and tablets */

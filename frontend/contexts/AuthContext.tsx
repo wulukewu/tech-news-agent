@@ -159,14 +159,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   useEffect(() => {
     const handleUnauthorized = () => {
+      // The protected layout owns the return URL. Public pages stay put on a 401.
       setIsAuthenticated(false);
-      // Only app pages require a session; public pages and 404 stay put
-      const { pathname, search } = window.location;
-      if (pathname === '/app/today' && search) {
-        router.push(`/login?redirect=${encodeURIComponent(pathname + search)}`);
-      } else if (pathname.startsWith('/app')) {
-        router.push('/login');
-      }
     };
     const handleSessionChange = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage || (event.key && event.key !== 'auth_token'))
@@ -182,7 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('unauthorized', handleUnauthorized);
       window.removeEventListener('storage', handleSessionChange);
     };
-  }, [router]);
+  }, []);
 
   const value: AuthContextType = {
     isAuthenticated,

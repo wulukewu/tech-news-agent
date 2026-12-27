@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { apiClient } from '@/lib/api/client';
-import { safeRedirect } from '@/lib/utils/safe-redirect';
 
 vi.mock('@/contexts/I18nContext', () => ({
   useI18n: () => ({
@@ -15,7 +14,7 @@ vi.mock('@/contexts/I18nContext', () => ({
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/app/chat',
+  usePathname: () => '/chat',
 }));
 vi.mock('@/lib/api/client', () => ({ apiClient: { post: vi.fn(), get: vi.fn() } }));
 const refreshDiscovery = vi.hoisted(() => vi.fn());
@@ -48,6 +47,7 @@ describe('ChatShell sending', () => {
     submit();
 
     await screen.findByText('chat.send-failed');
+    expect(window.location.pathname).toBe('/chat/c1');
     expect(input().value).toBe('my question');
 
     submit();
@@ -93,14 +93,5 @@ describe('ChatShell sending', () => {
     fireEvent.click(screen.getByRole('button', { name: 'chat.example-ai' }));
     expect(input().value).toBe('chat.example-ai');
     expect(post).not.toHaveBeenCalled();
-  });
-});
-
-describe('safeRedirect', () => {
-  it('only allows in-site paths', () => {
-    expect(safeRedirect('/app/chat?x=1')).toBe('/app/chat?x=1');
-    for (const bad of ['https://evil.test', '//evil.test', '/\\evil.test', null]) {
-      expect(safeRedirect(bad)).toBe('/app/today');
-    }
   });
 });

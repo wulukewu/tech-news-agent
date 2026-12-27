@@ -67,7 +67,7 @@ export function FeedHealthCard() {
               </Button>
             )}
             <Button variant="link" asChild className="min-h-[44px] px-0">
-              <Link href="/app/subscriptions">{t('system.manage-subscriptions')}</Link>
+              <Link href="/subscriptions">{t('system.manage-subscriptions')}</Link>
             </Button>
           </>
         )}

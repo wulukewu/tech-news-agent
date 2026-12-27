@@ -151,7 +151,7 @@ def digest_view(
         if articles
         else discord.ui.View(timeout=None)
     )
-    link = f"{get_settings().frontend_url.rstrip('/')}/app/today"
+    link = f"{get_settings().frontend_url.rstrip('/')}/today"
     if articles:
         link += "?" + urlencode([("digest", str(article.id)) for article in articles])
     view.add_item(discord.ui.Button(label="看這批導讀與提問" if articles else "查看我的技術", url=link, row=4))

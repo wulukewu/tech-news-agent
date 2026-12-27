@@ -185,12 +185,11 @@ export class IntelligentPrefetcher {
 
     // Analyze common navigation patterns
     const patterns: Record<string, string[]> = {
-      '/app/articles': ['/app/recommendations', '/app/reading-list', '/app/subscriptions'],
-      '/app/recommendations': ['/app/articles', '/app/reading-list'],
-      '/app/reading-list': ['/app/articles', '/app/recommendations'],
-      '/app/subscriptions': ['/app/articles', '/app/system-status'],
-      '/app/analytics': ['/app/articles', '/app/subscriptions'],
-      '/app/settings': ['/app/articles', '/app/subscriptions'],
+      '/articles': ['/articles?tab=recommended', '/reading-list', '/subscriptions'],
+      '/reading-list': ['/articles', '/articles?tab=recommended'],
+      '/subscriptions': ['/articles', '/settings/system-status'],
+      '/settings/account': ['/articles', '/subscriptions'],
+      '/settings/notifications': ['/articles', '/subscriptions'],
     };
 
     // Get base predictions
@@ -250,7 +249,7 @@ export class IntelligentPrefetcher {
       {
         key: 'reading-list',
         priority: PrefetchPriority.HIGH,
-        condition: () => ['/app/articles', '/'].includes(window.location.pathname),
+        condition: () => ['/articles', '/'].includes(window.location.pathname),
         action: async () => {
           await this.queryClient.prefetchQuery({
             queryKey: ['reading-list'],
@@ -265,7 +264,7 @@ export class IntelligentPrefetcher {
       {
         key: 'recommendations',
         priority: PrefetchPriority.MEDIUM,
-        condition: () => ['/app/articles', '/app/reading-list'].includes(window.location.pathname),
+        condition: () => ['/articles', '/reading-list'].includes(window.location.pathname),
         action: async () => {
           await this.queryClient.prefetchQuery({
             queryKey: ['recommendations'],
@@ -281,8 +280,7 @@ export class IntelligentPrefetcher {
       {
         key: 'subscriptions',
         priority: PrefetchPriority.MEDIUM,
-        condition: () =>
-          ['/app/articles', '/app/recommendations'].includes(window.location.pathname),
+        condition: () => window.location.pathname === '/articles',
         action: async () => {
           await this.queryClient.prefetchQuery({
             queryKey: ['subscriptions'],
@@ -297,7 +295,7 @@ export class IntelligentPrefetcher {
       {
         key: 'system-status',
         priority: PrefetchPriority.LOW,
-        condition: () => this.userBehavior.pageViews.includes('/app/system-status'),
+        condition: () => this.userBehavior.pageViews.includes('/settings/system-status'),
         action: async () => {
           await this.queryClient.prefetchQuery({
             queryKey: ['system', 'status'],

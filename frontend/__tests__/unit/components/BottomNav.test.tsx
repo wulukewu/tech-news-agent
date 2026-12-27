@@ -11,19 +11,19 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('BottomNav', () => {
-  beforeEach(() => pathname.mockReturnValue('/app/articles'));
+  beforeEach(() => pathname.mockReturnValue('/articles'));
 
   it('marks the page being viewed', () => {
-    pathname.mockReturnValue('/app/reading-list');
+    pathname.mockReturnValue('/reading-list');
     render(<BottomNav />);
     const current = screen.getAllByRole('link').filter((a) => a.hasAttribute('aria-current'));
-    expect(current.map((a) => a.getAttribute('href'))).toEqual(['/app/reading-list']);
+    expect(current.map((a) => a.getAttribute('href'))).toEqual(['/reading-list']);
   });
 
   it.each([
-    ['/app/chat', true],
-    ['/app/chat/123', false],
-    ['/app/chat/conversations', true],
+    ['/chat', true],
+    ['/chat/123', false],
+    ['/chat/conversations', true],
   ])('on %s is shown: %s', (path, shown) => {
     pathname.mockReturnValue(path);
     render(<BottomNav />);

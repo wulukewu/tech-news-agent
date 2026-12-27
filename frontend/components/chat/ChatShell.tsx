@@ -220,12 +220,12 @@ export function ChatShell({
 
   const selectConversation = (id: string) => {
     // pushState avoids a Next.js navigation that would remount the shell
-    window.history.pushState(null, '', `/app/chat/${id}`);
+    window.history.pushState(null, '', `/chat/${id}`);
     loadConversation(id);
   };
 
   const startNewChat = () => {
-    window.history.pushState(null, '', '/app/chat');
+    window.history.pushState(null, '', '/chat');
     reset(null);
     focusInput();
   };
@@ -267,7 +267,7 @@ export function ChatShell({
         if (!stale()) {
           // Keep the id even if answering fails, so a retry reuses this conversation
           setActiveId(id);
-          window.history.pushState(null, '', `/app/chat/${id}`);
+          window.history.pushState(null, '', `/chat/${id}`);
         }
       }
       if (!data) {

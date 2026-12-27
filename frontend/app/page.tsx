@@ -56,7 +56,7 @@ export default function LandingPage() {
 
   const cta = (
     <Button size="lg" asChild className="h-12 rounded-full px-5 sm:px-7">
-      <Link href={isAuthenticated ? '/app' : '/login'}>
+      <Link href={isAuthenticated ? '/today' : '/login'}>
         {isAuthenticated ? t('nav.open-app') : t('pages.landing.hero.cta-primary')}
         <ArrowRight className="w-4 h-4 ml-2" aria-hidden="true" />
       </Link>

@@ -382,11 +382,12 @@ def test_delivery_link_obeys_ledger_order_even_after_reading():
         )
 
 
-async def test_reply_to_digest_uses_original_positions_and_checks_the_callers_ledger():
+@pytest.mark.parametrize("path", ["/today", "/app/today"])
+async def test_reply_to_digest_uses_original_positions_and_checks_the_callers_ledger(path):
     from app.bot.cogs.dm_conversation_listener import _digest_subject
 
     a, b = row("Unsubscribed"), row("Second story")
-    link = "https://example.com/app/today?" + urlencode({"digest": [a["id"], b["id"]]}, doseq=True)
+    link = f"https://example.com{path}?" + urlencode({"digest": [a["id"], b["id"]]}, doseq=True)
     bot = MagicMock()
     original = MagicMock(author=bot.user, components=[MagicMock(children=[MagicMock(url=link)])])
     message = MagicMock(reference=MagicMock(resolved=original), content="第二篇怎麼用？")

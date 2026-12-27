@@ -35,9 +35,8 @@
  */
 
 import { useEffect } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { useI18n } from '@/contexts/I18nContext';
 
 /**
  * Loading Screen Component
@@ -46,14 +45,9 @@ import { useI18n } from '@/contexts/I18nContext';
  * This provides visual feedback to users during the authentication process.
  */
 function LoadingScreen() {
-  const { t } = useI18n();
-
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="flex flex-col items-center gap-4">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-border border-t-info"></div>
-        <p className="text-sm text-muted-foreground">{t('auth.verifying')}</p>
-      </div>
+    <div className="flex min-h-screen items-center justify-center bg-background">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
     </div>
   );
 }
@@ -77,8 +71,7 @@ interface ProtectedRouteProps {
  * 2. If not authenticated: Saves current path and redirects to login
  * 3. If authenticated: Renders the protected content
  *
- * The component saves the current pathname to sessionStorage before redirecting,
- * allowing the application to redirect back to the intended page after login.
+ * The login page saves the complete destination for the OAuth callback.
  *
  * @param props - Component props
  * @param props.children - Protected content to render
@@ -87,19 +80,13 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { isAuthenticated, loading } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
 
   useEffect(() => {
-    // Only redirect if we're done loading and user is not authenticated
     if (!loading && !isAuthenticated) {
-      // Save the intended destination URL for post-login redirect
-      // This allows users to be redirected back to where they wanted to go
-      sessionStorage.setItem('redirectAfterLogin', pathname);
-
-      // Redirect to login page
-      router.push('/login');
+      const { pathname, search, hash } = window.location;
+      router.replace(`/login?redirect=${encodeURIComponent(pathname + search + hash)}`);
     }
-  }, [isAuthenticated, loading, pathname, router]);
+  }, [isAuthenticated, loading, router]);
 
   // Show loading screen while checking authentication status
   if (loading) {

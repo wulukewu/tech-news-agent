@@ -170,7 +170,7 @@ export function HistorySidebar({
       </nav>
       <div className="flex-shrink-0 px-3 py-2 border-t">
         <button
-          onClick={() => router.push('/app/chat/conversations')}
+          onClick={() => router.push('/chat/conversations')}
           className="min-h-11 w-full cursor-pointer text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           {t('chat.view-all-conversations')}

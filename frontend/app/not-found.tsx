@@ -17,7 +17,7 @@ export default function NotFound() {
           <Link href="/">{t('pages-404.back-to-home')}</Link>
         </Button>
         <Button asChild variant="outline" className="h-11">
-          <Link href="/app/articles">{t('pages-404.explore-news')}</Link>
+          <Link href="/articles">{t('pages-404.explore-news')}</Link>
         </Button>
       </div>
     </div>

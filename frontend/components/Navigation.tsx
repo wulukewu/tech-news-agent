@@ -39,6 +39,7 @@ import { toast } from '@/lib/toast';
 
 interface NavLink {
   href: string;
+  activePath?: string;
   labelKey: TranslationKey;
   icon: React.ComponentType<{ className?: string }>;
 }
@@ -49,17 +50,17 @@ interface NavGroup {
 }
 
 const navItems: (NavLink | NavGroup)[] = [
-  { href: '/app/today', labelKey: 'nav.today', icon: Home },
-  { href: '/app/articles', labelKey: 'nav.articles', icon: Newspaper },
-  { href: '/app/chat', labelKey: 'nav.chat', icon: MessageSquare },
-  { href: '/app/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
-  { href: '/app/subscriptions', labelKey: 'nav.subscriptions', icon: Rss },
+  { href: '/today', labelKey: 'nav.today', icon: Home },
+  { href: '/articles', labelKey: 'nav.articles', icon: Newspaper },
+  { href: '/chat', labelKey: 'nav.chat', icon: MessageSquare },
+  { href: '/reading-list', labelKey: 'nav.reading-list', icon: BookMarked },
+  { href: '/subscriptions', labelKey: 'nav.subscriptions', icon: Rss },
   {
     labelKey: 'nav.more',
     children: [
-      { href: '/app/learning', labelKey: 'nav.learning-path', icon: Brain },
-      { href: '/app/knowledge-graph', labelKey: 'nav.knowledge-graph', icon: Network },
-      { href: '/app/insights', labelKey: 'nav.insights', icon: Lightbulb },
+      { href: '/learning', labelKey: 'nav.learning-path', icon: Brain },
+      { href: '/knowledge-graph', labelKey: 'nav.knowledge-graph', icon: Network },
+      { href: '/insights', labelKey: 'nav.insights', icon: Lightbulb },
     ],
   },
 ];
@@ -103,15 +104,15 @@ export function Navigation() {
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
 
-  const drawerLink = ({ href, labelKey, icon: Icon }: NavLink) => (
+  const drawerLink = ({ href, activePath = href, labelKey, icon: Icon }: NavLink) => (
     <Link
       key={href}
       href={href}
       onClick={() => setIsDrawerOpen(false)}
-      aria-current={isActive(href) ? 'page' : undefined}
+      aria-current={isActive(activePath) ? 'page' : undefined}
       className={cn(
         'flex min-h-[48px] w-full items-center gap-3 rounded-lg px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        isActive(href) ? activeClass : idleClass
+        isActive(activePath) ? activeClass : idleClass
       )}
     >
       <Icon className="h-5 w-5 flex-shrink-0" />
@@ -235,7 +236,8 @@ export function Navigation() {
                   {user && (
                     <div className="border-t pt-2">
                       {drawerLink({
-                        href: '/app/settings',
+                        href: '/settings/notifications',
+                        activePath: '/settings',
                         labelKey: 'nav.settings',
                         icon: Settings,
                       })}

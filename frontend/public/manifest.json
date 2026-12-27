@@ -40,15 +40,15 @@
   "shortcuts": [
     {
       "name": "文章",
-      "url": "/app/articles"
+      "url": "/articles"
     },
     {
       "name": "閱讀清單",
-      "url": "/app/reading-list"
+      "url": "/reading-list"
     },
     {
       "name": "問答",
-      "url": "/app/chat"
+      "url": "/chat"
     }
   ],
   "screenshots": [],

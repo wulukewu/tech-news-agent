@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import discord
@@ -96,7 +97,9 @@ async def test_all_picks_are_sent_and_remembered():
     assert ok
     view = user.send.await_args.kwargs["view"]
     [link] = [item for item in view.children if getattr(item, "url", None)]
-    assert link.url.endswith("/app/today?" + "&".join(f"digest={p.id}" for p in picks.articles))
+    url = urlsplit(link.url)
+    assert url.path == "/today"
+    assert url.query == "&".join(f"digest={p.id}" for p in picks.articles)
     feedback = next(item for item in view.children if item.custom_id == "discovery_feedback")
     assert len(feedback.options) == 15
     assert feedback.options[0].value == f"more:{picks.articles[0].id}"

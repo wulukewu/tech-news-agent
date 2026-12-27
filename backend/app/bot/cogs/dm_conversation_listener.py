@@ -113,7 +113,8 @@ async def _digest_subject(
     for row in original.components:
         for button in getattr(row, "children", []):
             url = urlsplit(getattr(button, "url", None) or "")
-            if url.path != "/app/today":
+            # Existing Discord messages retain their original guide URLs.
+            if url.path not in ("/today", "/app/today"):
                 continue
             ids = parse_qs(url.query).get("digest", [])
             if not ids:

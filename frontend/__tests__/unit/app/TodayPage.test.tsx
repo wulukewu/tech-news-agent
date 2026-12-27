@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
-import TodayPage from '@/app/app/today/page';
+import TodayPage from '@/app/(protected)/today/page';
 import { fetchToday } from '@/lib/api/articles';
 import { fetchDiscovery, forget, reactToArticle, remember } from '@/lib/api/discovery';
 import { batchUnsubscribe } from '@/lib/api/feeds';
@@ -12,7 +12,7 @@ import type { StackItem } from '@/types/stack';
 const { push, params } = vi.hoisted(() => ({ push: vi.fn(), params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
-  usePathname: () => '/app/today',
+  usePathname: () => '/today',
   useSearchParams: () => params,
 }));
 vi.mock('@/lib/api/articles', () => ({ fetchToday: vi.fn(), fetchReadingGuide: vi.fn() }));
@@ -102,7 +102,7 @@ describe('TodayPage', () => {
     expect(screen.getByText(/9 new articles in the past 2 days/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See all articles' })).toHaveAttribute(
       'href',
-      '/app/articles'
+      '/articles'
     );
   });
 

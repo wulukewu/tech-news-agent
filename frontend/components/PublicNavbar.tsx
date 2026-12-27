@@ -54,7 +54,7 @@ export function PublicNavbar({ showBackButton = false }: PublicNavbarProps) {
 
           {!loading && !showBackButton && (
             <Button asChild className="h-11 rounded-full px-3 sm:px-5">
-              <Link href={isAuthenticated ? '/app' : '/login'}>
+              <Link href={isAuthenticated ? '/today' : '/login'}>
                 {isAuthenticated ? t('nav.open-app') : t('buttons.login')}
               </Link>
             </Button>

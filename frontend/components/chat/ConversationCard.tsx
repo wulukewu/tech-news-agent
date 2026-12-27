@@ -78,7 +78,7 @@ export function ConversationCard({ conversation, onUpdate, onDeleted }: Conversa
         <h2 className="text-sm font-semibold leading-snug">
           {/* The link's ::after covers the row, so buttons stay separate controls */}
           <Link
-            href={`/app/chat/${conversation.id}`}
+            href={`/chat/${conversation.id}`}
             className="line-clamp-2 break-words after:absolute after:inset-0 group-hover:text-primary focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
           >
             {conversation.title}
