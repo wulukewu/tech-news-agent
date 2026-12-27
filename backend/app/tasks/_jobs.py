@@ -26,6 +26,15 @@ async def read_articles_job() -> None:
     except Exception as e:
         logger.error(f"Reading recent articles failed: {e}", exc_info=True)
 
+    # A watch may have arrived during quiet hours, on cooldown or without
+    # a trusted summary. Revisit it on the existing hourly catch-up tick.
+    try:
+        from app.tasks.proactive_recommendation import retry_recent_watches
+
+        await retry_recent_watches()
+    except Exception:
+        logger.exception("Could not check deferred watch alerts")
+
 
 async def version_tracking_job() -> None:
     """Check for technology version updates every 6 hours."""
@@ -74,9 +83,10 @@ async def daily_digest_job() -> None:
         service = DMNotificationService(bot)
         successful = failed = 0
         for discord_id in discord_ids:
-            if await service.send_personalized_digest(discord_id):
+            sent = await service.send_personalized_digest(discord_id)
+            if sent:
                 successful += 1
-            else:
+            elif sent is False:
                 failed += 1
 
         logger.info("Daily digest job completed: %d sent, %d failed", successful, failed)
@@ -118,9 +128,10 @@ async def weekly_digest_job() -> None:
         service = DMNotificationService(bot)
         successful = failed = 0
         for discord_id in discord_ids:
-            if await service.send_personalized_digest(discord_id):
+            sent = await service.send_personalized_digest(discord_id)
+            if sent:
                 successful += 1
-            else:
+            elif sent is False:
                 failed += 1
 
         logger.info("Weekly digest job completed: %d sent, %d failed", successful, failed)
@@ -336,9 +347,10 @@ async def monthly_digest_job() -> None:
         service = DMNotificationService(bot)
         successful = failed = 0
         for discord_id in discord_ids:
-            if await service.send_personalized_digest(discord_id):
+            sent = await service.send_personalized_digest(discord_id)
+            if sent:
                 successful += 1
-            else:
+            elif sent is False:
                 failed += 1
 
         logger.info("Monthly digest job completed: %d sent, %d failed", successful, failed)

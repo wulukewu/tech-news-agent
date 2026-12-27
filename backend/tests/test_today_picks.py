@@ -17,7 +17,7 @@ def row(title="T", category="AI", hours=1, feed=None, guide=None, depth=3):
     return {
         "id": str(uuid4()),
         "title": title,
-        "url": "https://example.com/a",
+        "url": f"https://example.com/{uuid4()}",
         "published_at": (NOW - timedelta(hours=hours)).isoformat(),
         "tinkering_index": depth,
         "ai_summary": "S",

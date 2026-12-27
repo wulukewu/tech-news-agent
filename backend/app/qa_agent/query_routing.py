@@ -94,17 +94,24 @@ _ORDINALS = {c: i for i, c in enumerate("一二三四五六七八九十", start=
 }
 
 
-def referred_index(query: str, count: int) -> int | None:
-    """Position of the single earlier article a follow-up is about, if that is clear."""
-    match = re.search(
-        r"第\s*([一二三四五六七八九十]|\d+)\s*(?:篇|個|則|點|項|條)"
-        r"|\b(first|second|third|fourth|fifth) (?:one|article|item|story)\b",
+def referred_numbers(query: str) -> list[int]:
+    """One-based positions as written, including positions outside the current batch."""
+    matches = re.findall(
+        r"第\s*([一二三四五六七八九十]|\d+)\s*(?:篇|個|則|點|項|條|和|與|、)"
+        r"|\b(first|second|third|fourth|fifth) (?:one|article|item|story|and)\b",
         query,
         re.IGNORECASE,
     )
-    if match:
-        word = (match[1] or match[2]).lower()
-        number = _ORDINALS.get(word) or int(word)
+    return [_ORDINALS.get(word.lower()) or int(word) for cn, en in matches if (word := cn or en)]
+
+
+def referred_index(query: str, count: int) -> int | None:
+    """Position of the single earlier article a follow-up is about, if that is clear."""
+    numbers = referred_numbers(query)
+    if len(numbers) > 1:
+        return None
+    if numbers:
+        number = numbers[0]
         return number - 1 if 1 <= number <= count else None
     return 0 if count == 1 else None
 

@@ -151,7 +151,11 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
     from app.api._qa_helpers import _store_preference
 
     memory = getattr(ctx.decision, "memory_to_record", None) or ctx.query
-    await _store_preference(ctx.user_id, memory)
+    if not await _store_preference(ctx.user_id, memory):
+        return ActionResult(
+            insights=["偏好學習已關閉。想指定推薦內容，可以到「今天」編輯探索記憶。"],
+            intent="other",
+        )
 
     # Trigger background summary update
     from app.services.auto_preference_summary import schedule_preference_summary_update
@@ -177,10 +181,13 @@ async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
         named = await (
             helpers._find_article("id", ctx.article_id)
             if ctx.article_id
-            else helpers._find_article("title", title)
+            else helpers._find_article("title", title or "")
         )
         if named:
             return helpers.ArticleSearchOutcome([named], mode="title")
+        if ctx.article_id:
+            # Never answer a question about an unavailable article from unrelated search hits.
+            return helpers.ArticleSearchOutcome([], mode="title")
     if ctx.previous and refers_back(ctx.query):
         earlier = ctx.previous.articles
         index = referred_index(ctx.query, len(earlier))

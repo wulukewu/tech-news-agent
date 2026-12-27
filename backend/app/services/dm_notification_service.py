@@ -7,14 +7,19 @@ DM 通知服務
 import asyncio
 import logging
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import discord
 
-from app.core.config import settings
+from app.core.config import get_settings
 from app.core.exceptions import SupabaseServiceError
 from app.schemas.article import ArticleSchema
+from app.services.discovery import TOPICS
+from app.services.discovery_delivery import reserve
+from app.services.quiet_hours_service import QuietHoursService
 from app.services.stack_service import StackAlert, StackItem, describe, get_stack, news
 from app.services.supabase_service import SupabaseService
 from app.services.today_picks import TodayPick, TodayPicks, get_today_picks
@@ -28,8 +33,10 @@ class DigestActionsView(discord.ui.View):
     def __init__(
         self,
         articles: list[ArticleSchema],
-        supabase_service: SupabaseService = None,
+        supabase_service: SupabaseService,
         llm_service=None,
+        *,
+        learning_enabled: bool = True,
     ):
         super().__init__(timeout=None)
 
@@ -54,11 +61,30 @@ class DigestActionsView(discord.ui.View):
         deep_dive_select.row = 2
         self.add_item(deep_dive_select)
 
+        # Routed by custom_id in the bot so old digests still work after restart.
+        reactions = [("more", "多看這類"), ("less", "少看這類")] if learning_enabled else []
+        reactions.append(("skip", "已知道"))
+        self.add_item(
+            discord.ui.Select(
+                custom_id="discovery_feedback",
+                placeholder="調整之後的推薦",
+                row=3,
+                options=[
+                    discord.SelectOption(
+                        label=f"{i}. {label} · {article.title}"[:100],
+                        value=f"{reaction}:{article.id}",
+                    )
+                    for i, article in enumerate(articles, 1)
+                    for reaction, label in reactions
+                ],
+            )
+        )
+
 
 # How far back each digest looks, in days
 DIGEST_WINDOWS = {"daily": (2, 4), "weekly": (7,), "monthly": (30,)}
 MAX_ALERTS = 6
-_DIGEST_TITLES = {"daily": "今天重點", "weekly": "本週重點", "monthly": "本月重點"}
+_DIGEST_TITLES = {"daily": "今天重點", "weekly": "本週重點", "monthly": "本月重點", "watch": "你在等的消息"}
 # The depth setting has four levels, articles have five
 _MIN_DEPTH = {"basic": 1, "intermediate": 3, "advanced": 4, "expert": 5}
 
@@ -67,15 +93,72 @@ def _digest_settings(client: Any, user_id: str) -> tuple[str, int]:
     """How often this user wants a digest, and the lowest article depth to include."""
     rows = (
         client.table("user_notification_preferences")
-        .select("frequency, tech_depth_enabled, tech_depth_threshold")
+        .select("frequency, dm_enabled, tech_depth_enabled, tech_depth_threshold")
         .eq("user_id", user_id)
         .execute()
     ).data
     if not rows:
         return "weekly", 1
     row = rows[0]
+    if not row.get("dm_enabled", True):
+        return "disabled", 1
     depth = _MIN_DEPTH.get(row.get("tech_depth_threshold"), 1) if row["tech_depth_enabled"] else 1
     return row["frequency"], depth
+
+
+async def delivery_settings(supabase: SupabaseService, user_id: UUID | str) -> tuple[str, int]:
+    """Recheck both notification switches and quiet hours at send time. Fail closed."""
+    client: Any = supabase.client
+
+    def read() -> tuple[str, int]:
+        rows = (
+            client.table("users")
+            .select("dm_notifications_enabled")
+            .eq("id", str(user_id))
+            .execute()
+            .data
+        )
+        if not rows or not rows[0]["dm_notifications_enabled"]:
+            return "disabled", 1
+        return _digest_settings(client, str(user_id))
+
+    frequency, depth = await asyncio.to_thread(read)
+    if frequency not in DIGEST_WINDOWS:
+        return "disabled", depth
+    quiet, _ = await QuietHoursService(supabase).is_in_quiet_hours(UUID(str(user_id)), strict=True)
+    return ("disabled" if quiet else frequency), depth
+
+
+def digest_view(
+    picks: Sequence[TodayPick], supabase: SupabaseService, *, learning_enabled: bool = True
+) -> discord.ui.View:
+    articles = [
+        ArticleSchema(
+            id=pick.id,
+            title=pick.title,
+            url=pick.url,
+            raw_url=None,
+            feed_id=pick.feed_id,
+            feed_name=pick.feed_name,
+            category=pick.category,
+            tinkering_index=pick.tinkering_index,
+            ai_summary=pick.ai_summary,
+        )
+        for pick in picks
+    ]
+    view = (
+        DigestActionsView(articles, supabase, learning_enabled=learning_enabled)
+        if articles
+        else discord.ui.View(timeout=None)
+    )
+    link = f"{get_settings().frontend_url.rstrip('/')}/app/today"
+    if articles:
+        link += "?" + urlencode([("digest", str(article.id)) for article in articles])
+    view.add_item(discord.ui.Button(label="看這批導讀與提問" if articles else "查看我的技術", url=link, row=4))
+    # All four selects are dispatched by TechNewsBot.on_interaction. Serialize
+    # their components without registering a second, per-message callback.
+    view.stop()
+    return view
 
 
 def _point(pick: TodayPick) -> str:
@@ -85,13 +168,29 @@ def _point(pick: TodayPick) -> str:
     return text if len(text) <= 120 else text[:119] + "…"
 
 
-def _why(pick: TodayPick) -> str | None:
+def digest_reason(pick: TodayPick) -> str | None:
     if pick.reason and pick.reason.kind == "stack":
         return f"你在用 {pick.reason.value}"
     if pick.reason and pick.reason.kind == "goal":
         return f"和你的學習目標「{pick.reason.value}」有關"
     if pick.reason and pick.reason.kind == "saved":
         return f"你存過 {pick.reason.count} 篇這類文章"
+    if pick.reason:
+        reason = pick.reason
+        term = discord.utils.escape_markdown(reason.value)
+        why = {
+            "topic": f"你選的主題：{TOPICS.get(reason.value, term)}",
+            "interest": f"你想多看「{term}」",
+            "focus": f"你最近在研究「{term}」",
+            "background": f"和你的背景「{term}」有關",
+            "watch": f"你追蹤的「{term}」有發布消息",
+            "open_source": f"你在等「{term}」開源",
+            "feedback": f"你多次想看更多「{term}」文章",
+            "coverage": f"{reason.count} 個訂閱來源都在談這件事",
+            "explore": "換個領域試讀，這篇已整理好導讀",
+        }.get(reason.kind)
+        if why:
+            return why
     audience = (pick.reading_guide or {}).get("audience")
     return f"適合：{audience}" if audience else None
 
@@ -104,12 +203,14 @@ def digest_embed(
     blocks = []
     if stack:
         lines = [f"- {describe(item, alert)}" for item, alert in stack[:MAX_ALERTS]]
-        blocks.append("**影響你在用的技術**\n" + "\n".join(lines))
+        blocks.append(("**影響你在用的技術**\n" + "\n".join(lines))[:950])
     for number, pick in enumerate(picks.articles, start=1):
-        title = discord.utils.escape_markdown(pick.title[:150]).replace("[", "(").replace("]", ")")
-        lines = [f"**{number}. [{title}]({pick.url})**", _point(pick)]
-        if why := _why(pick):
-            lines.append(f"-# {why}")
+        title = discord.utils.escape_markdown(pick.title).replace("[", "(").replace("]", ")")[:150]
+        # Do not cut off a later story that will be recorded as delivered.
+        link = f"[{title}]({pick.url})" if len(str(pick.url)) <= 200 else title
+        lines = [f"**{number}. {link}**", _point(pick)]
+        if why := digest_reason(pick):
+            lines.append(f"-# {why[:120]}")
         blocks.append("\n".join(line for line in lines if line))
     embed = discord.Embed(
         title=_DIGEST_TITLES.get(frequency, "技術文章重點"),
@@ -117,7 +218,7 @@ def digest_embed(
         color=discord.Color.green(),
     )
     if picks.articles:
-        embed.set_footer(text=f"從 {picks.total} 篇新文章挑出 {len(picks.articles)} 篇")
+        embed.set_footer(text=f"從 {picks.total} 篇新文章挑出 {len(picks.articles)} 篇。回覆這則私訊並指定篇數即可提問。")
     return embed
 
 
@@ -165,6 +266,8 @@ class DMNotificationService:
                     success = await self.send_personalized_digest(discord_id)
                     if success:
                         stats["successful"] += 1
+                    elif success is None:
+                        stats["disabled"] += 1
                     else:
                         stats["failed"] += 1
                 except Exception as e:
@@ -185,79 +288,74 @@ class DMNotificationService:
             logger.error(f"Unexpected error in send_weekly_digest_to_all_users: {e}", exc_info=True)
             return stats
 
-    async def send_personalized_digest(self, discord_id: str) -> bool:
+    async def send_personalized_digest(
+        self, discord_id: str, *, watch_ids: set[str] | None = None, watch_days: int | None = None
+    ) -> bool | None:
         """Send one user the same picks as the Today page, minus what was sent before.
 
-        Returns False only when something went wrong; having nothing new is fine.
+        True means sent, False failed, and None means deliberately skipped.
         """
+        if not get_settings().enable_dm_listener:
+            return None
         if not discord_id.isdigit():
             logger.warning(f"Invalid discord_id format: {discord_id}, skipping")
             return False
         try:
-            user = await self.bot.fetch_user(int(discord_id))
-            if not user:
-                logger.warning(f"User {discord_id} not found")
-                return False
-
             supabase = SupabaseService()
             user_id = await supabase.get_or_create_user(discord_id)
-            frequency, min_depth = await asyncio.to_thread(
-                _digest_settings, supabase.client, str(user_id)
-            )
+            frequency, min_depth = await delivery_settings(supabase, user_id)
+            if frequency == "disabled":
+                return None
+            watching = watch_days is not None or watch_ids is not None
+            if watching:
+                frequency = "watch"
             picks = await asyncio.to_thread(
                 get_today_picks,
                 supabase.client,
                 str(user_id),
-                windows=DIGEST_WINDOWS.get(frequency, (7,)),
+                windows=DIGEST_WINDOWS.get(frequency, (watch_days or 2,)),
                 for_digest=True,
                 min_depth=min_depth,
+                watch_ids=watch_ids,
+                watch_only=watching,
             )
-            stack = news(
-                await get_stack(supabase.client, str(user_id)),
-                days=1 if frequency == "daily" else DIGEST_WINDOWS.get(frequency, (7,))[-1],
-            )
+            stack = []
+            if not watching:
+                stack = news(
+                    await get_stack(supabase.client, str(user_id)),
+                    days=1 if frequency == "daily" else DIGEST_WINDOWS[frequency][-1],
+                )
             if not picks.articles and not stack:
                 logger.info(f"No articles found for user {discord_id}, skipping DM")
-                return True
+                return None
 
-            articles = [
-                ArticleSchema(
-                    id=pick.id,
-                    title=pick.title,
-                    url=pick.url,
-                    feed_id=pick.feed_id,
-                    feed_name=pick.feed_name,
-                    category=pick.category,
-                    tinkering_index=pick.tinkering_index,
-                    ai_summary=pick.ai_summary,
-                )
-                for pick in picks.articles
-            ]
-            view = (
-                DigestActionsView(articles, supabase_service=supabase)
-                if articles
-                else discord.ui.View(timeout=None)
-            )
-            view.add_item(
-                discord.ui.Button(
-                    label="在網站看導讀",
-                    url=f"{settings.frontend_url.rstrip('/')}/app/today",
-                    row=3,
-                )
-            )
-            try:
-                await user.send(embed=digest_embed(picks, frequency, stack), view=view)
-            except discord.HTTPException as e:
-                logger.warning(f"Cannot send DM to user {discord_id}: {e}")
-                await self._record(user_id, len(articles), error=str(e))
+            user = await self.bot.fetch_user(int(discord_id))
+            if not user:
                 return False
-            await self._record(user_id, len(articles))
+            stories = {str(p.id): p.related_ids for p in picks.articles}
             try:
-                await supabase.record_sent_articles(
-                    discord_id, [str(article.id) for article in articles], frequency
-                )
+                async with reserve(supabase.client, str(user_id), frequency, stories) as won:
+                    picks.articles = [p for p in picks.articles if str(p.id) in won]
+                    if not picks.articles and not stack:
+                        return None
+                    await user.send(
+                        embed=digest_embed(picks, frequency, stack),
+                        view=digest_view(
+                            picks.articles, supabase, learning_enabled=picks.learning_enabled
+                        ),
+                    )
             except Exception as e:
-                logger.error(f"Failed to record sent articles for {discord_id}: {e}", exc_info=True)
+                logger.warning(f"Cannot send DM to user {discord_id}: {e}")
+                await self._record(user_id, len(picks.articles), frequency, error=str(e))
+                return False
+            await self._record(user_id, len(picks.articles), frequency)
+            if watching:
+                try:
+                    supabase.client.table("users").update(
+                        {"last_proactive_dm_at": datetime.now(UTC).isoformat()}
+                    ).eq("id", str(user_id)).execute()
+                except Exception:
+                    logger.exception("Failed to update the watch cooldown")
             logger.info(f"Successfully sent digest DM to user {discord_id}")
             return True
         except Exception as e:
@@ -265,7 +363,7 @@ class DMNotificationService:
             return False
 
     @staticmethod
-    async def _record(user_id: UUID, count: int, error: str | None = None) -> None:
+    async def _record(user_id: UUID, count: int, frequency: str, error: str | None = None) -> None:
         from app.services.notification_history_service import (
             NotificationChannel,
             NotificationHistoryService,
@@ -279,7 +377,7 @@ class DMNotificationService:
                 channel=NotificationChannel.DISCORD.value,
                 status=status.value,
                 content=f"Digest with {count} articles",
-                feed_source="weekly_digest",
+                feed_source="watch" if frequency == "watch" else f"{frequency}_digest",
                 error_message=error,
             )
         except Exception as e:

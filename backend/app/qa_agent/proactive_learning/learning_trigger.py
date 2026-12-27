@@ -68,33 +68,42 @@ class LearningTrigger:
                 self.supabase.client.table("preference_model")
                 .select("*")
                 .eq("user_id", user_id)
-                .single()
                 .execute()
             )
             if resp.data:
                 # Reset weekly counter if needed
-                row = resp.data
+                row: Any = resp.data[0]
                 week_reset = row.get("week_reset_at")
-                if week_reset:
-                    reset_dt = datetime.fromisoformat(week_reset)
-                    if datetime.now(UTC) > reset_dt + timedelta(weeks=1):
-                        self.supabase.client.table("preference_model").update(
-                            {
-                                "conversations_this_week": 0,
-                                "week_reset_at": datetime.now(UTC).isoformat(),
-                            }
-                        ).eq("user_id", user_id).execute()
-                        row["conversations_this_week"] = 0
+                if not week_reset or datetime.now(UTC) > datetime.fromisoformat(
+                    week_reset
+                ) + timedelta(weeks=1):
+                    self.supabase.client.table("preference_model").update(
+                        {
+                            "conversations_this_week": 0,
+                            "week_reset_at": datetime.now(UTC).isoformat(),
+                        }
+                    ).eq("user_id", user_id).execute()
+                    row["conversations_this_week"] = 0
                 return row
         except Exception as exc:
             logger.warning("Failed to fetch preference_model row for user %s: %s", user_id, exc)
+            return {"learning_enabled": False}
         # Create default row
         try:
-            self.supabase.client.table("preference_model").upsert(
-                {"user_id": user_id, "week_reset_at": datetime.now(UTC).isoformat()}
-            ).execute()
+            created = (
+                self.supabase.client.table("preference_model")
+                .upsert(
+                    {"user_id": user_id, "week_reset_at": datetime.now(UTC).isoformat()},
+                    on_conflict="user_id",
+                    ignore_duplicates=True,
+                )
+                .execute()
+            )
+            if not created.data:
+                return {"learning_enabled": False}
         except Exception as exc:
             logger.warning("Could not upsert preference_model: %s", exc)
+            return {"learning_enabled": False}
         return {
             "learning_enabled": True,
             "conversations_this_week": 0,

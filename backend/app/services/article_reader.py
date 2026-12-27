@@ -8,6 +8,7 @@ when they are fetched; older ones the first time somebody asks.
 import asyncio
 import json
 import re
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from openai import APIConnectionError, APITimeoutError, RateLimitError
@@ -26,6 +27,8 @@ from app.services.article_content import (
     linked_url,
 )
 from app.services.article_depth import depth_index
+from app.services.discovery import Instruction
+from app.services.discovery_matching import match
 from app.services.llm_service import LLMService
 
 logger = get_logger(__name__)
@@ -277,25 +280,64 @@ async def read_articles(llm: LLMService, articles: list[ArticleSchema]) -> None:
         )
 
 
+def _prioritize(client: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Spend the existing catch-up budget on requested articles first.
+
+    The reading itself is shared: no private memory is sent to the model.
+    """
+    feeds = {row["feed_id"] for row in rows if row.get("feed_id")}
+    if not feeds:
+        return rows
+    try:
+        instructions = (
+            client.table("discovery_memories")
+            .select("term, kind, expires_at, users!inner(user_subscriptions!inner(feed_id))")
+            .in_("users.user_subscriptions.feed_id", sorted(feeds))
+            .in_("kind", ["watch", "open_source", "focus", "interest"])
+            .order("updated_at", desc=True)
+            .limit(500)
+            .execute()
+        ).data
+        by_feed: dict[str, list[Instruction]] = {feed: [] for feed in feeds}
+        now = datetime.now(UTC)
+        for row in instructions:
+            if row["expires_at"] and datetime.fromisoformat(row["expires_at"]) <= now:
+                continue
+            item = Instruction(kind=row["kind"], term=row["term"])
+            for source in row["users"]["user_subscriptions"]:
+                by_feed[source["feed_id"]].append(item)
+
+        def priority(article: dict[str, Any]) -> int:
+            hit = match(by_feed[article["feed_id"]], article)
+            if not hit:
+                return 2
+            return 0 if hit.kind in ("watch", "open_source") else 1
+
+        return sorted(rows, key=priority)
+    except Exception:
+        logger.warning("Discovery unavailable; reading newest articles first")
+        return rows
+
+
 async def read_recent_articles(client: Any, limit: int = CATCH_UP_PER_HOUR) -> int:
-    """Read articles that have no guide yet, newest first.
+    """Read articles that have no guide yet, preferring explicit requests.
 
     Returns how many were read. Stops when the background share of the quota is used up.
     """
     mark_background()
     rows = (
         client.table("articles")
-        .select("id")
+        .select("id,feed_id,title,ai_summary,published_at")
         # No guide, or one made the old way
         .or_(
             f"reading_guide.is.null,reading_guide->version.is.null,reading_guide->version.lt.{GUIDE_VERSION}"
         )
         .order("published_at", desc=True, nullsfirst=False)
-        .limit(limit * 4)  # some pages cannot be read, which costs no quota
+        .limit(limit * 20)
         .execute()
     ).data
     read = 0
-    for row in rows:
+    for row in (await asyncio.to_thread(_prioritize, client, rows))[: limit * 4]:
         try:
             guide = await get_guide(client, row["id"])
         except AIBusyError:
