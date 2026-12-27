@@ -295,7 +295,6 @@ async def get_scheduler_health() -> dict:
         "articles_processed": articles_processed,
         "failed_operations": failed_operations,
         "total_operations": total_operations,
-        # Pipeline observability (final-project minimal version, 2026-12-25)
         "last_run": dict(_scheduler_health.get("last_run", {})),
         "totals": dict(_scheduler_health.get("totals", {})),
         "consecutive_zero_insert_runs": _scheduler_health.get("consecutive_zero_insert_runs", 0),

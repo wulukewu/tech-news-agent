@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 import pytest
 
 from app.core.pipeline_guard import (
-    batch_accounting_closes,
     next_consecutive_zero_run,
     should_alert_zero_output,
 )
@@ -206,22 +205,3 @@ def test_reprocess_only_run_does_not_alarm():
     assert stats["reprocessed"] == 7
     assert _scheduler_health["totals"]["reprocessed"] == 7
     assert _scheduler_health["consecutive_zero_insert_runs"] == 0
-
-
-# ---------------------------------------------------------------------------
-# conservation check helper
-
-
-def test_batch_accounting_closes_on_complete_fates():
-    assert batch_accounting_closes(
-        fetched_count=40, analysis_success_count=36, analysis_failed_count=4
-    )
-
-
-def test_batch_accounting_detects_swallowed_articles():
-    assert (
-        batch_accounting_closes(
-            fetched_count=40, analysis_success_count=36, analysis_failed_count=0
-        )
-        is False
-    )

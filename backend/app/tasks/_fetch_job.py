@@ -50,9 +50,7 @@ _scheduler_health = {
     # Articles analyzed but dropped because DB insertion exhausted retries;
     # recovery path is RSS re-feed (they look new next cycle) or Stage 2.5.
     "last_unpersisted_articles": 0,
-    # --- pipeline observability (final-project minimal version, 2026-12-25) ---
-    # Per-run batch accounting; zero-output alarm closes the silent-data-loss
-    # window that produced the Aug-Dec 2026 outage.
+    # Per-run accounting, see record_run_outcome
     "last_run": {},
     "totals": {
         "runs": 0,
@@ -385,9 +383,7 @@ async def background_fetch_job():
                 # Filter out articles without tinkering_index (LLM analysis failed)
                 valid_articles = [a for a in analyzed_articles if a.tinkering_index is not None]
                 skipped_count = len(analyzed_articles) - len(valid_articles)
-                # Analysis failures are counted explicitly, never folded into
-                # generic skips: an invisible filter is how silent data loss
-                # hid for four months in 2026 (final-project observability).
+                # Dropped articles must stay visible in the health figures
                 total_analysis_failed += skipped_count
                 if skipped_count > 0:
                     logger.warning(

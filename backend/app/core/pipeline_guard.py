@@ -1,10 +1,8 @@
 """Zero-output detection for the fetch pipeline (silent data loss guard).
 
-Context: the production outage of Aug-Dec 2026 (four months of "healthy"
-scheduler with zero article insertions) showed that liveness probes cannot
-detect a batch pipeline that drops its payload when an upstream dependency
-fails. The minimal countermeasure agreed on is per-run batch accounting in
-scheduler health plus an explicit zero-output alarm condition:
+From 2026-08-17 to 2026-12-02 every article failed AI analysis and was dropped
+while the scheduler reported success. Each run is now accounted for in the
+scheduler health, with an explicit alarm condition:
 
     new articles exist AND zero rows persisted -> critical signal
 
@@ -37,18 +35,3 @@ def next_consecutive_zero_run(
     if should_alert_zero_output(new_article_count, inserted_count):
         return current_count + 1
     return 0
-
-
-def batch_accounting_closes(
-    fetched_count: int,
-    analysis_success_count: int,
-    analysis_failed_count: int,
-    intentionally_skipped_count: int = 0,
-) -> bool:
-    """Conservation check: every fetched article must have an accounted fate.
-
-    True when ``analysis_success + analysis_failed + skipped`` explains all
-    fetched articles. Mismatch means some stage silently swallowed items.
-    """
-    accounted = analysis_success_count + analysis_failed_count + intentionally_skipped_count
-    return fetched_count == accounted
