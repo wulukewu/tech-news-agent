@@ -50,10 +50,96 @@ _scheduler_health = {
     # Articles analyzed but dropped because DB insertion exhausted retries;
     # recovery path is RSS re-feed (they look new next cycle) or Stage 2.5.
     "last_unpersisted_articles": 0,
+    # Per-run accounting, see record_run_outcome
+    "last_run": {},
+    "totals": {
+        "runs": 0,
+        "fetched_new": 0,
+        "inserted": 0,
+        "insert_updated": 0,
+        "insert_failed": 0,
+        "analysis_failed": 0,
+        "reprocessed": 0,
+    },
+    "consecutive_zero_insert_runs": 0,
+    "last_successful_insert_at": None,
 }
 
 # Track feed changes between executions (Requirement 16.5)
 _last_feed_urls = set()
+
+
+def record_run_outcome(
+    *,
+    fetched_new: int,
+    inserted: int,
+    insert_updated: int,
+    insert_failed: int,
+    analysis_failed: int,
+    reprocessed: int,
+    execution_time: datetime | None = None,
+) -> dict:
+    """Account one finished fetch run into ``_scheduler_health``.
+
+    Adds per-run stats, accumulates totals, maintains the consecutive
+    zero-insert streak, and emits the zero-output critical signal:
+    new articles were ingested yet nothing was persisted (the Aug-Dec 2026
+    outage signature). Pure bookkeeping — safe to call on empty runs.
+    """
+    from app.core.pipeline_guard import (
+        next_consecutive_zero_run,
+        should_alert_zero_output,
+    )
+
+    stats = {
+        "fetched_new": fetched_new,
+        "inserted": inserted,
+        "insert_updated": insert_updated,
+        "insert_failed": insert_failed,
+        "analysis_failed": analysis_failed,
+        "reprocessed": reprocessed,
+    }
+    _scheduler_health["last_run"] = stats
+    _scheduler_health["last_execution_time"] = execution_time or datetime.now(UTC)
+    _scheduler_health["last_articles_processed"] = fetched_new
+    _scheduler_health["last_failed_operations"] = insert_failed + analysis_failed
+    _scheduler_health["last_total_operations"] = fetched_new
+
+    totals = _scheduler_health["totals"]
+    totals["runs"] += 1
+    for key in (
+        "fetched_new",
+        "inserted",
+        "insert_updated",
+        "insert_failed",
+        "analysis_failed",
+        "reprocessed",
+    ):
+        totals[key] += int(stats.get(key, 0) or 0)
+
+    if inserted > 0:
+        _scheduler_health["consecutive_zero_insert_runs"] = 0
+        _scheduler_health["last_successful_insert_at"] = _scheduler_health[
+            "last_execution_time"
+        ].isoformat()
+    else:
+        _scheduler_health["consecutive_zero_insert_runs"] = next_consecutive_zero_run(
+            _scheduler_health["consecutive_zero_insert_runs"], fetched_new, inserted
+        )
+
+    if should_alert_zero_output(fetched_new, inserted):
+        logger.critical(
+            "zero_output_batch: new articles ingested but none persisted "
+            "(silent data loss signature)",
+            extra={
+                "fetched_new": fetched_new,
+                "inserted": inserted,
+                "analysis_failed": analysis_failed,
+                "insert_failed": insert_failed,
+                "consecutive_zero_insert_runs": _scheduler_health["consecutive_zero_insert_runs"],
+            },
+        )
+    return stats
 
 
 async def background_fetch_job():
@@ -229,6 +315,17 @@ async def background_fetch_job():
         # If no new articles and no re-processing, job is complete
         if not new_articles and total_reprocessed == 0:
             logger.info("No new articles found and no re-processing needed. Job completed.")
+            # Record the idle run so pipeline accounting sees "no work" cycles
+            # distinct from zero-output failures.
+            record_run_outcome(
+                fetched_new=0,
+                inserted=0,
+                insert_updated=0,
+                insert_failed=0,
+                analysis_failed=0,
+                reprocessed=0,
+                execution_time=datetime.now(UTC),
+            )
             return
 
         # Stage 3 & 4: Process articles in batches (only if there are new articles)
@@ -240,6 +337,7 @@ async def background_fetch_job():
         total_inserted = 0
         total_updated = 0
         total_failed = 0
+        total_analysis_failed = 0
         num_batches = 0
 
         # Only process batches if there are new articles
@@ -285,8 +383,13 @@ async def background_fetch_job():
                 # Filter out articles without tinkering_index (LLM analysis failed)
                 valid_articles = [a for a in analyzed_articles if a.tinkering_index is not None]
                 skipped_count = len(analyzed_articles) - len(valid_articles)
+                # Dropped articles must stay visible in the health figures
+                total_analysis_failed += skipped_count
                 if skipped_count > 0:
-                    logger.info(f"Skipped {skipped_count} articles without tinkering_index")
+                    logger.warning(
+                        f"Skipped {skipped_count} articles without tinkering_index "
+                        f"(counted as analysis_failed)"
+                    )
 
                 # Generate embeddings in batch for articles that don't have one
                 articles_needing_embedding = [a for a in valid_articles if not a.embedding]
@@ -563,10 +666,15 @@ async def background_fetch_job():
                 )
 
         # Update health tracking (Requirement 10.2, 10.3, 10.4)
-        _scheduler_health["last_execution_time"] = job_end_time
-        _scheduler_health["last_articles_processed"] = total_articles
-        _scheduler_health["last_failed_operations"] = total_failed
-        _scheduler_health["last_total_operations"] = total_articles
+        record_run_outcome(
+            fetched_new=total_articles,
+            inserted=total_inserted,
+            insert_updated=total_updated,
+            insert_failed=total_failed,
+            analysis_failed=total_analysis_failed,
+            reprocessed=total_reprocessed,
+            execution_time=job_end_time,
+        )
 
     except SupabaseServiceError as e:
         # Database errors are already logged in retry loops above
