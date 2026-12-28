@@ -1,6 +1,6 @@
 import { renderWithProviders as render, screen, fireEvent } from '@/__tests__/utils/test-utils';
 import { ArticleCard } from '@/components/ArticleCard';
-import type { Article } from '@/types/article';
+import type { Article, ReadingGuide } from '@/types/article';
 
 describe('ArticleCard', () => {
   const mockArticle: Article = {
@@ -87,5 +87,50 @@ describe('ArticleCard', () => {
     render(<ArticleCard article={articleWithoutDate} />);
 
     expect(screen.getByText(/recently added/i)).toBeInTheDocument();
+  });
+
+  describe('with a reading guide', () => {
+    const guide: ReadingGuide = {
+      basis: 'full',
+      verdict: 'The verdict',
+      points: ['First point'],
+      prerequisites: [],
+      audience: null,
+      section: null,
+      section_reason: null,
+    };
+    const article = { ...mockArticle, readingGuide: guide };
+
+    it.each(['mobile', 'desktop', 'lead', 'pick'] as const)(
+      'opens the guide from the title and keeps the original one click away (%s)',
+      (layout) => {
+        render(<ArticleCard article={article} layout={layout} showAnalysisButton />);
+
+        const title = screen.getByRole('button', { name: 'Test Article Title' });
+        expect(title).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(title);
+        expect(screen.getByText('First point')).toBeInTheDocument();
+        expect(title).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: 'AI guide' })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        );
+        for (const link of screen.getAllByRole('link', { name: /read original/i })) {
+          expect(link).toHaveAttribute('href', mockArticle.url);
+          expect(link).toHaveAttribute('target', '_blank');
+        }
+
+        fireEvent.click(title);
+        expect(screen.queryByText('First point')).not.toBeInTheDocument();
+      }
+    );
+
+    it('keeps the title a link where there is no guide to open', () => {
+      render(<ArticleCard article={article} layout="compact" showAnalysisButton />);
+      expect(screen.getByRole('link', { name: 'Test Article Title' })).toHaveAttribute(
+        'href',
+        mockArticle.url
+      );
+    });
   });
 });
