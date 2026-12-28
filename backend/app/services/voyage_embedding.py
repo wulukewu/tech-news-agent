@@ -54,6 +54,7 @@ async def embed_texts(texts: list[str]) -> list[list[float] | None]:
             data = resp.json()["data"]
             # data is sorted by index
             return [item["embedding"] for item in sorted(data, key=lambda x: x["index"])]
-    except Exception as exc:
-        logger.warning("Voyage batch embedding failed: %s", exc)
+    except Exception:
+        # Articles are stored anyway and stay out of vector search until the backfill.
+        logger.exception("Voyage batch embedding failed for %d texts", len(texts))
         return [None] * len(texts)

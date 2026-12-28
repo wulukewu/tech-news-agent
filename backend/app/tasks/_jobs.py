@@ -36,6 +36,22 @@ async def read_articles_job() -> None:
         logger.exception("Could not check deferred watch alerts")
 
 
+async def embedding_backfill_job() -> None:
+    """Every hour: embed articles that were stored without an embedding."""
+    from app.services.embedding_backfill import backfill_missing_embeddings
+
+    try:
+        client = SupabaseService(validate_connection=False).client
+        updated, attempted = await backfill_missing_embeddings(client)
+    except Exception:
+        logger.exception("Embedding backfill failed")
+        return
+    if updated < attempted:
+        logger.error(f"Embedding backfill: only {updated} of {attempted} articles updated")
+    elif attempted:
+        logger.info(f"Embedding backfill: {updated} articles updated")
+
+
 async def version_tracking_job() -> None:
     """Check for technology version updates every 6 hours."""
     logger.info("Starting version tracking job...")
