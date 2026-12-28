@@ -20,6 +20,7 @@ from app.services.notion_service import (
 from app.services.rss_service import RSSService as RSSService  # noqa: F401 - re-export for tests
 from app.services.supabase_service import SupabaseService
 from app.tasks._jobs import (
+    embedding_backfill_job,
     preference_summary_job,
     proactive_learning_job,
     read_articles_job,
@@ -131,6 +132,12 @@ def setup_scheduler():
             CronTrigger(minute=20, timezone=scheduler_tz),
             "read_articles",
             "Read Recent Articles",
+        ),
+        (
+            embedding_backfill_job,
+            CronTrigger(minute=40, timezone=scheduler_tz),
+            "embedding_backfill",
+            "Missing Embedding Backfill",
         ),
         (
             cleanup_token_blacklist,
