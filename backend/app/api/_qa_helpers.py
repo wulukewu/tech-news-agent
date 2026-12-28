@@ -226,7 +226,7 @@ class ArticleSearchOutcome:
         outside_subscriptions: bool = False,
     ):
         self.articles = articles
-        # 'vector' | 'keyword' | 'recent' | 'title' | 'previous'
+        # 'vector' | 'keyword' | 'recent' | 'title' | 'previous' | 'subject'
         self.mode = mode
         self.outside_subscriptions = outside_subscriptions
 
@@ -816,7 +816,9 @@ def _previous_answer(newest_first: List[Dict[str, Any]]) -> Optional["PreviousAn
             return None
         asked = next((m for m in newest_first[index + 1 :] if m.get("role") == "user"), {})
         answer = metadata.get("answer") or "\n".join(metadata.get("insights") or [])
-        return PreviousAnswer(asked.get("content") or "", answer, articles)
+        return PreviousAnswer(
+            asked.get("content") or "", answer, articles, metadata.get("search_mode")
+        )
     return None
 
 
