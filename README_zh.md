@@ -12,8 +12,8 @@
 
 ### AI 驅動智慧
 
-- 智慧評分：使用 Groq（Llama 3.1 8B）評估技術深度
-- AI 摘要：使用 Llama 3.3 70B 生成簡潔摘要
+- 智慧評分：使用 Groq（預設 Qwen3.8 27B）評估技術深度
+- AI 摘要：以同一個模型生成簡潔摘要與導讀
 - 個人化推薦：從你的評分中學習，推薦相關內容
 - 深度分析：按需提供詳細技術解析
 - QA Agent：完整的對話式問答系統，支援向量搜尋、多輪記憶和用戶偏好學習
@@ -30,7 +30,7 @@
 
 ### 彈性排程
 
-- 自動抓取：可設定的背景排程器（預設：每 6 小時）
+- 自動抓取：可設定的背景排程器（預設：每小時）
 - 每用戶動態排程：每位用戶的通知遵循自己的排程和時區
 - 手動觸發：透過網頁、Discord 或 API 即時刷新文章
 - 智慧通知：DM 傳送，支援重複防止和靜音時段
@@ -51,6 +51,7 @@
 1. Supabase 帳號 — https://supabase.com
 2. Discord Bot（可選）— https://discord.com/developers/applications
 3. Groq API 金鑰 — https://console.groq.com
+4. Voyage AI API 金鑰 — https://dash.voyageai.com
 
 ### 安裝
 
@@ -141,6 +142,9 @@ SUPABASE_KEY=your-service-role-key
 # Groq AI
 GROQ_API_KEY=your-groq-api-key
 
+# Voyage AI（語意搜尋用的文章向量）
+VOYAGE_API_KEY=your-voyage-api-key
+
 # JWT 認證配置
 JWT_SECRET=your-secret-key-here   # openssl rand -hex 32
 JWT_ALGORITHM=HS256
@@ -163,7 +167,7 @@ DISCORD_TOKEN=your-bot-token
 DISCORD_CHANNEL_ID=your-channel-id
 
 # 排程器
-SCHEDULER_CRON=0 */6 * * *
+SCHEDULER_CRON=0 * * * *
 SCHEDULER_TIMEZONE=Asia/Taipei
 
 # 應用程式
@@ -245,82 +249,91 @@ LOG_LEVEL=INFO
 
 ### 認證
 ```
-POST /api/auth/discord/login
-POST /api/auth/discord/callback
+GET  /api/auth/discord/login
+GET  /api/auth/discord/callback
 GET  /api/auth/me
+POST /api/auth/logout
 ```
 
 ### 文章
 ```
-GET  /api/articles
+GET  /api/articles/today
+GET  /api/articles/me
 GET  /api/articles/{id}
-POST /api/articles/{id}/analyze
+POST /api/articles/{id}/guide
 ```
 
 ### 訂閱源
 ```
 GET    /api/feeds
-POST   /api/feeds
-GET    /api/feeds/subscriptions
-POST   /api/feeds/subscribe
-DELETE /api/feeds/unsubscribe
+POST   /api/feeds/preview
+POST   /api/feeds/custom
+DELETE /api/feeds/{id}
+POST   /api/subscriptions/toggle
 ```
 
 ### 閱讀清單
 ```
 GET    /api/reading-list
 POST   /api/reading-list
-PATCH  /api/reading-list/{id}
+PATCH  /api/reading-list/{id}/status
+PATCH  /api/reading-list/{id}/rating
 DELETE /api/reading-list/{id}
-GET    /api/reading-list/recommend
 ```
 
 ### QA / 對話
 ```
-POST /api/qa/ask
+POST /api/qa/query
+POST /api/qa/conversations
+POST /api/qa/conversations/{id}/continue
 GET  /api/conversations
 GET  /api/conversations/{id}
 GET  /api/conversations/{id}/messages
-POST /api/conversations/{id}/ai
-GET  /api/conversations/{id}/insights
 GET  /api/conversations/{id}/related
 POST /api/conversations/{id}/share
 GET  /api/conversations/{id}/export
 ```
 
+### 興趣與使用中的技術
+```
+GET    /api/discovery
+POST   /api/discovery/memories
+DELETE /api/discovery/memories/{id}
+PUT    /api/discovery/feedback/{article_id}
+GET    /api/stack
+PUT    /api/stack
+```
+
 ### 通知
 ```
-GET  /api/notifications/preferences
-PUT  /api/notifications/preferences
-GET  /api/notifications/quiet-hours
-PUT  /api/notifications/quiet-hours
-GET  /api/notifications/history
-GET  /api/notifications/settings
-PUT  /api/notifications/settings
-POST /api/notifications/proactive
+GET   /api/notifications/preferences
+PUT   /api/notifications/preferences
+GET   /api/notifications/quiet-hours
+PUT   /api/notifications/quiet-hours
+GET   /api/notifications/history
+GET   /api/notifications/settings
+PATCH /api/notifications/settings
 ```
 
 ### 學習
 ```
-GET  /api/learning/goals
-POST /api/learning/goals
-GET  /api/learning/progress
-GET  /api/learning/evaluation
-GET  /api/learning-content
-GET  /api/weekly-insights
-POST /api/intelligent-reminder
-GET  /api/reminder-settings
-PUT  /api/reminder-settings
+GET  /api/learning-path/goals
+POST /api/learning-path/goals
+GET  /api/learning-path/goals/{id}/progress
+GET  /api/learning-path/goals/{id}/evaluation
+GET  /api/knowledge-graph/domains
+GET  /api/weekly-insights/latest
+POST /api/weekly-insights/generate
+GET  /api/reminders/settings
+PUT  /api/reminders/settings
 ```
 
-### 分析與系統
+### 系統
 ```
-GET  /api/analytics
-GET  /api/knowledge-graph
-GET  /api/user/platforms
 POST /api/scheduler/trigger
 GET  /api/scheduler/status
 GET  /health
+GET  /health/detailed
 GET  /health/scheduler
 ```
 
@@ -408,11 +421,11 @@ tech-news-agent/
 
 ### 技術棧
 
-前端：Next.js 14 (App Router)、React 18、TypeScript、Tailwind CSS、shadcn/ui、React Query、next-intl、Playwright
+前端：Next.js 16 (App Router)、React 19、TypeScript、Tailwind CSS、shadcn/ui、React Query、Playwright
 
 後端：Python 3.11+、FastAPI、discord.py 2.4+、APScheduler 3.10+、Supabase Python 客戶端
 
-基礎設施：Supabase (PostgreSQL + pgvector)、Docker + Docker Compose、Groq Cloud (Llama 3.1 8B / 3.3 70B)
+基礎設施：Supabase (PostgreSQL + pgvector)、Docker + Docker Compose、Groq Cloud (Qwen3.8 27B，備援為 GPT-OSS 120B / 20B)、Voyage AI（文章向量）
 
 ---
 

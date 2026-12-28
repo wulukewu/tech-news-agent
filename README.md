@@ -12,8 +12,8 @@ An automated technical information curation system combining FastAPI backend, Ne
 
 ### AI-Powered Intelligence
 
-- Smart Scoring: Evaluates technical depth using Groq (Llama 3.1 8B)
-- AI Summaries: Generates concise summaries with Llama 3.3 70B
+- Smart Scoring: Evaluates technical depth using Groq (Qwen3.8 27B by default)
+- AI Summaries: Generates concise summaries and reading guides with the same model
 - Personalized Recommendations: Learns from your ratings to suggest relevant content
 - Deep Dive Analysis: On-demand detailed technical breakdowns
 - QA Agent: Full conversational Q&A over your subscribed articles with vector search, multi-turn memory, and user profile learning
@@ -30,7 +30,7 @@ An automated technical information curation system combining FastAPI backend, Ne
 
 ### Flexible Scheduling
 
-- Automated Fetching: Configurable background scheduler (default: every 6 hours)
+- Automated Fetching: Configurable background scheduler (default: every hour)
 - Per-User Dynamic Scheduling: Each user's notifications follow their own schedule and timezone
 - Manual Triggers: Instant article refresh via web, Discord, or API
 - Smart Notifications: DM delivery with duplicate prevention and quiet hours support
@@ -51,6 +51,7 @@ An automated technical information curation system combining FastAPI backend, Ne
 1. Supabase Account — https://supabase.com
 2. Discord Bot (optional) — https://discord.com/developers/applications
 3. Groq API Key — https://console.groq.com
+4. Voyage AI API Key — https://dash.voyageai.com
 
 ### Installation
 
@@ -141,6 +142,9 @@ SUPABASE_KEY=your-service-role-key
 # Groq AI
 GROQ_API_KEY=your-groq-api-key
 
+# Voyage AI (embeddings for semantic search)
+VOYAGE_API_KEY=your-voyage-api-key
+
 # JWT Configuration
 JWT_SECRET=your-secret-key-here   # openssl rand -hex 32
 JWT_ALGORITHM=HS256
@@ -163,7 +167,7 @@ DISCORD_TOKEN=your-bot-token
 DISCORD_CHANNEL_ID=your-channel-id
 
 # Scheduler
-SCHEDULER_CRON=0 */6 * * *
+SCHEDULER_CRON=0 * * * *
 SCHEDULER_TIMEZONE=Asia/Taipei
 
 # Application
@@ -245,82 +249,91 @@ LOG_LEVEL=INFO
 
 ### Authentication
 ```
-POST /api/auth/discord/login
-POST /api/auth/discord/callback
+GET  /api/auth/discord/login
+GET  /api/auth/discord/callback
 GET  /api/auth/me
+POST /api/auth/logout
 ```
 
 ### Articles
 ```
-GET  /api/articles
+GET  /api/articles/today
+GET  /api/articles/me
 GET  /api/articles/{id}
-POST /api/articles/{id}/analyze
+POST /api/articles/{id}/guide
 ```
 
 ### Feeds
 ```
 GET    /api/feeds
-POST   /api/feeds
-GET    /api/feeds/subscriptions
-POST   /api/feeds/subscribe
-DELETE /api/feeds/unsubscribe
+POST   /api/feeds/preview
+POST   /api/feeds/custom
+DELETE /api/feeds/{id}
+POST   /api/subscriptions/toggle
 ```
 
 ### Reading List
 ```
 GET    /api/reading-list
 POST   /api/reading-list
-PATCH  /api/reading-list/{id}
+PATCH  /api/reading-list/{id}/status
+PATCH  /api/reading-list/{id}/rating
 DELETE /api/reading-list/{id}
-GET    /api/reading-list/recommend
 ```
 
 ### QA / Conversations
 ```
-POST /api/qa/ask
+POST /api/qa/query
+POST /api/qa/conversations
+POST /api/qa/conversations/{id}/continue
 GET  /api/conversations
 GET  /api/conversations/{id}
 GET  /api/conversations/{id}/messages
-POST /api/conversations/{id}/ai
-GET  /api/conversations/{id}/insights
 GET  /api/conversations/{id}/related
 POST /api/conversations/{id}/share
 GET  /api/conversations/{id}/export
 ```
 
+### Interests & Stack
+```
+GET    /api/discovery
+POST   /api/discovery/memories
+DELETE /api/discovery/memories/{id}
+PUT    /api/discovery/feedback/{article_id}
+GET    /api/stack
+PUT    /api/stack
+```
+
 ### Notifications
 ```
-GET  /api/notifications/preferences
-PUT  /api/notifications/preferences
-GET  /api/notifications/quiet-hours
-PUT  /api/notifications/quiet-hours
-GET  /api/notifications/history
-GET  /api/notifications/settings
-PUT  /api/notifications/settings
-POST /api/notifications/proactive
+GET   /api/notifications/preferences
+PUT   /api/notifications/preferences
+GET   /api/notifications/quiet-hours
+PUT   /api/notifications/quiet-hours
+GET   /api/notifications/history
+GET   /api/notifications/settings
+PATCH /api/notifications/settings
 ```
 
 ### Learning
 ```
-GET  /api/learning/goals
-POST /api/learning/goals
-GET  /api/learning/progress
-GET  /api/learning/evaluation
-GET  /api/learning-content
-GET  /api/weekly-insights
-POST /api/intelligent-reminder
-GET  /api/reminder-settings
-PUT  /api/reminder-settings
+GET  /api/learning-path/goals
+POST /api/learning-path/goals
+GET  /api/learning-path/goals/{id}/progress
+GET  /api/learning-path/goals/{id}/evaluation
+GET  /api/knowledge-graph/domains
+GET  /api/weekly-insights/latest
+POST /api/weekly-insights/generate
+GET  /api/reminders/settings
+PUT  /api/reminders/settings
 ```
 
-### Analytics & System
+### System
 ```
-GET  /api/analytics
-GET  /api/knowledge-graph
-GET  /api/user/platforms
 POST /api/scheduler/trigger
 GET  /api/scheduler/status
 GET  /health
+GET  /health/detailed
 GET  /health/scheduler
 ```
 
@@ -408,11 +421,11 @@ tech-news-agent/
 
 ### Tech Stack
 
-Frontend: Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, shadcn/ui, React Query, next-intl, Playwright
+Frontend: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, shadcn/ui, React Query, Playwright
 
 Backend: Python 3.11+, FastAPI, discord.py 2.4+, APScheduler 3.10+, Supabase Python client
 
-Infrastructure: Supabase (PostgreSQL + pgvector), Docker + Docker Compose, Groq Cloud (Llama 3.1 8B / 3.3 70B)
+Infrastructure: Supabase (PostgreSQL + pgvector), Docker + Docker Compose, Groq Cloud (Qwen3.8 27B, falling back to GPT-OSS 120B / 20B), Voyage AI (embeddings)
 
 ---
 
