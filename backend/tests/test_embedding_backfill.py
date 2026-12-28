@@ -136,6 +136,18 @@ async def test_job_reports_failures_without_raising(outcome, caplog):
     assert "Embedding backfill" in caplog.text
 
 
+async def test_failed_embedding_request_is_logged_as_an_error(caplog):
+    from app.services import voyage_embedding
+
+    with (
+        patch.object(voyage_embedding, "settings", MagicMock(voyage_api_key="key")),
+        patch.object(voyage_embedding.httpx, "AsyncClient", side_effect=RuntimeError("429")),
+        caplog.at_level(logging.ERROR),
+    ):
+        assert await voyage_embedding.embed_texts(["a", "b"]) == [None, None]
+    assert "failed for 2 texts" in caplog.text
+
+
 def test_job_is_scheduled_every_hour():
     with (
         patch.object(scheduler, "_scheduler", None),
