@@ -2,6 +2,8 @@
 
 一個結合 FastAPI 後端、Next.js 網頁介面、Discord Bot 和 Groq LLM 的自動化技術資訊整理系統。自動抓取 RSS 訂閱源、以 AI 分析文章，並透過網頁儀表板和 Discord DM 提供個人化技術新聞——包含完整的對話式 AI 層、智慧提醒、學習路徑和每週洞察。
 
+線上使用：<https://tech-news.001015.xyz>（以 Discord 登入）
+
 ## 核心功能
 
 ### 多平台存取
@@ -59,7 +61,7 @@
 
 ```bash
 # 1. 複製儲存庫
-git clone https://github.com/yourusername/tech-news-agent.git
+git clone https://github.com/wulukewu/tech-news-agent.git
 cd tech-news-agent
 
 # 2. 設定環境變數

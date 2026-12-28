@@ -2,6 +2,8 @@
 
 An automated technical information curation system combining FastAPI backend, Next.js web interface, Discord Bot, and Groq LLM. It automatically fetches RSS feeds, analyzes articles with AI, and delivers personalized tech news through both a web dashboard and Discord DMs with a full conversational AI layer, intelligent reminders, learning paths, and weekly insights.
 
+Live site: <https://tech-news.001015.xyz> (sign in with Discord)
+
 ## Core Features
 
 ### Multi-Platform Access
@@ -59,7 +61,7 @@ An automated technical information curation system combining FastAPI backend, Ne
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/yourusername/tech-news-agent.git
+git clone https://github.com/wulukewu/tech-news-agent.git
 cd tech-news-agent
 
 # 2. Set up environment variables
