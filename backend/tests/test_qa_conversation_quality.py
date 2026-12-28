@@ -182,6 +182,24 @@ def test_only_real_quotes_are_kept():
     assert synthesis.keep_real_quotes(answer, text) == "一 [1]\n> Set hostUsers to false.\n二 [1]\n三"
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        # The claim has its own source, so the dropped quotes' numbers go with them.
+        ("重點 [3]。\n\n> Made up sentence [4]\n> Another invented one [5]", "重點 [3]。"),
+        # The claim has none, so it takes them, even across a blank line.
+        ("重點\n\n> Made up sentence [4]\n> Another invented one [5]", "重點 [4] [5]"),
+        # A real quote in between is left as it is.
+        (
+            "重點 [1]\n> Set hostUsers to false. [1]\n> Made up sentence [2]",
+            "重點 [1]\n> Set hostUsers to false.",
+        ),
+    ],
+)
+def test_dropped_quotes_leave_no_stray_citations(answer, expected):
+    assert synthesis.keep_real_quotes(answer, "Set hostUsers to false.") == expected
+
+
 def test_the_only_article_stays_even_without_a_citation():
     assert synthesis.keep_cited("【一般知識】說明", [article(1)])[1] == [article(1)]
     assert synthesis.keep_cited("說明", [article(1), article(2)])[1] == []

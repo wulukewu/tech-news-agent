@@ -233,17 +233,21 @@ def keep_real_quotes(answer: str, full_text: Optional[str]) -> str:
     source = _plain(full_text or "")
     kept: List[str] = []
     quotes = 0
+    unsourced: Optional[int] = None  # the claim above, if it cites nothing itself
     for line in answer.split("\n"):
         if line.lstrip().startswith(">"):
             quote = _plain(re.sub(r"\[\d{1,2}\]", "", line))
             if len(quote) < 8 or quote not in source or quotes == MAX_QUOTES:
-                # The claim above still needs its source.
-                for mark in re.findall(r"\[\d{1,2}\]", line):
-                    if kept and mark not in kept[-1]:
-                        kept[-1] += f" {mark}"
+                # A claim without a source still needs one. Any other number goes
+                # with the quote, or it would credit an article nothing came from.
+                for mark in _CITATION_RE.findall(line):
+                    if unsourced is not None and mark not in kept[unsourced]:
+                        kept[unsourced] = f"{kept[unsourced].rstrip()} {mark}"
                 continue
             quotes += 1
             line = "> " + re.sub(r"\s*\[\d{1,2}\]", "", line).strip(' >“”"')
+        elif line.strip():
+            unsourced = None if _CITATION_RE.search(line) else len(kept)
         kept.append(line)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
