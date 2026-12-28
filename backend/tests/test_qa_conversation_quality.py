@@ -16,6 +16,7 @@ from app.qa_agent.query_routing import (
     about_own_stack,
     is_overview,
     named_article,
+    names_something_else,
     needs_dispatcher,
     referred_index,
     refers_back,
@@ -241,3 +242,96 @@ def test_a_list_of_numbers_in_the_only_article_is_not_a_citation():
     text = "把 [1, 2, 3] 畫成圖 [1]"
     assert synthesis._clean_answer(text, one_article=True) == text
     assert synthesis._clean_answer("見 [1, 2]") == "見 [1][2]"
+
+
+# A conversation about one article. The questions are those of the first real user
+# (2026-12-28), whose fourth answer came from a different article.
+
+
+def test_the_article_being_discussed_is_known_from_the_last_answer():
+    one, two = article(1), article(2)
+    assert PreviousAnswer("q", "a", [one], "title").subject is one
+    assert PreviousAnswer("q", "a", [one, two], "subject").subject is one
+    assert PreviousAnswer("q", "a", [one], "previous").subject is one
+    assert PreviousAnswer("q", "a", [one, two], "previous").subject is None
+    assert PreviousAnswer("q", "a", [one], "vector").subject is None
+
+
+async def ask(query, previous, found, reply):
+    outcome = helpers.ArticleSearchOutcome(found, mode="vector")
+    answer = AsyncMock(return_value=reply)
+    with (
+        patch.object(synthesis, "synthesize_grounded_answer", answer),
+        patch.object(
+            helpers, "_search_articles_by_query", AsyncMock(return_value=outcome)
+        ) as search,
+        patch("app.services.article_reader.get_content", AsyncMock(return_value="TEXT")) as text,
+    ):
+        result = await run_search(context(query, previous))
+    return result, answer, search, text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["這會對我們有什麼影響嗎", "我們應該做什麼去應對呢", "這會影響我嗎", "What should we do?"])
+async def test_follow_up_stays_with_the_article_being_discussed(query):
+    subject = article(1)
+    previous = PreviousAnswer("整理重點", "重點 [1]", [subject], "title")
+    result, answer, _, text = await ask(
+        query, previous, [article(2), subject, article(3)], "補充 [2]。這篇沒有提到 [1]"
+    )
+    assert [a.title for a in answer.await_args.args[1]] == ["T1", "T2", "T3"]
+    assert answer.await_args.kwargs["full_text"] == "TEXT"
+    assert text.await_args.args[1] == subject.article_id
+    # Still first, so the next question is about it too.
+    assert [a.title for a in result.articles] == ["T1", "T2"]
+    assert result.answer == "補充 [2]。這篇沒有提到 [1]"
+    assert result.search_mode == "subject"
+
+
+@pytest.mark.asyncio
+async def test_naming_something_else_searches_for_that():
+    previous = PreviousAnswer("整理重點", "重點 [1]", [article(1)], "title")
+    _, answer, search, _ = await ask("Kubernetes 最近有什麼更新？", previous, [article(2)], "有 [1]")
+    assert search.await_args.args[0] == "Kubernetes 最近有什麼更新？"
+    assert [a.title for a in answer.await_args.args[1]] == ["T2"]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Kubernetes 最近有什麼更新？", True),
+        ("Kubernetes 1.36 改了什麼？", True),
+        ("Claude 在裡面做了什麼", False),
+        ("Claude 最近有什麼更新", False),
+        ("我的 CSV 也能這樣做嗎？", False),
+        ("我們該怎麼應對", False),
+        ("What about Kubernetes?", True),
+        ("What did Claude do?", False),
+        ("What should we do?", False),
+    ],
+)
+def test_names_something_else(query, expected):
+    assert names_something_else(query, "Hyman used claude to plan it") is expected
+
+
+@pytest.mark.asyncio
+async def test_an_answer_from_other_articles_ends_the_discussion():
+    previous = PreviousAnswer("整理重點", "重點 [1]", [article(1)], "title")
+    result, *_ = await ask("容器調度改了什麼？", previous, [article(2)], "改了 [2]")
+    assert [a.title for a in result.articles] == ["T2"]
+    assert result.search_mode == "vector"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["還有其他文章嗎", "這方面最近有什麼新聞", "any similar articles?"])
+async def test_asking_for_other_articles_searches_again(query):
+    previous = PreviousAnswer("整理重點", "重點 [1]", [article(1)], "title")
+    _, answer, search, _ = await ask(query, previous, [article(2), article(3)], "有 [1]")
+    assert search.await_args.args[0] == query
+    assert [a.title for a in answer.await_args.args[1]] == ["T2", "T3"]
+
+
+def test_only_the_article_being_discussed_gets_its_full_text():
+    prompt = synthesis.build_grounded_prompt("q", [article(1), article(2)], full_text="Whole text")
+    assert prompt.count("Whole text") == 1
+    assert prompt.count("摘要：") == 1

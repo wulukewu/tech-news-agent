@@ -35,6 +35,16 @@ class PreviousAnswer:
     question: str
     answer: str
     articles: List[Any]
+    # How those articles were found
+    mode: Optional[str] = None
+
+    @property
+    def subject(self) -> Optional[Any]:
+        """The article being discussed, when the answer was about one the user picked."""
+        about_one = self.mode in ("title", "subject") or (
+            self.mode == "previous" and len(self.articles) == 1
+        )
+        return self.articles[0] if about_one and self.articles else None
 
 
 @dataclass
@@ -172,9 +182,21 @@ async def run_record_preference(ctx: ActionContext) -> ActionResult:
     )
 
 
+# Articles that may add what the one being discussed does not say
+RELATED_ARTICLES = 3
+
+
 async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
     from app.api import _qa_helpers as helpers
-    from app.qa_agent.query_routing import is_overview, named_article, referred_index, refers_back
+    from app.qa_agent.query_routing import (
+        asks_for_others,
+        is_overview,
+        named_article,
+        names_something_else,
+        referred_index,
+        referred_numbers,
+        refers_back,
+    )
 
     title = named_article(ctx.query)
     if ctx.article_id or title:
@@ -188,9 +210,13 @@ async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
         if ctx.article_id:
             # Never answer a question about an unavailable article from unrelated search hits.
             return helpers.ArticleSearchOutcome([], mode="title")
-    if ctx.previous and refers_back(ctx.query):
+    subject = ctx.previous.subject if ctx.previous else None
+    new_search = asks_for_others(ctx.query)
+    if ctx.previous and refers_back(ctx.query) and not (subject and new_search):
         earlier = ctx.previous.articles
         index = referred_index(ctx.query, len(earlier))
+        if subject and index is None and not referred_numbers(ctx.query):
+            return helpers.ArticleSearchOutcome(earlier, mode="subject")
         # When it is clear which one is meant, only that one, so it can be read in full.
         # Otherwise all of them, numbered as the user sees them.
         meant = earlier if index is None else [earlier[index]]
@@ -199,6 +225,16 @@ async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
         recent = await helpers._recent_subscribed_articles(ctx.user_id)
         if recent:
             return helpers.ArticleSearchOutcome(recent, mode="recent")
+    if subject and not new_search:
+        text = await _full_text(ctx, [subject]) or ""
+        new_search = names_something_else(ctx.query, f"{subject.title}\n{subject.summary}\n{text}")
+    if subject and not new_search:
+        # The user is still talking about this article. Others only add to it.
+        related = await helpers._search_articles_by_query(
+            f"{search_query} {subject.title}", user_id=ctx.user_id
+        )
+        others = [a for a in related.articles if str(a.article_id) != str(subject.article_id)]
+        return helpers.ArticleSearchOutcome([subject, *others[:RELATED_ARTICLES]], mode="subject")
     found = await helpers._search_articles_by_query(search_query, user_id=ctx.user_id)
     if not found.articles and ctx.previous:
         # Nothing of its own to search for, so it continues the conversation.
@@ -206,9 +242,9 @@ async def _find_articles(ctx: ActionContext, search_query: str) -> Any:
     return found
 
 
-async def _full_text(ctx: ActionContext, articles: List[Any]) -> Optional[str]:
-    """The text of the article, when the question is about exactly one."""
-    if len(articles) != 1:
+async def _full_text(ctx: ActionContext, articles: List[Any], mode: str = "") -> Optional[str]:
+    """The text of the first article, when the question is about that one."""
+    if len(articles) != 1 and mode != "subject":
         return None
     from app.services.article_reader import get_content
 
@@ -295,9 +331,11 @@ async def run_search(ctx: ActionContext) -> ActionResult:
         keep_cited,
         synthesize_grounded_answer,
     )
-    from app.qa_agent.query_routing import about_own_stack, concerns_user
+    from app.qa_agent.query_routing import about_own_stack, concerns_user, points_here
 
-    if ctx.article_id is None and about_own_stack(ctx.query):
+    # "Will this affect me?" asks about the article being discussed.
+    about_subject = bool(ctx.previous and ctx.previous.subject and points_here(ctx.query))
+    if ctx.article_id is None and not about_subject and about_own_stack(ctx.query):
         return await _own_stack_answer(ctx)
 
     search_query = getattr(ctx.decision, "search_query", None) or ctx.query
@@ -326,12 +364,20 @@ async def run_search(ctx: ActionContext) -> ActionResult:
     if outcome.mode == "previous" and len(articles) == 1:
         # The article is numbered [1] below, whatever its number was before.
         question += f"\n（使用者指的是《{articles[0].title}》）"
+    elif outcome.mode == "subject" and len(articles) > 1:
+        question += (
+            f"\n（這段對話在談 [1]《{articles[0].title}》。先根據 [1] 回答；[1] 沒有寫到的，"
+            "先說這篇沒有提到，再用其他篇補充，並說明那是另一篇文章；其他篇和問題無關就完全不要提。只有問題明顯換了主題時才不提 [1]。）"
+        )
     if concerns_user(ctx.query):
         question += await _own_stack_note(ctx)
     answer: Optional[str] = None
     try:
         answer = await synthesize_grounded_answer(
-            question, articles, previous=previous, full_text=await _full_text(ctx, articles)
+            question,
+            articles,
+            previous=previous,
+            full_text=await _full_text(ctx, articles, outcome.mode),
         )
     except AIBusyError as busy:
         # The search itself worked, so show what it found.
@@ -342,7 +388,10 @@ async def run_search(ctx: ActionContext) -> ActionResult:
             articles = articles[:3]
             insights = [answer]
         elif answer:
-            answer, articles = keep_cited(answer, articles)
+            subject = articles[0] if outcome.mode == "subject" else None
+            answer, articles = keep_cited(answer, articles, lead=subject is not None)
+            if subject and (not articles or articles[0] is not subject):
+                outcome.mode = "vector"  # The answer moved on to something else.
             if outcome.outside_subscriptions and articles:
                 answer = f"你訂閱的來源裡沒有相關文章，以下來自其他來源。\n\n{answer}"
             insights = [answer]

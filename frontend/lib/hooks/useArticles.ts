@@ -14,10 +14,12 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  type InfiniteData,
+  type QueryClient,
   UseQueryResult,
 } from '@tanstack/react-query';
 import { fetchMyArticles, fetchCategories, type ArticleQuery } from '@/lib/api/articles';
-import type { ArticleListResponse } from '@/types/article';
+import type { Article, ArticleListResponse, TodayPicks } from '@/types/article';
 
 /**
  * Query keys for articles
@@ -34,6 +36,19 @@ export const articleKeys = {
   today: () => [...articleKeys.all, 'today'] as const,
   categories: () => [...articleKeys.all, 'categories'] as const,
 };
+
+type CachedArticles = InfiniteData<ArticleListResponse> | ArticleListResponse | TodayPicks;
+
+/** An article some page already loaded, so the next page can show it without waiting. */
+export function cachedArticle(client: QueryClient, id: string): Article | undefined {
+  const queries = [articleKeys.lists(), articleKeys.today()].flatMap((queryKey) =>
+    client.getQueriesData<CachedArticles>({ queryKey })
+  );
+  return queries
+    .flatMap(([, data]) => (data && 'pages' in data ? data.pages : data ? [data] : []))
+    .flatMap((page) => page.articles)
+    .find((article) => article.id === id);
+}
 
 /**
  * Hook to fetch paginated articles with optional category filtering

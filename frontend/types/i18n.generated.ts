@@ -30,6 +30,7 @@ export type TranslationKey =
   | 'article-card.mark-as-read-aria'
   | 'article-card.minutes-ago'
   | 'article-card.not-read-yet'
+  | 'article-card.open-original'
   | 'article-card.recently-added'
   | 'article-card.share-aria'
   | 'article-card.summary-only'

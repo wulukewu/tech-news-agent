@@ -8,6 +8,7 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle,
+  ExternalLink,
   Lightbulb,
   Loader2,
   Share2,
@@ -17,7 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { TechDepth } from '@/components/TechDepth';
-import { ArticleGuide } from '@/components/article-card/ArticleGuide';
+import { ArticleGuide, useArticleGuide } from '@/components/article-card/ArticleGuide';
 import { useSwipeActions } from '@/components/article-card/useSwipeActions';
 import { useI18n } from '@/contexts/I18nContext';
 import { useAddToReadingList, useUpdateReadingListStatus } from '@/lib/hooks/useReadingList';
@@ -133,6 +134,8 @@ export function ArticleCard({
         });
 
   const isCompact = layout === 'compact';
+  const guide = useArticleGuide(article);
+  const hasGuide = showAnalysisButton && !isCompact;
   const isList = layout === 'desktop';
   const isLead = layout === 'lead' || layout === 'banner';
   // Grid cards repeat many times, so their actions are icons on one line with the depth.
@@ -159,27 +162,35 @@ export function ArticleCard({
     </div>
   );
 
-  const title = (
-    <a
-      href={article.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="rounded hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <h3
-        className={cn(
-          'break-words font-bold leading-snug',
-          isLead
-            ? 'text-2xl font-extrabold leading-tight sm:text-3xl'
-            : isCompact
-              ? 'line-clamp-2 text-sm'
-              : isList
-                ? 'line-clamp-3 text-lg'
-                : 'line-clamp-3 text-base sm:text-lg'
-        )}
+  const titleClass = cn(
+    'break-words font-bold leading-snug',
+    isLead
+      ? 'text-2xl font-extrabold leading-tight sm:text-3xl'
+      : isCompact
+        ? 'line-clamp-2 text-sm'
+        : isList
+          ? 'line-clamp-3 text-lg'
+          : 'line-clamp-3 text-base sm:text-lg'
+  );
+  const titleActionClass =
+    'rounded text-left hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  // Readers click the title first. Where there is a guide, that opens it instead of
+  // sending them to an English page that may ask for a subscription.
+  const title = hasGuide ? (
+    <h3 className="min-w-0">
+      <button
+        type="button"
+        onClick={guide.toggle}
+        aria-expanded={guide.open}
+        aria-controls={guide.open ? guide.id : undefined}
+        className={titleActionClass}
       >
-        {article.title}
-      </h3>
+        <span className={titleClass}>{article.title}</span>
+      </button>
+    </h3>
+  ) : (
+    <a href={article.url} target="_blank" rel="noopener noreferrer" className={titleActionClass}>
+      <h3 className={titleClass}>{article.title}</h3>
     </a>
   );
 
@@ -191,6 +202,25 @@ export function ArticleCard({
         isGrid && '-mr-2 gap-0'
       )}
     >
+      {hasGuide && (
+        <Button
+          asChild
+          variant="ghost"
+          size={iconOnly ? 'icon' : 'sm'}
+          className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
+        >
+          <a
+            href={article.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={iconOnly ? t('article-card.open-original') : undefined}
+            aria-label={`${t('article-card.open-original')}: ${article.title}`}
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            {!iconOnly && <span>{t('article-card.open-original')}</span>}
+          </a>
+        </Button>
+      )}
       {showReadingListButton && (
         <Button
           variant={isGrid ? 'ghost' : 'outline'}
@@ -382,9 +412,11 @@ export function ArticleCard({
                   : 'contents'
               )}
             >
-              {!isCompact && showAnalysisButton && (
+              {hasGuide && (
                 <ArticleGuide
                   article={article}
+                  state={guide}
+                  originalUrl={iconOnly ? article.url : undefined}
                   prominent={isLead}
                   className={layout === 'pick' ? 'data-[guide-open]:basis-full' : undefined}
                   onAsk={onAnalyze && (() => onAnalyze(article.id))}

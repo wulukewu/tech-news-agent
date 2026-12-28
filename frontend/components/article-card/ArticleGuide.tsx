@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, Loader2, MessageSquare, Sparkles } from 'lucide-react';
+import { ChevronDown, ExternalLink, Loader2, MessageSquare, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
 import { fetchReadingGuide } from '@/lib/api/articles';
@@ -11,10 +11,33 @@ import { articleKeys } from '@/lib/hooks/useArticles';
 import { cn } from '@/lib/utils';
 import type { Article, ReadingGuide } from '@/types/article';
 
+type GuideArticle = Pick<Article, 'id' | 'readingGuide'>;
+
+/** Whether the guide is open, shared by the guide and whatever else opens it. */
+export function useArticleGuide(article: GuideArticle) {
+  const queryClient = useQueryClient();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const read = useMutation({
+    mutationFn: () => fetchReadingGuide(article.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: articleKeys.all }),
+  });
+  const guide = article.readingGuide ?? read.data;
+  const toggle = () => {
+    if (!open && !guide && !read.isPending) read.mutate();
+    setOpen(!open);
+  };
+  return { id, open, toggle, guide, read };
+}
+
 interface ArticleGuideProps {
-  article: Pick<Article, 'id' | 'readingGuide'>;
+  article: GuideArticle;
+  /** From useArticleGuide, when something else can open the guide too */
+  state?: ReturnType<typeof useArticleGuide>;
   /** Ask a question about this article */
   onAsk?: () => void;
+  /** Link to the article, where the card itself only has room for an icon */
+  originalUrl?: string;
   prominent?: boolean;
   className?: string;
 }
@@ -23,21 +46,18 @@ interface ArticleGuideProps {
  * What the AI made of the article, opened in place. The first reader of an
  * older article waits while the AI reads it; after that it is stored.
  */
-export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGuideProps) {
+export function ArticleGuide({
+  article,
+  state,
+  onAsk,
+  originalUrl,
+  className,
+  prominent,
+}: ArticleGuideProps) {
   const { t } = useI18n();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const read = useMutation({
-    mutationFn: () => fetchReadingGuide(article.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: articleKeys.all }),
-  });
-  const guide = article.readingGuide ?? read.data;
+  const own = useArticleGuide(article);
+  const { id, open, toggle, guide, read } = state ?? own;
   const wait = read.isError ? retryMinutes(read.error) : undefined;
-
-  const toggle = () => {
-    if (!open && !guide) read.mutate();
-    setOpen(!open);
-  };
 
   return (
     <div className={className} data-guide-open={open || undefined}>
@@ -45,11 +65,12 @@ export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGu
         type="button"
         onClick={toggle}
         aria-expanded={open}
+        aria-controls={open ? id : undefined}
         className={cn(
-          'flex min-h-11 items-center gap-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+          'flex min-h-11 items-center gap-1.5 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
           prominent
-            ? 'rounded-full bg-primary px-5 text-primary-foreground hover:bg-primary/90'
-            : '-mx-2 rounded-md px-2 text-primary hover:bg-primary/10'
+            ? 'bg-primary px-5 text-primary-foreground hover:bg-primary/90'
+            : 'border border-primary/40 bg-primary/10 px-4 text-primary hover:bg-primary/20'
         )}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -60,7 +81,7 @@ export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGu
         />
       </button>
       {open && (
-        <div className="mt-1 space-y-4 border-t pt-3 text-sm" aria-live="polite">
+        <div id={id} className="mt-3 space-y-4 border-t pt-3 text-sm" aria-live="polite">
           {guide ? (
             // The card already shows the verdict once the article has its guide
             <GuideBody guide={guide} showVerdict={!article.readingGuide} />
@@ -77,12 +98,22 @@ export function ArticleGuide({ article, onAsk, className, prominent }: ArticleGu
               {t('reading-guide.reading')}
             </p>
           )}
-          {onAsk && (
-            <Button variant="outline" className="h-11 w-full" onClick={onAsk}>
-              <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
-              {t('reading-guide.ask')}
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {onAsk && (
+              <Button variant="outline" className="h-11 flex-1" onClick={onAsk}>
+                <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
+                {t('reading-guide.ask')}
+              </Button>
+            )}
+            {originalUrl && (
+              <Button asChild variant="outline" className="h-11 flex-1">
+                <a href={originalUrl} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {t('article-card.open-original')}
+                </a>
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>

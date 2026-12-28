@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/contexts/I18nContext';
 import { Button } from '@/components/ui/button';
 import { hasBottomNav } from '@/components/BottomNav';
@@ -9,8 +10,10 @@ import { cn } from '@/lib/utils';
 import { apiClient } from '@/lib/api/client';
 import { retryMinutes } from '@/lib/api/errors';
 import { fetchArticle } from '@/lib/api/articles';
+import { cachedArticle } from '@/lib/hooks/useArticles';
 import { useRefreshDiscovery } from '@/lib/hooks/useDiscovery';
 import { toast } from '@/lib/toast';
+import type { Article } from '@/types/article';
 import {
   getConversation,
   getConversationMessages,
@@ -74,6 +77,19 @@ function toDrawerArticles(messages: ConversationMessage[]): DrawerArticle[] {
   return list;
 }
 
+const fromArticle = (art: Article): DrawerArticle => ({
+  id: art.id,
+  title: art.title,
+  url: art.url,
+  summary: art.aiSummary,
+  readingGuide: art.readingGuide,
+  category: art.category,
+  tinkeringIndex: art.tinkeringIndex,
+  actionableTakeaway: art.actionableTakeaway,
+  feedName: art.feedName,
+  publishedAt: art.publishedAt,
+});
+
 export function ChatShell({
   initialId,
   initialArticleId,
@@ -101,8 +117,13 @@ export function ChatShell({
   const [historyVisible, setHistoryVisible] = useState(true);
   const [sidePanel, setSidePanel] = useState<'refs' | 'settings' | null>('refs');
   const [drawer, setDrawer] = useState<Panel | null>(null);
-  const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
-  const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(null);
+  const queryClient = useQueryClient();
+  const [selectedReferenceId, setSelectedReferenceId] = useState(initialArticleId ?? null);
+  // The page the question was asked from already loaded the article.
+  const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(() => {
+    const known = initialArticleId && cachedArticle(queryClient, initialArticleId);
+    return known ? fromArticle(known) : null;
+  });
   // The article the first question is about, when opened from one
   const [subject, setSubject] = useState(
     initialArticleId ? { id: initialArticleId, title: initialArticleTitle ?? '' } : null
@@ -129,18 +150,7 @@ export function ChatShell({
     fetchArticle(initialArticleId)
       .then((art) => {
         if (!active) return;
-        setInitialArticle({
-          id: art.id,
-          title: art.title,
-          url: art.url,
-          summary: art.aiSummary,
-          readingGuide: art.readingGuide,
-          category: art.category,
-          tinkeringIndex: art.tinkeringIndex,
-          actionableTakeaway: art.actionableTakeaway,
-          feedName: art.feedName,
-          publishedAt: art.publishedAt,
-        });
+        setInitialArticle(fromArticle(art));
         setSelectedReferenceId(art.id);
         setSubject({ id: art.id, title: art.title });
       })

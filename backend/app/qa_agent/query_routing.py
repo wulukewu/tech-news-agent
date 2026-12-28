@@ -82,6 +82,52 @@ def is_overview(query: str) -> bool:
     return bool(_RECENT.search(query) or "訂閱" in query) and len(_FILLER.sub("", query)) <= 2
 
 
+_OTHER_ARTICLES = re.compile(
+    r"(其他|其它|別的|另外|更多|類似|相關)的?\s*(文章|新聞|報導|消息|來源)|(找|搜尋|推薦|列出).{0,20}(文章|新聞|報導|消息)"
+    r"|(最近|最新|今天|本週|這週).{0,20}(文章|新聞|報導|消息)"
+    r"|\b(other|more|similar|related|recent|latest) (articles?|news|stories|posts)\b"
+    r"|\b(find|search|recommend)\b.*\b(articles?|news|stories|posts)\b",
+    re.IGNORECASE,
+)
+_POINTS_HERE = re.compile(
+    r"^\s*(那|所以)?(這|它|他們|它們)|^\s*(does|do|will|would|is|how)?\s*(this|it|they)\b", re.I
+)
+
+
+def asks_for_others(query: str) -> bool:
+    """Wants a new search, even in a conversation about one article."""
+    return bool(_OTHER_ARTICLES.search(query))
+
+
+_NEWS_ABOUT = re.compile(
+    r"最近|最新|近期|更新|升級|新版|新功能|改了|發布|推出|怎麼樣了"
+    r"|\b(recent|latest|new|news|updates?|release[ds]?|changed|what about|how about)\b",
+    re.IGNORECASE,
+)
+
+
+def names_something_else(query: str, text: str) -> bool:
+    """Asks for news about a product or person that `text` never mentions.
+
+    A name alone is not enough: "does this work with my CSV?" is still about the article.
+
+    In a Chinese question every Latin word is a name; in an English one, capitals
+    after the first word are.
+    """
+    chinese = any("\u4e00" <= ch <= "\u9fff" for ch in query)
+    names = re.findall(
+        r"[A-Za-z][A-Za-z0-9.+#-]{2,}" if chinese else r"(?<=\s)[A-Z][\w.+#-]{2,}", query
+    )
+    return bool(names and _NEWS_ABOUT.search(query)) and not any(
+        name.rstrip(".").lower() in text.lower() for name in names
+    )
+
+
+def points_here(query: str) -> bool:
+    """Starts with "this" or "it", so it is about what is being discussed."""
+    return bool(_POINTS_HERE.search(query))
+
+
 def refers_back(query: str) -> bool:
     """Points at something in the previous answer, or is too short to stand alone."""
     if named_article(query):

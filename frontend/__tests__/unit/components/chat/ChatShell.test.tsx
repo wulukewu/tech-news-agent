@@ -1,8 +1,11 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render as renderBare, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { apiClient } from '@/lib/api/client';
+import { articleKeys } from '@/lib/hooks/useArticles';
 
 vi.mock('@/contexts/I18nContext', () => ({
   useI18n: () => ({
@@ -27,6 +30,8 @@ vi.mock('@/lib/api/conversations', () => ({
   updateConversation: vi.fn(),
 }));
 
+const render = (ui: ReactElement, client = new QueryClient()) =>
+  renderBare(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 const post = vi.mocked(apiClient.post);
 const input = () => screen.getByLabelText('chat.qa-input-label') as HTMLInputElement;
 const submit = () => fireEvent.submit(input().closest('form')!);
@@ -93,5 +98,23 @@ describe('ChatShell sending', () => {
     fireEvent.click(screen.getByRole('button', { name: 'chat.example-ai' }));
     expect(input().value).toBe('chat.example-ai');
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatShell opened from an article', () => {
+  it('shows the article the previous page had loaded without waiting for the server', () => {
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.mocked(apiClient.get).mockReturnValue(new Promise(() => {}));
+    const client = new QueryClient();
+    client.setQueryData([...articleKeys.today(), 'u1', []], {
+      articles: [{ id: 'a1', title: 'Known article', url: 'https://x.test', aiSummary: 'Summary' }],
+    });
+    render(<ChatShell initialId={null} initialArticleId="a1" initialArticleTitle="T" />, client);
+    expect(screen.getByText('Known article')).toBeInTheDocument();
+    expect(screen.getByText('Summary')).toBeInTheDocument();
   });
 });
