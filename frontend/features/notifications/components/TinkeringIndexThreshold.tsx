@@ -247,7 +247,7 @@ export function TinkeringIndexThreshold({
                 }
                 disabled={isSaving || legacyDisabled}
               >
-                <SelectTrigger>
+                <SelectTrigger id="tech-depth-threshold">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

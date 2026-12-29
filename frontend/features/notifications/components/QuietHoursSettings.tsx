@@ -226,7 +226,7 @@ export function QuietHoursSettings({
                 onValueChange={(timezone) => handleUpdate({ timezone })}
                 disabled={isSaving || legacyDisabled}
               >
-                <SelectTrigger>
+                <SelectTrigger id="quiet-hours-timezone">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

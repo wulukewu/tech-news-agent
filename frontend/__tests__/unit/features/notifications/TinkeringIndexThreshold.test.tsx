@@ -7,7 +7,12 @@ import { getTechnicalDepthSettings } from '@/lib/api/notifications';
 
 vi.mock('@/lib/api/notifications', () => ({
   getTechnicalDepthSettings: vi.fn(),
-  getTechnicalDepthLevels: vi.fn().mockResolvedValue([]),
+  getTechnicalDepthLevels: vi.fn().mockResolvedValue([
+    { value: 'basic', numeric_value: 2 },
+    { value: 'intermediate', numeric_value: 3 },
+    { value: 'advanced', numeric_value: 4 },
+    { value: 'expert', numeric_value: 5 },
+  ]),
   getTechnicalDepthStats: vi.fn().mockResolvedValue(null),
   updateTechnicalDepthSettings: vi.fn(),
 }));
@@ -47,60 +52,18 @@ describe('TinkeringIndexThreshold', () => {
     });
   });
 
-  it.skip('should render slider after loading', async () => {
-    const onThresholdChange = vi.fn();
-    renderWithQueryClient(
-      <TinkeringIndexThreshold threshold={3} onThresholdChange={onThresholdChange} />
-    );
-    await waitFor(
-      () => {
-        expect(screen.getByRole('slider')).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
-  });
+  it.each(['basic', 'intermediate', 'advanced', 'expert'] as const)(
+    'exposes the minimum depth selector with %s selected',
+    async (threshold) => {
+      vi.mocked(getTechnicalDepthSettings).mockResolvedValue({ ...defaultSettings, threshold });
+      renderWithQueryClient(<TinkeringIndexThreshold />);
+      const selector = await screen.findByRole('combobox', { name: 'Minimum Technical Depth' });
+      expect(selector).toHaveTextContent(new RegExp(threshold, 'i'));
+    }
+  );
 
-  it.skip('should be disabled when disabled prop is true', async () => {
-    const onThresholdChange = vi.fn();
-    renderWithQueryClient(
-      <TinkeringIndexThreshold
-        threshold={3}
-        onThresholdChange={onThresholdChange}
-        disabled={true}
-      />
-    );
-    await waitFor(
-      () => {
-        expect(screen.getByRole('slider')).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
-    expect(screen.getByRole('slider')).toHaveAttribute('data-disabled', '');
-  });
-
-  it.skip('should render without crashing with threshold 1', async () => {
-    const onThresholdChange = vi.fn();
-    renderWithQueryClient(
-      <TinkeringIndexThreshold threshold={1} onThresholdChange={onThresholdChange} />
-    );
-    await waitFor(
-      () => {
-        expect(screen.getByRole('slider')).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
-  });
-
-  it.skip('should render without crashing with threshold 5', async () => {
-    const onThresholdChange = vi.fn();
-    renderWithQueryClient(
-      <TinkeringIndexThreshold threshold={5} onThresholdChange={onThresholdChange} />
-    );
-    await waitFor(
-      () => {
-        expect(screen.getByRole('slider')).toBeInTheDocument();
-      },
-      { timeout: 5000 }
-    );
+  it('disables the named depth selector when disabled', async () => {
+    renderWithQueryClient(<TinkeringIndexThreshold disabled />);
+    expect(await screen.findByRole('combobox', { name: 'Minimum Technical Depth' })).toBeDisabled();
   });
 });

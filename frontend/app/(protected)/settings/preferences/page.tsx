@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Brain, Send, ChevronDown, ChevronUp, Save, Sparkles, RefreshCw } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { ErrorMessage } from '@/components/ui/error-message';
@@ -24,6 +24,7 @@ import {
   type LearningSettings,
 } from '@/lib/api/proactive-learning';
 import { useI18n } from '@/contexts/I18nContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
 import { useRefreshDiscovery } from '@/lib/hooks/useDiscovery';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -39,6 +40,7 @@ function WeightBar({ label, value }: { label: string; value: number }) {
           className={`h-full rounded-full transition-all duration-500 ${color}`}
           style={{ width: `${pct}%` }}
           role="progressbar"
+          aria-label={label}
           aria-valuenow={pct}
           aria-valuemax={100}
         />
@@ -219,6 +221,7 @@ function ConversationCard({
 
 export default function PreferencesPage() {
   const { t } = useI18n();
+  const { drafts } = useReadingSession();
   const refreshDiscovery = useRefreshDiscovery();
   const [conversations, setConversations] = useState<LearningConversation[]>([]);
   const [prefs, setPrefs] = useState<PreferenceModel | null>(null);
@@ -231,8 +234,11 @@ export default function PreferencesPage() {
   const [savingSummary, setSavingSummary] = useState(false);
 
   const [loadFailed, setLoadFailed] = useState(false);
+  const latestLoad = useRef(0);
 
   const load = useCallback(async () => {
+    const loadId = ++latestLoad.current;
+    const draftAtStart = drafts.get('preferences');
     setLoading(true);
     setLoadFailed(false);
     try {
@@ -242,17 +248,19 @@ export default function PreferencesPage() {
         getLearningSettings(),
         getPreferenceSummary(),
       ]);
+      if (loadId !== latestLoad.current) return;
       setConversations(convData.conversations);
       setPrefs(prefsData);
       setSettings(settingsData);
-      setSummary(summaryData.preference_summary ?? '');
+      // 載入期間若剛好儲存成功，沿用送出的內容，避免較舊的回應蓋過它。
+      setSummary(drafts.get('preferences') ?? draftAtStart ?? summaryData.preference_summary ?? '');
       setSummaryUpdatedAt(summaryData.summary_updated_at);
     } catch {
-      setLoadFailed(true);
+      if (loadId === latestLoad.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (loadId === latestLoad.current) setLoading(false);
     }
-  }, []);
+  }, [drafts]);
 
   useEffect(() => {
     load();
@@ -404,7 +412,11 @@ export default function PreferencesPage() {
               </p>
               <textarea
                 value={summary}
-                onChange={(e) => setSummary(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  drafts.set('preferences', value);
+                  setSummary(value);
+                }}
                 placeholder={t('preferences.preference-summary-placeholder')}
                 rows={4}
                 aria-labelledby="summary-heading"
@@ -416,6 +428,7 @@ export default function PreferencesPage() {
                   setSavingSummary(true);
                   try {
                     await updatePreferenceSummary(summary);
+                    if (drafts.get('preferences') === summary) drafts.delete('preferences');
                     toast.success(t('preferences.preference-summary-saved'));
                   } catch {
                     toast.error(t('preferences.preference-summary-save-failed'));

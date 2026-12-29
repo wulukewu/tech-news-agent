@@ -75,11 +75,13 @@ describe('PersonalizedNotificationSettings', () => {
     });
   });
 
-  it('should render frequency section', async () => {
+  it('labels both the frequency and the optional timezone selector', async () => {
+    const user = userEvent.setup();
     renderWithQueryClient(<PersonalizedNotificationSettings />);
-    await waitFor(() => {
-      expect(screen.getByText('Notification Frequency')).toBeInTheDocument();
-    });
+    const frequency = await screen.findByRole('combobox', { name: 'Notification Frequency' });
+    expect(frequency).toHaveTextContent('Weekly');
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('combobox', { name: 'Timezone' })).toBeVisible();
   });
 
   it('should show loading state initially', () => {

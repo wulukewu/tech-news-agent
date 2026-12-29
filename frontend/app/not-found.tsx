@@ -8,7 +8,11 @@ export default function NotFound() {
   const { t } = useI18n();
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center"
+    >
       <p className="text-6xl font-bold text-muted-foreground">404</p>
       <h1 className="text-2xl font-semibold">{t('pages-404.title')}</h1>
       <p className="max-w-md text-muted-foreground">{t('pages-404.description')}</p>
@@ -20,6 +24,6 @@ export default function NotFound() {
           <Link href="/articles">{t('pages-404.explore-news')}</Link>
         </Button>
       </div>
-    </div>
+    </main>
   );
 }
