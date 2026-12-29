@@ -1,6 +1,7 @@
 'use client';
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState, useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { BookMarked, Trash2 } from 'lucide-react';
@@ -10,6 +11,8 @@ import { ReadingListItem } from '@/components/reading-list/ReadingListItem';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useI18n } from '@/contexts/I18nContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
+import { getConversationMessages } from '@/lib/api/conversations';
 import { useInfiniteScroll } from '@/lib/hooks/useInfiniteScroll';
 import {
   useAddToReadingList,
@@ -50,6 +53,36 @@ function ReadingListContent() {
   const addItem = useAddToReadingList();
 
   const items = useMemo(() => feed.data?.pages.flatMap((page) => page.items) ?? [], [feed.data]);
+  const session = useReadingSession();
+  // 若送出問題後立刻回到清單，等答案送達就更新續讀入口。
+  const bookmarks = useSyncExternalStore(
+    session.subscribe,
+    session.getBookmarks,
+    session.getBookmarks
+  );
+  const savedIds = useMemo(() => new Set(items.map((item) => item.articleId)), [items]);
+  const bookmark = bookmarks.find((entry) => savedIds.has(entry.articleId));
+  // 只為最近的一筆向已驗證身分的 API 取回問題，避免逐篇查詢。
+  const lastQuestion = useQuery({
+    queryKey: ['last-question', session.userId, bookmark?.conversationId],
+    enabled: !!bookmark && !bookmark.question,
+    queryFn: async () => {
+      if (!bookmark) return null;
+      const messages = await getConversationMessages(bookmark.conversationId, {
+        limit: 2,
+        ascending: false,
+      });
+      return messages.find((m) => m.role === 'user')?.content ?? null;
+    },
+    retry: false,
+    gcTime: 0,
+  });
+  const question = bookmark?.question ?? lastQuestion.data;
+  // 載入後續頁面時不把新項目移到頁首。
+  const featured = feed.data?.pages[0]?.items.find(
+    (item) => item.articleId === bookmark?.articleId
+  );
+  const ordered = featured ? [featured, ...items.filter((item) => item !== featured)] : items;
   const total = feed.data?.pages[0]?.totalCount ?? 0;
   const isSelecting = selected !== null;
 
@@ -143,7 +176,7 @@ function ReadingListContent() {
     return (
       <>
         <div className={ROW_LIST}>
-          {items.map((item) => (
+          {ordered.map((item) => (
             <div key={item.articleId} className="flex items-start">
               {isSelecting && (
                 <label className="ml-2 mt-3 flex h-11 w-11 shrink-0 items-center justify-center">
@@ -158,6 +191,11 @@ function ReadingListContent() {
               <div className="min-w-0 flex-1">
                 <ReadingListItem
                   item={item}
+                  resume={
+                    bookmark?.articleId === item.articleId && question
+                      ? { question, conversationId: bookmark.conversationId }
+                      : undefined
+                  }
                   showStatus={status === null}
                   onStatusChange={(articleId, next) =>
                     attempt(() => updateStatus.mutateAsync({ articleId, status: next }))

@@ -1,5 +1,6 @@
 import { renderWithProviders as render, screen, fireEvent } from '@/__tests__/utils/test-utils';
 import { ArticleCard } from '@/components/ArticleCard';
+import { ReadingSessionProvider } from '@/contexts/ReadingSession';
 import type { Article, ReadingGuide } from '@/types/article';
 
 describe('ArticleCard', () => {
@@ -11,6 +12,7 @@ describe('ArticleCard', () => {
     category: 'Technology',
     publishedAt: new Date('2024-01-01').toISOString(),
     tinkeringIndex: 4,
+    isInReadingList: false,
     aiSummary:
       'This is a test article summary that is quite long and should be expandable when it exceeds 200 characters. '.repeat(
         3
@@ -125,12 +127,55 @@ describe('ArticleCard', () => {
       }
     );
 
-    it('keeps the title a link where there is no guide to open', () => {
-      render(<ArticleCard article={article} layout="compact" showAnalysisButton />);
-      expect(screen.getByRole('link', { name: 'Test Article Title' })).toHaveAttribute(
-        'href',
-        mockArticle.url
+    it('opens a quick scan in place and restores it when returning to the same article', () => {
+      const onAnalyze = vi.fn();
+      const page = (id?: string) => (
+        <ReadingSessionProvider userId="reader">
+          {id && (
+            <ArticleCard
+              article={{ ...article, id }}
+              layout="compact"
+              showAnalysisButton
+              onAnalyze={onAnalyze}
+            />
+          )}
+        </ReadingSessionProvider>
       );
+      const { rerender } = render(page(article.id));
+      fireEvent.click(screen.getByRole('button', { name: article.title }));
+      expect(screen.getByText('The verdict')).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Read original' })).toHaveAttribute(
+        'href',
+        article.url
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Ask about this article' }));
+      expect(onAnalyze).toHaveBeenCalledWith(article.id);
+      rerender(page());
+      rerender(page('other'));
+      expect(screen.queryByText('First point')).toBeNull();
+      rerender(page());
+      rerender(page(article.id));
+      expect(screen.getByText('First point')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: article.title }));
+      rerender(page());
+      rerender(page(article.id));
+      expect(screen.queryByText('First point')).toBeNull();
     });
+
+    it.each(['compact', 'pick', 'lead'] as const)(
+      'reveals the full summary even with a takeaway (%s)',
+      (layout) => {
+        const summaryOnly = {
+          ...article,
+          actionableTakeaway: 'Short tip',
+          readingGuide: { ...guide, basis: 'summary' as const, verdict: '' },
+        };
+        render(<ArticleCard article={summaryOnly} layout={layout} showAnalysisButton />);
+        fireEvent.click(screen.getByRole('button', { name: article.title }));
+        const text = screen.getByText(/this is a test article summary/i);
+        expect(text).not.toHaveClass('line-clamp-2');
+        expect(text).not.toHaveClass('line-clamp-3');
+      }
+    );
   });
 });

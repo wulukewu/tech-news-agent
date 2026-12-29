@@ -599,7 +599,9 @@
     "dismiss": "Not interested",
     "need-ratings-title": "Rate a few articles first",
     "need-ratings-desc": "Give {required} articles 4 stars or more in your reading list to get recommendations. So far: {count}.",
-    "go-to-rate": "Rate in reading list"
+    "go-to-rate": "Rate in reading list",
+    "save-first-title": "Start with an article you want to read",
+    "save-first-desc": "Select the bookmark icon next to an article, then rate it in your reading list. Give {required} articles at least 4 stars to get recommendations."
   },
   "settings": {
     "title": "Settings",
@@ -713,7 +715,7 @@
   "reading-list-page": {
     "title": "Reading List",
     "empty-title": "Your reading list is empty",
-    "empty-description": "Start adding articles from your dashboard to build your reading collection",
+    "empty-description": "Find a story in Articles and select the bookmark icon to save it here.",
     "browse-articles": "Browse Articles",
     "select-button": "Select",
     "cancel-button": "Cancel",
@@ -729,7 +731,7 @@
     "filter-archived": "Archived",
     "filter-aria": "Filter by reading status",
     "empty-unread-title": "Nothing unread",
-    "empty-unread-desc": "Use \"Read later\" on an article and it appears here.",
+    "empty-unread-desc": "Use the bookmark icon next to an article to save it here for later.",
     "empty-read-title": "No read articles yet",
     "empty-read-desc": "Articles you mark as read appear here.",
     "empty-archived-title": "Nothing archived",
@@ -742,6 +744,8 @@
     "select-item": "Select \"{title}\""
   },
   "reading-list-item": {
+    "last-question": "Your last question",
+    "continue-chat": "Continue chat",
     "added-date": "Added {date}",
     "recently-added": "Recently added",
     "mark-as-unread-label": "Mark as Unread",
@@ -789,7 +793,7 @@
     "depth-4": "Advanced+",
     "depth-5": "Expert only",
     "view-card": "Card view",
-    "view-compact": "Compact view",
+    "view-compact": "Quick scan",
     "view-list": "List view",
     "error-title": "Could not load articles",
     "error-desc": "Check your connection and try again.",
@@ -1358,7 +1362,6 @@
     "remove": "Remove {name}",
     "hint": "A version makes this more precise, e.g. “Proxmox VE 8”. For open source projects that are not listed, enter the GitHub owner/repo.",
     "save": "Save",
-    "skip": "Skip for now",
     "save-failed": "That was not saved. Try again.",
     "nothing": "No support deadlines, exploited flaws or new versions lately.",
     "quiet": "Nothing new: {names}",

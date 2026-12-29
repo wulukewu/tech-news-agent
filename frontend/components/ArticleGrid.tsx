@@ -25,7 +25,7 @@ const GRID_CLASSES = {
   // An open guide makes its card tall; the others in the row keep their own height.
   card: 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 has-[[data-guide-open]]:items-start [&>*]:min-w-0',
   list: 'flex flex-col gap-4',
-  compact: 'flex flex-col gap-2',
+  compact: 'divide-y overflow-hidden rounded-2xl border bg-card',
 };
 
 const CARD_LAYOUTS = { card: 'mobile', list: 'desktop', compact: 'compact' } as const;
@@ -56,13 +56,14 @@ export function ArticleGrid({
             key={article.id}
             role="listitem"
             className={cn(
-              isLead && 'md:col-span-2 lg:row-span-2',
+              isLead && 'self-start md:col-span-2 lg:row-span-2',
               hasLead && index === 2 && 'lg:self-start'
             )}
           >
             <ArticleCard
               {...cardProps}
               article={article}
+              position={viewMode === 'compact' ? index + 1 : undefined}
               layout={isLead ? 'lead' : CARD_LAYOUTS[viewMode]}
             />
           </div>

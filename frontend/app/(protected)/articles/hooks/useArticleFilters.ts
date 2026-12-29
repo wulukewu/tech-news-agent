@@ -28,7 +28,7 @@ export function useArticleFilters() {
       search: searchParams.get('q') ?? '',
       depth: depth >= 2 && depth <= 5 ? depth : 0,
       sort: searchParams.get('sort') === 'tinkering' ? 'tinkering' : 'latest',
-      view: view === 'list' || view === 'compact' ? view : 'card',
+      view: view === 'list' || view === 'card' ? view : 'compact',
     };
   }, [searchParams]);
 
@@ -42,7 +42,7 @@ export function useArticleFilters() {
     if (changes.search !== undefined) set('q', changes.search.trim(), '');
     if (changes.depth !== undefined) set('depth', String(changes.depth), '0');
     if (changes.sort !== undefined) set('sort', changes.sort, 'latest');
-    if (changes.view !== undefined) set('view', changes.view, 'card');
+    if (changes.view !== undefined) set('view', changes.view, 'compact');
     if (changes.categories !== undefined) {
       params.delete('category');
       changes.categories.forEach((category) => params.append('category', category));

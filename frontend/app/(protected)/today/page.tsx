@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import { ArticleCard } from '@/components/ArticleCard';
 import { Page, PageHeader } from '@/components/layout';
 import { ArticleFeedSkeleton } from '@/components/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/contexts/I18nContext';
 import { useUser } from '@/contexts/UserContext';
 import { fetchToday } from '@/lib/api/articles';
@@ -38,16 +39,12 @@ function TodayContent({ userId }: { userId: string }) {
     refetchOnMount: 'always',
   });
 
-  // One question at a time: what they run, then what they want to read about.
-  const skippedKey = `stack-setup-skipped:${userId}`;
-  const [stackSkipped, setStackSkipped] = useState(true);
-  useEffect(() => setStackSkipped(localStorage.getItem(skippedKey) === '1'), [skippedKey]);
-  const { data: stack } = useQuery({
+  const { data: stack, isLoading: loadingStack } = useQuery({
     queryKey: stackKeyFor(userId),
     queryFn: fetchStack,
-    enabled: false,
+    enabled: !fromDiscord,
+    staleTime: 30 * 60 * 1000,
   });
-  const askingStack = !stackSkipped && stack?.length === 0;
 
   useEffect(() => {
     if (!fromDiscord && data)
@@ -70,43 +67,44 @@ function TodayContent({ userId }: { userId: string }) {
 
   const picks = data?.articles ?? [];
   const split = picks.length >= 3;
+  // 警訊和復原按鈕置頂。一般狀態與初始設定放在頭條下方，避免擠掉首篇文章。
+  const stackFirst =
+    stack?.some((item) => item.alerts.length > 0) || (!isLoading && (isError || !picks.length));
+  const stackPanel =
+    !fromDiscord &&
+    (loadingStack ? (
+      <Skeleton aria-hidden="true" className="h-11" />
+    ) : (
+      stack && <StackPanel userId={userId} items={stack} />
+    ));
 
   return (
     <Page className="space-y-4 lg:py-1">
-      <PageHeader
-        title={t(fromDiscord ? 'discovery.digest' : 'today.title')}
-        actions={
-          <DiscoveryPanel
-            profile={discovery.data}
-            failed={discovery.isError}
-            retry={() => void discovery.refetch()}
-          />
-        }
-        back={fromDiscord ? { href: '/today', label: t('today.title') } : undefined}
-        description={
-          fromDiscord
-            ? t('discovery.digest-hint')
-            : picks.length > 0 &&
-              t('today.summary-days', {
-                days: data?.days ?? 0,
-                total: data?.total ?? 0,
-                count: picks.length,
-              })
-        }
-      />
-      {!fromDiscord && (
-        <StackPanel
-          userId={userId}
-          onSkip={
-            stackSkipped
-              ? undefined
-              : () => {
-                  localStorage.setItem(skippedKey, '1');
-                  setStackSkipped(true);
-                }
+      <div className="space-y-1">
+        <PageHeader
+          title={t(fromDiscord ? 'discovery.digest' : 'today.title')}
+          actions={
+            <DiscoveryPanel
+              profile={discovery.data}
+              failed={discovery.isError}
+              retry={() => void discovery.refetch()}
+            />
           }
+          back={fromDiscord ? { href: '/today', label: t('today.title') } : undefined}
+          description={fromDiscord ? t('discovery.digest-hint') : undefined}
         />
-      )}
+        {!fromDiscord && isLoading && <Skeleton aria-hidden="true" className="h-5 w-64" />}
+        {!fromDiscord && picks.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t('today.summary-days', {
+              days: data?.days ?? 0,
+              total: data?.total ?? 0,
+              count: picks.length,
+            })}
+          </p>
+        )}
+      </div>
+      {stackFirst && stackPanel}
 
       {isLoading ? (
         <ArticleFeedSkeleton />
@@ -143,6 +141,10 @@ function TodayContent({ userId }: { userId: string }) {
               <li
                 key={article.id}
                 className={cn(
+                  index === 0 &&
+                    !stackFirst &&
+                    stackPanel &&
+                    'grid grid-cols-1 grid-rows-[1fr_auto] gap-1',
                   (index === 0 || (index === picks.length - 1 && index % 2 === 1)) &&
                     'md:col-span-2',
                   split && index === 0 && 'lg:col-span-1',
@@ -171,6 +173,7 @@ function TodayContent({ userId }: { userId: string }) {
                   showAnalysisButton
                   onAnalyze={() => router.push(articleChatHref(article))}
                 />
+                {index === 0 && !stackFirst && stackPanel}
               </li>
             ))}
           </ol>
@@ -182,9 +185,7 @@ function TodayContent({ userId }: { userId: string }) {
           </div>
         </>
       )}
-      {!fromDiscord && stack && !askingStack && discovery.data?.memories.length === 0 && (
-        <TopicPicker />
-      )}
+      {!fromDiscord && stack && discovery.data?.memories.length === 0 && <TopicPicker />}
     </Page>
   );
 }

@@ -599,7 +599,9 @@
     "dismiss": "不感興趣",
     "need-ratings-title": "先評幾篇文章",
     "need-ratings-desc": "在閱讀清單給 {required} 篇文章 4 星以上，就會開始推薦。目前 {count} 篇。",
-    "go-to-rate": "到閱讀清單評分"
+    "go-to-rate": "到閱讀清單評分",
+    "save-first-title": "先挑一篇你想讀的文章",
+    "save-first-desc": "按文章旁的書籤圖示加入閱讀清單，再到清單評分。給 {required} 篇文章 4 星以上，就會開始推薦。"
   },
   "settings": {
     "title": "設定",
@@ -713,7 +715,7 @@
   "reading-list-page": {
     "title": "閱讀清單",
     "empty-title": "您的閱讀清單是空的",
-    "empty-description": "從儀表板開始新增文章，建立您的閱讀收藏",
+    "empty-description": "到「文章」找一篇想讀的內容，按旁邊的書籤圖示就能存到這裡。",
     "browse-articles": "瀏覽文章",
     "select-button": "選取",
     "cancel-button": "取消",
@@ -729,7 +731,7 @@
     "filter-archived": "已封存",
     "filter-aria": "依閱讀狀態篩選",
     "empty-unread-title": "沒有未讀文章",
-    "empty-unread-desc": "在文章頁按「稍後閱讀」，文章會出現在這裡。",
+    "empty-unread-desc": "按文章旁的書籤圖示，就能把文章存到這裡稍後閱讀。",
     "empty-read-title": "還沒有已讀文章",
     "empty-read-desc": "標為已讀的文章會出現在這裡。",
     "empty-archived-title": "沒有封存的文章",
@@ -742,6 +744,8 @@
     "select-item": "選取「{title}」"
   },
   "reading-list-item": {
+    "last-question": "你上次問到",
+    "continue-chat": "接著問",
     "added-date": "新增於 {date}",
     "recently-added": "最近新增",
     "mark-as-unread-label": "標記為未讀",
@@ -789,7 +793,7 @@
     "depth-4": "進階以上",
     "depth-5": "僅限專家",
     "view-card": "卡片檢視",
-    "view-compact": "緊湊檢視",
+    "view-compact": "快掃檢視",
     "view-list": "清單檢視",
     "error-title": "文章載入失敗",
     "error-desc": "請確認網路連線，再試一次。",
@@ -1358,7 +1362,6 @@
     "remove": "移除 {name}",
     "hint": "加上版本會更準，例如「Proxmox VE 8」。清單上沒有的開源專案，可以填 GitHub 的 owner/repo。",
     "save": "儲存",
-    "skip": "先跳過",
     "save-failed": "沒有存成功，請再試一次。",
     "nothing": "最近沒有查到停止支援、被攻擊的漏洞或新版本。",
     "quiet": "沒有新狀況：{names}",

@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
 import TodayPage from '@/app/(protected)/today/page';
 import { fetchToday } from '@/lib/api/articles';
 import { fetchDiscovery, forget, reactToArticle, remember } from '@/lib/api/discovery';
 import { batchUnsubscribe } from '@/lib/api/feeds';
-import { dismissAlert, fetchStack, saveStack } from '@/lib/api/stack';
+import { dismissAlert, fetchStack, fetchStackNames, saveStack } from '@/lib/api/stack';
 import type { TodayPick } from '@/types/article';
 import type { StackItem } from '@/types/stack';
 
@@ -52,6 +53,9 @@ const K3S: StackItem = {
   alerts: [],
   articles: [],
 };
+const stackSetup = () =>
+  screen.findByRole('button', { name: 'Add what you use to see what affects you' });
+
 const PROXMOX: StackItem = {
   name: 'Proxmox VE 8',
   known: true,
@@ -106,10 +110,12 @@ describe('TodayPage', () => {
     );
   });
 
-  it('says so when there is nothing new', async () => {
+  it('keeps setup accessible when there is no lead article', async () => {
+    vi.mocked(fetchStack).mockResolvedValue([]);
     vi.mocked(fetchToday).mockResolvedValue({ articles: [], total: 0, days: 7 });
     render(<TodayPage />);
     expect(await screen.findByText('Nothing new lately')).toBeInTheDocument();
+    expect(await stackSetup()).toBeVisible();
   });
 
   it('prioritizes topics without cancelling any subscriptions', async () => {
@@ -247,24 +253,47 @@ describe('TodayPage', () => {
     expect(button).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('asks what people run before anything else, and only once', async () => {
-    vi.mocked(fetchStack).mockResolvedValue([]);
-    const { unmount } = render(<TodayPage />);
-    expect(await screen.findByText('What do you use?')).toBeInTheDocument();
-    expect(screen.queryByText('What do you want to read about?')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(await screen.findByText('What do you want to read about?')).toBeInTheDocument();
-    unmount();
+  it('shows the lead and its guide before optional setup, even on a slow stack request', async () => {
+    const pending = Promise.withResolvers<StackItem[]>();
+    vi.mocked(fetchStack).mockReturnValue(pending.promise);
     render(<TodayPage />);
-    expect(
-      await screen.findByRole('button', { name: 'Add what you use to see what affects you' })
-    ).toBeInTheDocument();
+    const lead = await screen.findByText('Article 1');
+    const [guide] = screen.getAllByRole('button', { name: 'AI guide' });
+    pending.resolve([]);
+    const setup = await stackSetup();
+    expect(lead).toAppearBefore(setup);
+    expect(guide).toAppearBefore(setup);
+    expect(setup).toAppearBefore(screen.getByText('Article 2'));
+    expect(setup).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Add a technology')).not.toBeInTheDocument();
+    expect(fetchStackNames).not.toHaveBeenCalled();
+    expect(await screen.findByText('What do you want to read about?')).toBeVisible();
+  });
+
+  it('opens setup by keyboard and discards only the unsaved changes on cancel', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetchStack).mockResolvedValue([]);
+    render(<TodayPage />);
+    const setup = await stackSetup();
+    setup.focus();
+    await user.keyboard('{Enter}');
+    expect(setup).toHaveAttribute('aria-expanded', 'true');
+    await user.tab();
+    expect(screen.getByLabelText('Add a technology')).toHaveFocus();
+    await user.keyboard('Docker');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(saveStack).not.toHaveBeenCalled();
+    expect(setup).toHaveFocus();
+    expect(setup).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard(' ');
+    expect(screen.getByLabelText('Add a technology')).toHaveValue('');
   });
 
   it('saves what was typed, also without pressing Add', async () => {
     vi.mocked(fetchStack).mockResolvedValue([]);
     vi.mocked(saveStack).mockResolvedValue([PROXMOX]);
     render(<TodayPage />);
+    fireEvent.click(await stackSetup());
     fireEvent.click(await screen.findByRole('button', { name: 'Docker' }));
     fireEvent.change(screen.getByLabelText('Add a technology'), {
       target: { value: 'Proxmox VE 8, docker、k3s' },
@@ -273,15 +302,47 @@ describe('TodayPage', () => {
     await waitFor(() =>
       expect(vi.mocked(saveStack).mock.calls[0][0]).toEqual(['Docker', 'Proxmox VE 8', 'k3s'])
     );
-    expect(
-      await screen.findByRole('link', { name: /reached end of support on 2026-08-31/ })
-    ).toHaveAttribute('href', 'https://example.com/eol');
+    const alert = await screen.findByRole('link', { name: /reached end of support on 2026-08-31/ });
+    expect(alert).toHaveAttribute('href', 'https://example.com/eol');
+    expect(alert).toAppearBefore(screen.getByText('Article 1'));
+    expect(screen.queryByLabelText('Add a technology')).not.toBeInTheDocument();
   });
 
-  it('says plainly when nothing changed', async () => {
+  it('folds routine status into versions and sources without hiding the edit action', async () => {
     render(<TodayPage />);
-    expect(await screen.findByText(/No support deadlines/)).toBeInTheDocument();
-    expect(screen.getByText('Latest versions: k3s (v1.37)')).toBeInTheDocument();
+    const details = await screen.findByText('Versions and sources');
+    expect(details).toAppearAfter(screen.getByText('Article 1'));
+    expect(screen.getByText(/No support deadlines/)).not.toBeVisible();
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    expect(edit).toBeVisible();
+    fireEvent.click(details);
+    expect(screen.getByText(/No support deadlines/)).toBeVisible();
+    expect(screen.getByText('Latest versions: k3s (v1.37)')).toBeVisible();
+    fireEvent.click(edit);
+    expect(screen.getByRole('button', { name: 'Remove k3s' })).toBeVisible();
+  });
+
+  it('shows every exploited flaw above the lead before expanding other alerts', async () => {
+    vi.mocked(fetchStack).mockResolvedValue([
+      PROXMOX,
+      {
+        ...K3S,
+        alerts: ['CVE-A', 'CVE-B'].map((id) => ({
+          ...PROXMOX.alerts[0],
+          id,
+          label: id,
+          kind: 'exploited',
+          supported: [],
+        })),
+      },
+    ]);
+    render(<TodayPage />);
+    const lead = await screen.findByText('Article 1');
+    expect(await screen.findByText(/CVE-A is being exploited/)).toAppearBefore(lead);
+    expect(screen.getByText(/CVE-B is being exploited/)).toAppearBefore(lead);
+    expect(screen.queryByText(/reached end of support/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1 more' }));
+    expect(screen.getByText(/reached end of support/)).toAppearBefore(lead);
   });
 
   it('tells the server which picks were shown on an earlier day', async () => {
@@ -299,7 +360,8 @@ describe('TodayPage', () => {
     render(<TodayPage />);
     expect(await screen.findByText(/Still supported: 9/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Got it/ }));
-    expect(await screen.findByText('Nothing new.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing new.')).not.toBeVisible();
+    expect(screen.queryByText(/Still supported: 9/)).not.toBeInTheDocument();
     expect(dismissAlert).toHaveBeenCalledWith('pve|eol|8', true);
     fireEvent.click(screen.getByRole('button', { name: '1 dealt with' }));
     fireEvent.click(screen.getByRole('button', { name: /^Put back/ }));
