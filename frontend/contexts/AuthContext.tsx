@@ -30,6 +30,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { ReadingSessionProvider } from './ReadingSession';
 import { checkAuthStatus, logout as logoutApi } from '@/lib/api/auth';
 import { getRuntimeConfig } from '@/lib/config';
 
@@ -64,7 +65,8 @@ export const AuthContext = createContext<AuthContextType | undefined>(undefined)
  * @param children - Child components to wrap
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  // 驗證通過就綁定閱讀狀態，避免稍後載入的個人資料清掉剛輸入的草稿。
+  const [userId, setUserId] = useState<string>();
   const [loading, setLoading] = useState<boolean>(true);
   const router = useRouter();
 
@@ -80,11 +82,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const checkAuth = useCallback(async () => {
     try {
       setLoading(true);
-      await checkAuthStatus();
-      setIsAuthenticated(true);
+      const user = await checkAuthStatus();
+      setUserId(user.id);
     } catch (error) {
       // Token is invalid or expired
-      setIsAuthenticated(false);
+      setUserId(undefined);
     } finally {
       setLoading(false);
     }
@@ -129,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Logout API call failed, continue with logout anyway
     } finally {
       // Clear authentication state
-      setIsAuthenticated(false);
+      setUserId(undefined);
       // Redirect to login page
       router.push('/login');
     }
@@ -160,7 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handleUnauthorized = () => {
       // The protected layout owns the return URL. Public pages stay put on a 401.
-      setIsAuthenticated(false);
+      setUserId(undefined);
     };
     const handleSessionChange = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage || (event.key && event.key !== 'auth_token'))
@@ -179,14 +181,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value: AuthContextType = {
-    isAuthenticated,
+    isAuthenticated: !!userId,
     loading,
     login,
     logout,
     checkAuth,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <ReadingSessionProvider userId={userId}>{children}</ReadingSessionProvider>
+    </AuthContext.Provider>
+  );
 }
 
 /**

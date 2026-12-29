@@ -56,7 +56,7 @@ export function ReferenceDrawer({
   // Active article based on selected id or fallback to first
   const activeArticle = articles.find((a) => a.id === selectedArticleId) || articles[0] || null;
 
-  const guide = activeArticle?.readingGuide?.verdict ? activeArticle.readingGuide : null;
+  const guide = activeArticle?.readingGuide;
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -221,7 +221,7 @@ export function ReferenceDrawer({
                 {!guide && <ArticleGuide key={activeArticle.id} article={activeArticle} />}
 
                 {/* AI Summary Section */}
-                {!guide && activeArticle.summary && (
+                {(!guide || guide.basis === 'summary') && activeArticle.summary && (
                   <div className="space-y-2">
                     <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
                       <span>{t('chat.article-summary')}</span>

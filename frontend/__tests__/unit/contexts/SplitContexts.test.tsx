@@ -11,10 +11,11 @@
  */
 
 import React, { useState } from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
 import { UserProvider, useUser } from '@/contexts/UserContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import * as authApi from '@/lib/api/auth';
@@ -45,6 +46,27 @@ describe('Split Contexts - Context Isolation', () => {
       </UserProvider>
     </AuthProvider>
   );
+
+  it('retains drafts while the profile loads and clears them when the session expires', async () => {
+    const reader = { id: 'reader', discordId: '123' };
+    const profile = Promise.withResolvers<typeof reader>();
+    vi.mocked(authApi.checkAuthStatus)
+      .mockResolvedValueOnce(reader)
+      .mockReturnValueOnce(profile.promise);
+    const { result } = renderHook(
+      () => ({ auth: useAuth(), profile: useUser(), session: useReadingSession() }),
+      { wrapper: AllProviders }
+    );
+    await waitFor(() => expect(result.current.auth.isAuthenticated).toBe(true));
+    result.current.session.drafts.set('new', 'What changed?');
+    await act(async () => profile.resolve(reader));
+    expect(result.current.profile.user?.id).toBe(reader.id);
+    expect(result.current.session.drafts.get('new')).toBe('What changed?');
+    act(() => {
+      window.dispatchEvent(new Event('unauthorized'));
+    });
+    expect(result.current.session.drafts.get('new')).toBeUndefined();
+  });
 
   describe('Requirement 2.2: Context Isolation and Re-render Behavior', () => {
     it('should only re-render components consuming AuthContext when auth state changes', async () => {

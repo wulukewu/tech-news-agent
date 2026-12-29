@@ -31,6 +31,7 @@ export interface ConversationDetail extends ConversationSummary {
 export interface MessageFilters {
   limit?: number;
   offset?: number;
+  ascending?: boolean;
 }
 
 export interface AddMessageData {
@@ -165,6 +166,7 @@ export async function getConversationMessages(
   const query = new URLSearchParams();
   if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.offset !== undefined) query.set('offset', String(params.offset));
+  if (params.ascending !== undefined) query.set('ascending', String(params.ascending));
 
   const url = `/api/conversations/${id}/messages${query.toString() ? `?${query.toString()}` : ''}`;
 
