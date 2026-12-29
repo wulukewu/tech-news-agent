@@ -1,33 +1,74 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ExternalLink, Loader2, MessageSquare, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
 import { fetchReadingGuide } from '@/lib/api/articles';
 import { retryMinutes } from '@/lib/api/errors';
-import { articleKeys } from '@/lib/hooks/useArticles';
+import { articleKeys, cachedArticle } from '@/lib/hooks/useArticles';
 import { cn } from '@/lib/utils';
 import type { Article, ReadingGuide } from '@/types/article';
 
 type GuideArticle = Pick<Article, 'id' | 'readingGuide'>;
 
 /** Whether the guide is open, shared by the guide and whatever else opens it. */
-export function useArticleGuide(article: GuideArticle) {
+export function useArticleGuide(article: GuideArticle, remember = true) {
   const queryClient = useQueryClient();
+  const { openGuides } = useReadingSession();
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const page = remember && typeof window !== 'undefined' ? window.location.pathname : '';
+  const [known, setKnown] = useState(() => {
+    const previous = openGuides.get(page);
+    return previous?.articleId === article.id ? previous.guide : undefined;
+  });
+  const [open, setOpen] = useState(Boolean(known));
   const read = useMutation({
     mutationFn: () => fetchReadingGuide(article.id),
+    // 產生導讀會用到額度。限流或逾時時由讀者決定何時重試。
+    retry: false,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: articleKeys.all }),
   });
-  const guide = article.readingGuide ?? read.data;
-  const toggle = () => {
-    if (!open && !guide && !read.isPending) read.mutate();
-    setOpen(!open);
+  const guide = article.readingGuide ?? read.data ?? known;
+  const rememberOpen = () => {
+    if (page) openGuides.set(page, { articleId: article.id, guide });
   };
-  return { id, open, toggle, guide, read };
+  // 每頁只保留最近展開或提問的那篇，先前的導讀晚到也不能搶走位置。
+  useEffect(() => {
+    if (open && guide && openGuides.get(page)?.articleId === article.id) {
+      openGuides.set(page, { articleId: article.id, guide });
+    }
+  }, [article.id, guide, open, openGuides, page]);
+
+  const toggle = () => {
+    if (open) {
+      if (openGuides.get(page)?.articleId === article.id) openGuides.delete(page);
+      setOpen(false);
+      return;
+    }
+    rememberOpen();
+    if (!guide && !read.isPending) {
+      // 清單沒有內嵌導讀，點開那一篇時才查文章快取。
+      const cached = cachedArticle(queryClient, article.id)?.readingGuide;
+      if (cached) setKnown(cached);
+      else read.mutate();
+    }
+    setOpen(true);
+    if (page) {
+      requestAnimationFrame(() => {
+        const panel = document.getElementById(id);
+        // 只移動露出開頭所需的距離，留住標題和閱讀位置。
+        if (!panel) return;
+        const bottomBar = window.innerWidth < 1024 ? 56 : 0;
+        const top = panel.getBoundingClientRect().top;
+        const hidden = top + 80 + bottomBar - window.innerHeight;
+        if (hidden > 0) window.scrollBy(0, hidden);
+      });
+    }
+  };
+  return { id, open, toggle, guide, read, rememberOpen };
 }
 
 interface ArticleGuideProps {
@@ -39,6 +80,9 @@ interface ArticleGuideProps {
   /** Link to the article, where the card itself only has room for an icon */
   originalUrl?: string;
   prominent?: boolean;
+  /** 快掃模式直接以標題開關導讀。 */
+  hideTrigger?: boolean;
+  showVerdict?: boolean;
   className?: string;
 }
 
@@ -46,45 +90,65 @@ interface ArticleGuideProps {
  * What the AI made of the article, opened in place. The first reader of an
  * older article waits while the AI reads it; after that it is stored.
  */
-export function ArticleGuide({
+export function ArticleGuide(props: ArticleGuideProps) {
+  return props.state ? (
+    <GuidePanel {...props} state={props.state} />
+  ) : (
+    <StandaloneGuide {...props} />
+  );
+}
+
+function StandaloneGuide(props: ArticleGuideProps) {
+  const state = useArticleGuide(props.article, false);
+  return <GuidePanel {...props} state={state} />;
+}
+
+function GuidePanel({
   article,
   state,
   onAsk,
   originalUrl,
   className,
   prominent,
-}: ArticleGuideProps) {
+  hideTrigger,
+  showVerdict = !article.readingGuide,
+}: ArticleGuideProps & { state: ReturnType<typeof useArticleGuide> }) {
   const { t } = useI18n();
-  const own = useArticleGuide(article);
-  const { id, open, toggle, guide, read } = state ?? own;
+  const { id, open, toggle, guide, read } = state;
   const wait = read.isError ? retryMinutes(read.error) : undefined;
+  if (hideTrigger && !open) return null;
 
   return (
     <div className={className} data-guide-open={open || undefined}>
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        className={cn(
-          'flex min-h-11 items-center gap-1.5 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-          prominent
-            ? 'bg-primary px-5 text-primary-foreground hover:bg-primary/90'
-            : 'border border-primary/40 bg-primary/10 px-4 text-primary hover:bg-primary/20'
-        )}
-      >
-        <Sparkles className="h-4 w-4" aria-hidden="true" />
-        {t('reading-guide.title')}
-        <ChevronDown
-          className={cn('h-4 w-4 transition-transform', open && 'rotate-180')}
-          aria-hidden="true"
-        />
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          className={cn(
+            'flex min-h-11 items-center gap-1.5 rounded-full text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
+            prominent
+              ? 'bg-primary px-5 text-primary-foreground hover:bg-primary/90'
+              : 'border border-primary/40 bg-primary/10 px-4 text-primary hover:bg-primary/20'
+          )}
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          {t('reading-guide.title')}
+          <ChevronDown
+            className={cn('h-4 w-4 transition-transform', open && 'rotate-180')}
+            aria-hidden="true"
+          />
+        </button>
+      )}
       {open && (
-        <div id={id} className="mt-3 space-y-4 border-t pt-3 text-sm" aria-live="polite">
+        <div
+          id={id}
+          className="mt-3 space-y-4 break-words border-t pt-3 text-sm"
+          aria-live="polite"
+        >
           {guide ? (
-            // The card already shows the verdict once the article has its guide
-            <GuideBody guide={guide} showVerdict={!article.readingGuide} />
+            <GuideBody guide={guide} showVerdict={showVerdict} />
           ) : read.isError ? (
             <div role="alert" className="space-y-2">
               <p>{wait ? t('reading-guide.busy', { minutes: wait }) : t('reading-guide.failed')}</p>
@@ -100,7 +164,14 @@ export function ArticleGuide({
           )}
           <div className="flex flex-wrap gap-2">
             {onAsk && (
-              <Button variant="outline" className="h-11 flex-1" onClick={onAsk}>
+              <Button
+                variant="outline"
+                className="h-11 flex-1"
+                onClick={() => {
+                  state.rememberOpen();
+                  onAsk();
+                }}
+              >
                 <MessageSquare className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t('reading-guide.ask')}
               </Button>

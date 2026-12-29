@@ -8,6 +8,7 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle,
+  ChevronDown,
   ExternalLink,
   Lightbulb,
   Loader2,
@@ -39,6 +40,8 @@ interface ArticleCardProps {
   onAddToReadingList?: (articleId: string) => void;
   /** mobile (grid card), desktop (list row), compact (dense), lead (top story), or banner (full-width top story) */
   layout?: 'mobile' | 'desktop' | 'compact' | 'lead' | 'banner' | 'pick';
+  /** 快掃清單中的序號，跨頁接續。 */
+  position?: number;
   /** Hide all action buttons (useful on landing page) */
   hideActions?: boolean;
   /** Why this article is shown, e.g. a recommendation reason */
@@ -57,6 +60,7 @@ export function ArticleCard({
   onAnalyze,
   onAddToReadingList,
   layout = 'mobile',
+  position,
   hideActions = false,
   note,
   feedback,
@@ -135,24 +139,35 @@ export function ArticleCard({
 
   const isCompact = layout === 'compact';
   const guide = useArticleGuide(article);
-  const hasGuide = showAnalysisButton && !isCompact;
+  const hasGuide = showAnalysisButton;
   const isList = layout === 'desktop';
   const isLead = layout === 'lead' || layout === 'banner';
   // Grid cards repeat many times, so their actions are icons on one line with the depth.
   const isGrid = layout === 'mobile' || layout === 'pick';
   const iconOnly = isCompact || isGrid;
-  const verdict = article.readingGuide?.verdict;
+  const verdict = guide.guide?.basis !== 'summary' && guide.guide?.verdict;
+  const revealSummary = guide.open && guide.guide?.basis === 'summary';
   // Before the AI has read the article, one line is enough: it only had a teaser.
-  const summary = article.actionableTakeaway ? null : article.aiSummary;
+  const summary = article.actionableTakeaway && !revealSummary ? null : article.aiSummary;
   const canExpand = !!summary && summary.length > SUMMARY_TOGGLE_LENGTH;
 
   const meta = (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+    <div
+      className={cn(
+        'flex min-w-0 items-center gap-x-2 gap-y-1 text-xs text-muted-foreground',
+        !isCompact && 'flex-wrap'
+      )}
+    >
       <Badge variant="secondary" style={categoryTone(article.category)} className="max-w-full">
         <span className="truncate">{article.category}</span>
       </Badge>
       {article.feedName && <span className="max-w-[14rem] truncate">{article.feedName}</span>}
-      <time dateTime={article.publishedAt || undefined}>{dateText}</time>
+      <time
+        className={isCompact ? 'hidden shrink-0 sm:inline' : undefined}
+        dateTime={article.publishedAt || undefined}
+      >
+        {dateText}
+      </time>
       {isRead && (
         <span className="inline-flex items-center gap-1 text-success">
           <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -163,11 +178,11 @@ export function ArticleCard({
   );
 
   const titleClass = cn(
-    'break-words font-bold leading-snug',
+    'min-w-0 break-words font-bold leading-snug',
     isLead
-      ? 'text-2xl font-extrabold leading-tight sm:text-3xl'
+      ? 'block text-2xl font-extrabold leading-tight sm:text-3xl'
       : isCompact
-        ? 'line-clamp-2 text-sm'
+        ? cn('text-[15px] sm:text-base', !guide.open && 'line-clamp-2')
         : isList
           ? 'line-clamp-3 text-lg'
           : 'line-clamp-3 text-base sm:text-lg'
@@ -183,9 +198,22 @@ export function ArticleCard({
         onClick={guide.toggle}
         aria-expanded={guide.open}
         aria-controls={guide.open ? guide.id : undefined}
-        className={titleActionClass}
+        className={cn(
+          titleActionClass,
+          'max-w-full',
+          isCompact && 'flex min-h-11 w-full items-center justify-between gap-2'
+        )}
       >
         <span className={titleClass}>{article.title}</span>
+        {isCompact && (
+          <span
+            className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary"
+            aria-hidden="true"
+          >
+            <span className="hidden md:inline">{t('reading-guide.title')}</span>
+            <ChevronDown className={cn('h-4 w-4', guide.open && 'rotate-180')} />
+          </span>
+        )}
       </button>
     </h3>
   ) : (
@@ -199,6 +227,7 @@ export function ArticleCard({
       className={cn(
         'flex flex-wrap items-center gap-1',
         iconOnly && 'shrink-0 justify-end',
+        isCompact && '-mr-2 flex-col sm:mr-0 sm:flex-row',
         isGrid && '-mr-2 gap-0'
       )}
     >
@@ -207,7 +236,10 @@ export function ArticleCard({
           asChild
           variant="ghost"
           size={iconOnly ? 'icon' : 'sm'}
-          className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
+          className={cn(
+            'min-h-[44px] min-w-[44px] gap-1.5 px-2',
+            isCompact && 'hidden sm:inline-flex'
+          )}
         >
           <a
             href={article.url}
@@ -223,7 +255,7 @@ export function ArticleCard({
       )}
       {showReadingListButton && (
         <Button
-          variant={isGrid ? 'ghost' : 'outline'}
+          variant={iconOnly ? 'ghost' : 'outline'}
           size={iconOnly ? 'icon' : 'sm'}
           onClick={save}
           disabled={addToReadingList.isPending || isAdded}
@@ -252,7 +284,10 @@ export function ArticleCard({
         disabled={updateStatus.isPending || isRead}
         title={iconOnly ? t('buttons.mark-as-read') : undefined}
         aria-label={t('article-card.mark-as-read-aria')}
-        className="min-h-[44px] min-w-[44px] gap-1.5 px-2"
+        className={cn(
+          'min-h-[44px] min-w-[44px] gap-1.5 px-2',
+          isCompact && hasGuide && !guide.open && 'hidden sm:inline-flex'
+        )}
       >
         {updateStatus.isPending ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -275,7 +310,26 @@ export function ArticleCard({
     </div>
   );
 
-  return (
+  const disclosure = hasGuide && (
+    <ArticleGuide
+      article={article}
+      state={guide}
+      originalUrl={iconOnly ? article.url : undefined}
+      prominent={isLead}
+      hideTrigger={isCompact}
+      showVerdict={isCompact}
+      className={layout === 'pick' ? 'data-[guide-open]:basis-full' : undefined}
+      onAsk={onAnalyze && (() => onAnalyze(article.id))}
+    />
+  );
+
+  const failure = actionFailed && (
+    <p role="alert" className="text-xs text-destructive">
+      {t('article-card.action-failed')}
+    </p>
+  );
+
+  const wrap = (children: React.ReactNode) => (
     <article className="relative h-full touch-pan-y">
       {offset !== 0 && (
         <div
@@ -298,168 +352,177 @@ export function ArticleCard({
           transition: swiping ? 'none' : 'transform 0.2s ease-out',
         }}
       >
-        <Card
-          className={cn(
-            'surface-interactive relative flex h-full overflow-hidden',
-            isCompact ? 'flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3' : 'flex-col',
-            isList && 'sm:flex-row',
-            isLead && 'rounded-3xl',
-            layout === 'pick' && 'rounded-2xl',
-            isRead && 'opacity-75'
-          )}
-        >
-          {isLead && (
-            <SignalWave
-              className={cn(
-                'w-full shrink-0 border-b bg-background/40',
-                layout === 'banner'
-                  ? 'h-24 sm:h-36 lg:h-48'
-                  : 'h-28 sm:h-40 lg:h-auto lg:min-h-48 lg:flex-1'
-              )}
-            />
-          )}
-          {article.imageUrl && !isCompact && !isLead && layout !== 'pick' && (
-            <div
-              className={cn(
-                'relative aspect-video w-full shrink-0 overflow-hidden',
-                isList && 'sm:aspect-auto sm:w-48'
-              )}
-            >
-              <Image
-                src={article.imageUrl}
-                alt={article.title}
-                width={400}
-                height={225}
-                className="h-full w-full object-cover"
-                sizes={
-                  isList ? '(max-width: 640px) 100vw, 192px' : '(max-width: 768px) 100vw, 400px'
-                }
-                onError={(e) => {
-                  e.currentTarget.parentElement!.style.display = 'none';
-                }}
-              />
-            </div>
-          )}
-
-          <div
-            className={cn(
-              'flex min-w-0 flex-1 flex-col gap-2',
-              layout === 'lead' && 'lg:flex-none',
-              !isCompact && 'p-4 sm:p-5',
-              isLead && 'gap-3 sm:gap-4 sm:p-7 sm:pt-6',
-              layout === 'pick' && 'gap-1.5',
-              layout === 'pick' && !hideActions && 'pb-2 sm:pb-2'
-            )}
-          >
-            <div className="flex items-start justify-between gap-2">
-              {meta}
-              {onDismiss && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onDismiss}
-                  aria-label={t('recommendations.dismiss')}
-                  className="-mr-2 -mt-2 h-11 w-11 shrink-0"
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-            {title}
-            {note && <p className="text-sm text-signal">{note}</p>}
-
-            {!isCompact && verdict && (
-              <p className={cn('leading-relaxed', isLead ? 'text-base' : 'text-sm')}>{verdict}</p>
-            )}
-
-            {!isCompact && !verdict && article.actionableTakeaway && (
-              <div className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
-                <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <p>
-                  <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
-                  {article.actionableTakeaway}
-                </p>
-              </div>
-            )}
-
-            {!isCompact && !verdict && summary && (
-              <div className="text-sm text-muted-foreground">
-                <p
-                  className={cn(
-                    'leading-relaxed break-words',
-                    !isExpanded && (isLead ? 'line-clamp-3' : 'line-clamp-2')
-                  )}
-                >
-                  {summary}
-                </p>
-                {canExpand && !showAnalysisButton && (
-                  <button
-                    type="button"
-                    onClick={() => setIsExpanded(!isExpanded)}
-                    aria-expanded={isExpanded}
-                    className="min-h-[44px] text-xs font-semibold text-foreground hover:underline"
-                  >
-                    {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div
-              className={cn(
-                layout === 'pick'
-                  ? 'mt-auto flex flex-wrap items-center justify-between gap-x-2'
-                  : 'contents'
-              )}
-            >
-              {hasGuide && (
-                <ArticleGuide
-                  article={article}
-                  state={guide}
-                  originalUrl={iconOnly ? article.url : undefined}
-                  prominent={isLead}
-                  className={layout === 'pick' ? 'data-[guide-open]:basis-full' : undefined}
-                  onAsk={onAnalyze && (() => onAnalyze(article.id))}
-                />
-              )}
-
-              <div
-                className={cn(
-                  'flex flex-col gap-2',
-                  layout === 'pick' ? 'grow' : !isCompact && 'mt-auto pt-1'
-                )}
-              >
-                <div
-                  className={cn(
-                    isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
-                  )}
-                >
-                  {/* A guess until the AI has read the article */}
-                  {verdict || !showAnalysisButton ? (
-                    <TechDepth index={article.tinkeringIndex} />
-                  ) : (
-                    <span className="text-xs text-muted-foreground">
-                      {t(
-                        article.readingGuide
-                          ? 'article-card.summary-only'
-                          : 'article-card.not-read-yet'
-                      )}
-                    </span>
-                  )}
-                  {!isCompact && actions}
-                </div>
-                {actionFailed && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {t('article-card.action-failed')}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-          {feedback}
-          {isCompact && actions}
-        </Card>
+        {children}
       </div>
     </article>
+  );
+
+  if (isCompact) {
+    return wrap(
+      <div
+        className={cn(
+          'flex items-start gap-2 bg-card px-3 py-3 hover:bg-signal/5 focus-within:bg-signal/5 sm:gap-4 sm:px-5',
+          guide.open && 'bg-primary/5 shadow-[inset_3px_0_hsl(var(--primary))]'
+        )}
+      >
+        {position && (
+          <span
+            aria-hidden="true"
+            className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-primary"
+          >
+            {String(position).padStart(2, '0')}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            {meta}
+            {verdict && (
+              <span className="hidden shrink-0 sm:inline-flex">
+                <TechDepth index={article.tinkeringIndex} />
+              </span>
+            )}
+          </div>
+          {title}
+          {revealSummary && summary && (
+            <p className="break-words text-sm leading-relaxed">{summary}</p>
+          )}
+          {disclosure}
+          {failure}
+        </div>
+        {actions}
+      </div>
+    );
+  }
+  return wrap(
+    <Card
+      className={cn(
+        'surface-interactive relative flex flex-col overflow-hidden',
+        !isLead && 'h-full',
+        isList && 'sm:flex-row',
+        isLead && 'surface rounded-3xl',
+        layout === 'pick' && 'rounded-2xl',
+        isRead && 'opacity-75'
+      )}
+    >
+      {isLead && (
+        <SignalWave
+          strip
+          className="h-14 w-full shrink-0 border-b bg-background/40 text-signal sm:h-20"
+        />
+      )}
+      {article.imageUrl && !isLead && layout !== 'pick' && (
+        <div
+          className={cn(
+            'relative aspect-video w-full shrink-0 overflow-hidden',
+            isList && 'sm:aspect-auto sm:w-48'
+          )}
+        >
+          <Image
+            src={article.imageUrl}
+            alt={article.title}
+            width={400}
+            height={225}
+            className="h-full w-full object-cover"
+            sizes={isList ? '(max-width: 640px) 100vw, 192px' : '(max-width: 768px) 100vw, 400px'}
+            onError={(e) => {
+              e.currentTarget.parentElement!.style.display = 'none';
+            }}
+          />
+        </div>
+      )}
+
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-2 p-4 sm:p-5',
+          isLead && 'gap-3 sm:gap-4 sm:p-7 sm:pt-6',
+          layout === 'pick' && 'gap-1.5',
+          layout === 'pick' && !hideActions && 'pb-2 sm:pb-2'
+        )}
+      >
+        <div className="flex items-start justify-between gap-2">
+          {meta}
+          {onDismiss && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onDismiss}
+              aria-label={t('recommendations.dismiss')}
+              className="-mr-2 -mt-2 h-11 w-11 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+        {title}
+        {note && <p className="text-sm text-signal">{note}</p>}
+
+        {verdict && !revealSummary && (
+          <p className={cn('leading-relaxed', isLead ? 'text-base' : 'text-sm')}>{verdict}</p>
+        )}
+
+        {!verdict && !revealSummary && article.actionableTakeaway && (
+          <div className="flex gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm">
+            <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <p>
+              <span className="sr-only">{t('article-card.takeaway-prefix')}</span>
+              {article.actionableTakeaway}
+            </p>
+          </div>
+        )}
+
+        {(!verdict || revealSummary) && summary && (
+          <div className="text-sm text-muted-foreground">
+            <p
+              className={cn(
+                'leading-relaxed break-words',
+                !isExpanded && !revealSummary && (isLead ? 'line-clamp-3' : 'line-clamp-2')
+              )}
+            >
+              {summary}
+            </p>
+            {canExpand && !showAnalysisButton && (
+              <button
+                type="button"
+                onClick={() => setIsExpanded(!isExpanded)}
+                aria-expanded={isExpanded}
+                className="min-h-[44px] text-xs font-semibold text-foreground hover:underline"
+              >
+                {isExpanded ? t('buttons.collapse') : t('buttons.expand')}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div
+          className={cn(
+            layout === 'pick'
+              ? 'mt-auto flex flex-wrap items-center justify-between gap-x-2'
+              : 'contents'
+          )}
+        >
+          {disclosure}
+
+          <div className={cn('flex flex-col gap-2', layout === 'pick' ? 'grow' : 'mt-auto pt-1')}>
+            <div
+              className={cn(
+                isGrid ? 'flex items-center justify-between gap-2' : 'flex flex-col gap-2'
+              )}
+            >
+              {/* 尚未讀到內文時不顯示推測的技術深度。 */}
+              {verdict || !showAnalysisButton ? (
+                <TechDepth index={article.tinkeringIndex} />
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  {t(guide.guide ? 'article-card.summary-only' : 'article-card.not-read-yet')}
+                </span>
+              )}
+              {actions}
+            </div>
+            {failure}
+          </div>
+        </div>
+      </div>
+      {feedback}
+    </Card>
   );
 }

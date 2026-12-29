@@ -40,7 +40,11 @@ function LoginPageFallback() {
   const { t } = useI18n();
 
   return (
-    <div className="flex min-h-screen items-center justify-center animate-in fade-in duration-500">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="flex min-h-screen items-center justify-center animate-in fade-in duration-500"
+    >
       <div className="text-center">
         <div className="relative">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto" />
@@ -48,7 +52,7 @@ function LoginPageFallback() {
         </div>
         <p className="mt-4 text-muted-foreground animate-pulse">{t('buttons.loading')}</p>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -81,7 +85,11 @@ function LoginPageInner() {
     <div className="flex min-h-screen flex-col">
       <PublicNavbar showBackButton />
 
-      <main className="flex flex-1 items-center justify-center p-4">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex flex-1 scroll-mt-18 items-center justify-center p-4"
+      >
         <div className="w-full max-w-md">
           <Card className="overflow-hidden rounded-3xl">
             <SignalWave className="h-24 w-full border-b bg-background/40" />

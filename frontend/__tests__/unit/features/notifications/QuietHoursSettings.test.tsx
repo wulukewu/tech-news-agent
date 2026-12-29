@@ -7,7 +7,9 @@ import { QuietHoursSettings } from '@/features/notifications/components/QuietHou
 vi.mock('@/lib/api/notifications', () => ({
   getQuietHoursSettings: vi.fn().mockResolvedValue(null),
   getQuietHoursStatus: vi.fn().mockResolvedValue(null),
-  getSupportedTimezones: vi.fn().mockResolvedValue([]),
+  getSupportedTimezones: vi
+    .fn()
+    .mockResolvedValue([{ value: 'Asia/Taipei', label: 'Taipei', offset: 'UTC+8' }]),
   updateQuietHoursSettings: vi.fn(),
   getQuietHours: vi.fn().mockResolvedValue({
     enabled: false,
@@ -59,7 +61,7 @@ describe('QuietHoursSettings', () => {
     expect(screen.queryByDisplayValue('08:00')).not.toBeInTheDocument();
   });
 
-  it('should show time inputs when quiet hours is enabled', async () => {
+  it('shows the time inputs and named timezone selector when quiet hours are enabled', async () => {
     const { getQuietHours } = await import('@/lib/api/notifications');
     vi.mocked(getQuietHours).mockResolvedValue({
       enabled: true,
@@ -75,9 +77,9 @@ describe('QuietHoursSettings', () => {
         onQuietHoursChange={onQuietHoursChange}
       />
     );
-    await waitFor(() => {
-      expect(screen.getByDisplayValue('22:00')).toBeInTheDocument();
-    });
+    expect(await screen.findByDisplayValue('22:00')).toBeInTheDocument();
+    const timezone = await screen.findByRole('combobox', { name: 'Timezone' });
+    expect(timezone).toHaveTextContent('Taipei');
   });
 
   it('should call onQuietHoursChange when toggle is clicked', async () => {

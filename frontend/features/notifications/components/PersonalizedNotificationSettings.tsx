@@ -290,7 +290,10 @@ export function PersonalizedNotificationSettings() {
             onValueChange={(value) => handleUpdate({ frequency: value as any })}
             disabled={isSaving || !preferences.dmEnabled}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              className="w-full"
+              aria-label={t('settings.notifications.frequency-title')}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -505,7 +508,10 @@ export function PersonalizedNotificationSettings() {
                         }}
                         disabled={isSaving || !preferences.dmEnabled}
                       >
-                        <SelectTrigger className="w-full h-9 text-sm font-medium rounded hover:border-input transition-all duration-200">
+                        <SelectTrigger
+                          id="timezone"
+                          className="w-full h-9 text-sm font-medium rounded hover:border-input transition-all duration-200"
+                        >
                           <SelectValue />
                         </SelectTrigger>
 

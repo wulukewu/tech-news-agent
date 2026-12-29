@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/contexts/I18nContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
 import { deleteConversation } from '@/lib/api/conversations';
 import { toast } from '@/lib/toast';
 
@@ -29,12 +30,14 @@ export function DeleteConversationDialog({
   onDeleted,
 }: DeleteConversationDialogProps) {
   const { t } = useI18n();
+  const { forgetConversation } = useReadingSession();
   const [deleting, setDeleting] = useState(false);
 
   const handleDelete = async () => {
     setDeleting(true);
     try {
       await deleteConversation(conversation.id);
+      forgetConversation(conversation.id);
       onOpenChange(false);
       onDeleted(conversation.id);
       toast.success(t('chat.deleted'));

@@ -470,7 +470,7 @@ export function AssistantAnswer({
         {/* Unified footer area */}
         <div className="flex items-center gap-1.5 pt-1">
           {response.response_time > 0 && (
-            <span className="text-xs text-muted-foreground/60">
+            <span className="text-xs text-muted-foreground">
               {t('chat.response-time', { seconds: response.response_time.toFixed(2) })}
             </span>
           )}
@@ -532,13 +532,20 @@ export function MessageBubble({ message }: { message: ConversationMessage }) {
 export function EmptyState({
   onExampleClick,
   articleTitle,
+  summaryOnly,
 }: {
   onExampleClick: (q: string) => void;
   /** Suggest questions about this article instead */
   articleTitle?: string;
+  summaryOnly?: boolean;
 }) {
   const { t } = useI18n();
-  const suggestions = articleTitle ? ARTICLE_QUERY_KEYS : EXAMPLE_QUERY_KEYS;
+  // 由連結進入時，文章詳情載入前可能還沒有標題。
+  const aboutArticle = articleTitle !== undefined;
+  const suggestions = aboutArticle ? ARTICLE_QUERY_KEYS : EXAMPLE_QUERY_KEYS;
+  const articleDescription = summaryOnly
+    ? t('chat.article-summary-only')
+    : t('chat.article-available');
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-1 py-6 text-center">
       <div className="mb-4 flex h-8 items-end gap-1.5" aria-hidden="true">
@@ -551,7 +558,7 @@ export function EmptyState({
         {articleTitle || t('chat.empty-title')}
       </h2>
       <p className="mb-6 max-w-md text-balance text-sm text-muted-foreground">
-        {articleTitle ? t('chat.article-empty-desc') : t('chat.empty-description')}
+        {aboutArticle ? articleDescription : t('chat.empty-description')}
       </p>
       <div className="w-full max-w-lg space-y-2">
         <p className="mb-3 text-left text-sm font-medium text-signal">

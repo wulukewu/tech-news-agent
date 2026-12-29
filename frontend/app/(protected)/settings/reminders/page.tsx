@@ -64,6 +64,10 @@ export default function RemindersSettingsPage() {
   }
 
   const displayCooldown = localCooldown ?? settings.reminder_cooldown_hours;
+  const cooldownText =
+    displayCooldown === 0
+      ? t('pages.reminders.cooldown-value-none')
+      : t('pages.reminders.cooldown-value', { hours: displayCooldown });
 
   return (
     <div className="space-y-6">
@@ -144,15 +148,14 @@ export default function RemindersSettingsPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-muted-foreground" />
-                <Label>{t('pages.reminders.cooldown')}</Label>
+                <Label id="reminder-cooldown-label">{t('pages.reminders.cooldown')}</Label>
               </div>
-              <span className="text-sm font-medium tabular-nums">
-                {displayCooldown === 0
-                  ? t('pages.reminders.cooldown-value-none')
-                  : t('pages.reminders.cooldown-value', { hours: displayCooldown })}
-              </span>
+              <span className="text-sm font-medium tabular-nums">{cooldownText}</span>
             </div>
             <Slider
+              aria-labelledby="reminder-cooldown-label"
+              aria-describedby="reminder-cooldown-desc"
+              aria-valuetext={cooldownText}
               min={0}
               max={24}
               step={1}
@@ -163,7 +166,9 @@ export default function RemindersSettingsPage() {
               }}
               disabled={mutation.isPending}
             />
-            <p className="text-xs text-muted-foreground">{t('pages.reminders.cooldown-desc')}</p>
+            <p id="reminder-cooldown-desc" className="text-xs text-muted-foreground">
+              {t('pages.reminders.cooldown-desc')}
+            </p>
           </div>
         </CardContent>
       </Card>

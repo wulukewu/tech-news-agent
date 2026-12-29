@@ -63,10 +63,8 @@ export default function LandingPage() {
     </Button>
   );
 
-  return (
-    <div className="min-h-screen">
-      <PublicNavbar />
-
+  const content = (
+    <main id="main-content" tabIndex={-1} className="scroll-mt-18">
       <section className="mx-auto max-w-[79rem] px-4 py-8 lg:px-6 lg:py-14">
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-6">
           <div className="surface overflow-hidden rounded-3xl border bg-card">
@@ -168,7 +166,13 @@ export default function LandingPage() {
           {cta}
         </div>
       </section>
+    </main>
+  );
 
+  return (
+    <div className="min-h-screen">
+      <PublicNavbar />
+      {content}
       <Footer />
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { FilterTabs, Page, PageHeader, ROW_LIST } from '@/components/layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +43,7 @@ export default function SubscriptionsPage() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<Tab>('subscriptions');
   const [query, setQuery] = useState('');
+  const [manageOpen, setManageOpen] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -224,17 +225,14 @@ export default function SubscriptionsPage() {
           total: feeds.length,
         })}
         actions={
-          <>
-            <OPMLImportExport feeds={feeds} onImport={handleImport} />
-            <AddCustomFeedDialog
-              onAddFeed={async (url, name, category) => {
-                await addCustomFeed(url, name, category);
-                await loadFeeds();
-                setNotice({ text: t('forms.feed-dialog.add-success') });
-              }}
-              onPreviewFeed={previewFeed}
-            />
-          </>
+          <AddCustomFeedDialog
+            onAddFeed={async (url, name, category) => {
+              await addCustomFeed(url, name, category);
+              await loadFeeds();
+              setNotice({ text: t('forms.feed-dialog.add-success') });
+            }}
+            onPreviewFeed={previewFeed}
+          />
         }
       />
 
@@ -267,8 +265,8 @@ export default function SubscriptionsPage() {
         className="border-b"
       />
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 grow basis-64">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
@@ -282,8 +280,27 @@ export default function SubscriptionsPage() {
             className="h-11 pl-9"
           />
         </div>
+        {!isDesktop && (
+          <Button
+            variant="outline"
+            className="h-11 gap-1 px-3 aria-expanded:text-primary"
+            aria-expanded={manageOpen}
+            aria-controls="subscription-opml"
+            onClick={() => setManageOpen(!manageOpen)}
+          >
+            {t('subscriptions.manage')}
+            <ChevronDown className={cn(manageOpen && 'rotate-180')} aria-hidden="true" />
+          </Button>
+        )}
+        <div
+          id="subscription-opml"
+          hidden={!isDesktop && !manageOpen}
+          className="basis-full lg:basis-auto"
+        >
+          <OPMLImportExport feeds={feeds} onImport={handleImport} />
+        </div>
         {tab === 'explore' && (
-          <div className="flex gap-2">
+          <div className="flex basis-full gap-2 lg:basis-auto">
             <Button
               variant="outline"
               className="h-11 flex-1"

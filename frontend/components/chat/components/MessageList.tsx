@@ -26,17 +26,21 @@ export function MessageList({
   sending,
   onAsk,
   articleTitle,
+  summaryOnly,
 }: {
   messages: ConversationMessage[];
   sending: boolean;
   onAsk: (question: string) => void;
   /** Set when the conversation starts from an article */
   articleTitle?: string;
+  summaryOnly?: boolean;
 }) {
   const { t } = useI18n();
 
   if (messages.length === 0) {
-    return <EmptyState onExampleClick={onAsk} articleTitle={articleTitle} />;
+    return (
+      <EmptyState onExampleClick={onAsk} articleTitle={articleTitle} summaryOnly={summaryOnly} />
+    );
   }
 
   return (

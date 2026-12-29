@@ -77,9 +77,11 @@ export const readingListKeys = {
 export function useReadingList(
   page: number = 1,
   pageSize: number = 20,
-  status?: ReadingListStatus
+  status?: ReadingListStatus,
+  enabled = true
 ): UseQueryResult<ReadingListResponse, Error> {
   return useQuery({
+    enabled,
     queryKey: readingListKeys.list(page, pageSize, status),
     queryFn: () => fetchReadingList(page, pageSize, status),
     staleTime: 2 * 60 * 1000, // 2 minutes

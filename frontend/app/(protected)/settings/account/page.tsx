@@ -99,13 +99,13 @@ export default function AccountPage() {
                     icon: BookMarked,
                     label: t('nav.reading-list'),
                     value: stats?.reading_list_count,
-                    href: '/reading-list',
+                    href: '/reading-list?status=all',
                   },
                   {
                     icon: BookOpenCheck,
                     label: t('settings.account.articles-read'),
                     value: stats?.articles_read_count,
-                    href: '/reading-list',
+                    href: '/reading-list?status=read',
                   },
                 ].map(({ icon: Icon, label, value, href }) => (
                   <Link

@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { AxiosError, type AxiosResponse } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/utils/test-utils';
@@ -57,6 +58,20 @@ describe('ArticleGuide', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('10 minutes');
     fireEvent.click(screen.getByRole('button', { name: 'Ask about this article' }));
     expect(onAsk).toHaveBeenCalledOnce();
+  });
+
+  it('waits for an explicit retry before requesting another guide', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { mutations: { retry: 2, retryDelay: 0 } },
+    });
+    vi.mocked(fetchReadingGuide).mockRejectedValueOnce(new Error('Busy')).mockResolvedValue(guide);
+    render(<ArticleGuide article={{ id: 'a1' }} />, { queryClient });
+    toggle();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(fetchReadingGuide).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    expect(await screen.findByText('First point')).toBeVisible();
+    expect(fetchReadingGuide).toHaveBeenCalledTimes(2);
   });
 
   it('explains in plain words and names the page it also read', () => {

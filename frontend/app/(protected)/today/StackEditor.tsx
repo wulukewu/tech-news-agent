@@ -28,17 +28,9 @@ interface StackEditorProps {
   failed: boolean;
   onSave: (items: string[]) => void;
   onCancel: () => void;
-  cancelLabel: string;
 }
 
-export function StackEditor({
-  initial,
-  saving,
-  failed,
-  onSave,
-  onCancel,
-  cancelLabel,
-}: StackEditorProps) {
+export function StackEditor({ initial, saving, failed, onSave, onCancel }: StackEditorProps) {
   const { t } = useI18n();
   const [items, setItems] = useState(initial);
   const [draft, setDraft] = useState('');
@@ -143,7 +135,7 @@ export function StackEditor({
           {t('stack.save')}
         </Button>
         <Button variant="ghost" className="h-11" disabled={saving} onClick={onCancel}>
-          {cancelLabel}
+          {t('buttons.cancel')}
         </Button>
       </div>
     </div>

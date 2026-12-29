@@ -230,8 +230,10 @@ function CallbackPageContent() {
  */
 export default function CallbackPage() {
   return (
-    <Suspense fallback={<LoadingSpinner />}>
-      <CallbackPageInner />
-    </Suspense>
+    <main id="main-content" tabIndex={-1}>
+      <Suspense fallback={<LoadingSpinner />}>
+        <CallbackPageInner />
+      </Suspense>
+    </main>
   );
 }

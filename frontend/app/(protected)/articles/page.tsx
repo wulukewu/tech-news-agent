@@ -98,9 +98,14 @@ function ArticlesContent() {
 
     return (
       <>
-        <p className="mb-3 text-sm text-muted-foreground" role="status">
-          {t('articles-page.total', { count: total })}
-        </p>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground" role="status">
+            {t('articles-page.total', { count: total })}
+          </p>
+          <div className="lg:hidden">
+            <ViewModeSelector value={filters.view} onChange={(view) => update({ view })} />
+          </div>
+        </div>
         <ArticleGrid
           articles={articles}
           viewMode={filters.view}
@@ -175,7 +180,9 @@ function ArticlesContent() {
             >
               <DepthSelector value={filters.depth} onChange={(depth) => update({ depth })} />
               <SortSelector value={filters.sort} onChange={(sort) => update({ sort })} />
-              <ViewModeSelector value={filters.view} onChange={(view) => update({ view })} />
+              <div className="hidden lg:block">
+                <ViewModeSelector value={filters.view} onChange={(view) => update({ view })} />
+              </div>
             </div>
           </div>
           <CategoryFilter

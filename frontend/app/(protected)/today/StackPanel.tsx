@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarX,
   Check,
+  ChevronDown,
   ExternalLink,
   PackageCheck,
   Pencil,
@@ -13,9 +14,8 @@ import {
 } from 'lucide-react';
 import { ROW_LIST } from '@/components/layout';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/contexts/I18nContext';
-import { dismissAlert, fetchStack, saveStack } from '@/lib/api/stack';
+import { dismissAlert, saveStack } from '@/lib/api/stack';
 import { articleKeys } from '@/lib/hooks/useArticles';
 import { cn } from '@/lib/utils';
 import type { StackAlert, StackItem } from '@/types/stack';
@@ -31,29 +31,25 @@ const LOOK = {
   release: { icon: PackageCheck, tone: 'text-primary' },
 } as const;
 
-/** What changed in the technologies the user runs. Asks for them first when there are none. */
-export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => void }) {
+/** 使用中的技術有哪些變動。 */
+export function StackPanel({ userId, items }: { userId: string; items: StackItem[] }) {
   const stackKey = stackKeyFor(userId);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
   const [showAll, setShowAll] = useState(false);
   const [showDone, setShowDone] = useState(false);
-  const {
-    data: items,
-    isLoading,
-    isError,
-  } = useQuery({
-    queryKey: stackKey,
-    queryFn: fetchStack,
-    staleTime: 30 * 60 * 1000,
-  });
+  const closeEditor = () => {
+    setEditing(false);
+    editButton.current?.focus();
+  };
   const save = useMutation({
     mutationFn: saveStack,
     onSuccess: (saved) => {
       queryClient.setQueryData(stackKey, saved);
       void queryClient.invalidateQueries({ queryKey: articleKeys.today() });
-      setEditing(false);
+      closeEditor();
     },
   });
 
@@ -73,42 +69,7 @@ export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => 
       }))
     );
 
-  if (isLoading) return <Skeleton className="h-28 rounded-xl" />;
-  // The articles below are still useful without this.
-  if (isError || !items) return null;
-
   const empty = items.length === 0;
-  if (empty && !onSkip && !editing) {
-    return (
-      <Button variant="outline" className="h-11" onClick={() => setEditing(true)}>
-        {t('stack.start')}
-      </Button>
-    );
-  }
-  if (empty || editing) {
-    return (
-      <section
-        aria-labelledby="stack-title"
-        className="surface space-y-4 rounded-xl border bg-card p-4 sm:p-5"
-      >
-        <div>
-          <h2 id="stack-title" className="text-base font-bold">
-            {t('stack.setup-title')}
-          </h2>
-          <p className="mt-1 max-w-[65ch] text-sm text-muted-foreground">{t('stack.setup-desc')}</p>
-        </div>
-        <StackEditor
-          initial={items.map((item) => item.name)}
-          saving={save.isPending}
-          failed={save.isError}
-          onSave={(names) => save.mutate(names)}
-          onCancel={() => (editing ? setEditing(false) : onSkip?.())}
-          cancelLabel={editing ? t('buttons.cancel') : t('stack.skip')}
-        />
-      </section>
-    );
-  }
-
   const every = items
     .flatMap((item) => item.alerts.map((alert) => ({ item, alert })))
     .sort((a, b) => URGENCY.indexOf(a.alert.kind) - URGENCY.indexOf(b.alert.kind));
@@ -125,7 +86,7 @@ export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => 
       <h2 id="stack-title" className="sr-only">
         {t('stack.title')}
       </h2>
-      <ul className={ROW_LIST}>
+      <ul id="stack-alerts" hidden={shown.length === 0} className={ROW_LIST}>
         {shown.map(({ item, alert }) => (
           <AlertRow
             key={alert.id}
@@ -134,36 +95,38 @@ export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => 
             onToggle={() => dismiss.mutate(alert)}
           />
         ))}
-        {alerts.length === 0 && (
-          <li className="px-4 py-4 text-sm sm:px-5">
-            {t(done.length > 0 ? 'stack.all-done' : 'stack.nothing')}
-          </li>
-        )}
       </ul>
       <div className="flex flex-wrap items-start gap-x-1">
-        <details className="min-w-0 flex-auto space-y-1 text-xs text-muted-foreground open:basis-full open:pb-3">
-          <summary className="w-fit cursor-pointer rounded py-3.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-            {t('stack.details')}
-          </summary>
-          {alerts.length > 0 && quiet.length > 0 && (
-            <p>{t('stack.quiet', { names: quiet.map(withLatest).join('、') })}</p>
-          )}
-          {alerts.length === 0 && quiet.length > 0 && (
-            <p>{t('stack.latest', { names: quiet.map(withLatest).join('、') })}</p>
-          )}
-          {unknown.length > 0 && (
-            <p>{t('stack.unknown', { names: unknown.map((item) => item.name).join('、') })}</p>
-          )}
-          {shown.some(({ alert }) => alert.kind.startsWith('eol')) && (
-            <p>{t('stack.distribution')}</p>
-          )}
-          <p>{t('stack.sources')}</p>
-        </details>
+        {!empty && (
+          <details className="min-w-0 flex-auto space-y-1 text-xs text-muted-foreground open:basis-full open:pb-3">
+            <summary className="w-fit cursor-pointer rounded py-3.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              {t('stack.details')}
+            </summary>
+            {alerts.length === 0 && (
+              <p>{t(done.length > 0 ? 'stack.all-done' : 'stack.nothing')}</p>
+            )}
+            {quiet.length > 0 && (
+              <p>
+                {t(alerts.length > 0 ? 'stack.quiet' : 'stack.latest', {
+                  names: quiet.map(withLatest).join('、'),
+                })}
+              </p>
+            )}
+            {unknown.length > 0 && (
+              <p>{t('stack.unknown', { names: unknown.map((item) => item.name).join('、') })}</p>
+            )}
+            {shown.some(({ alert }) => alert.kind.startsWith('eol')) && (
+              <p>{t('stack.distribution')}</p>
+            )}
+            <p>{t('stack.sources')}</p>
+          </details>
+        )}
         {alerts.length > limit && (
           <Button
             variant="ghost"
             className="h-11 px-2 text-primary"
             aria-expanded={showAll}
+            aria-controls="stack-alerts"
             onClick={() => setShowAll(!showAll)}
           >
             {showAll ? t('buttons.collapse') : t('stack.more', { count: alerts.length - limit })}
@@ -174,19 +137,53 @@ export function StackPanel({ userId, onSkip }: { userId: string; onSkip?: () => 
             variant="ghost"
             className="h-11 text-muted-foreground"
             aria-expanded={showDone}
+            aria-controls="stack-alerts"
             onClick={() => setShowDone(!showDone)}
           >
             {t(showDone ? 'stack.hide-done' : 'stack.show-done', { count: done.length })}
           </Button>
         )}
         <Button
+          ref={editButton}
           variant="ghost"
-          className="h-11 px-2 text-muted-foreground"
-          onClick={() => setEditing(true)}
+          className={cn(
+            'min-h-11 px-2',
+            empty
+              ? 'h-auto w-full justify-between whitespace-normal text-left text-primary'
+              : 'text-muted-foreground'
+          )}
+          aria-expanded={editing}
+          aria-controls="stack-editor"
+          aria-disabled={save.isPending}
+          onClick={() => {
+            if (save.isPending) return;
+            save.reset();
+            setEditing(!editing);
+          }}
         >
-          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
-          {t('stack.edit')}
+          {!empty && <Pencil aria-hidden="true" />}
+          {t(empty ? 'stack.start' : 'stack.edit')}
+          {empty && <ChevronDown className={cn(editing && 'rotate-180')} aria-hidden="true" />}
         </Button>
+      </div>
+      <div id="stack-editor" hidden={!editing}>
+        {editing && (
+          <div className="surface mt-2 space-y-4 rounded-xl border bg-card p-4 sm:p-5">
+            <div>
+              <h3 className="text-base font-bold">{t('stack.setup-title')}</h3>
+              <p className="mt-1 max-w-[65ch] text-sm text-muted-foreground">
+                {t('stack.setup-desc')}
+              </p>
+            </div>
+            <StackEditor
+              initial={items.map((item) => item.name)}
+              saving={save.isPending}
+              failed={save.isError}
+              onSave={(names) => save.mutate(names)}
+              onCancel={closeEditor}
+            />
+          </div>
+        )}
       </div>
     </section>
   );

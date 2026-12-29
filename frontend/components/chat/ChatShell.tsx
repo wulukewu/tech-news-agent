@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/contexts/I18nContext';
+import { useReadingSession } from '@/contexts/ReadingSession';
 import { Button } from '@/components/ui/button';
 import { hasBottomNav } from '@/components/BottomNav';
 import { cn } from '@/lib/utils';
@@ -32,8 +33,65 @@ import { SidePanel } from './components/SidePanel';
 
 type Panel = 'history' | 'refs' | 'settings';
 
+interface ChatTarget {
+  id: string | null;
+  subject: { id: string; title: string } | null;
+}
+
+function targetKey({ id, subject }: ChatTarget) {
+  if (id) return `chat:${id}`;
+  return subject ? `article:${subject.id}` : 'new';
+}
+
+// 瀏覽器往返時，頁面元件可能還持有上一個對話的編號。
+function browserTarget(): ChatTarget | null {
+  const { pathname, search } = window.location;
+  const match = /^\/chat(?:\/([^/]+))?\/?$/.exec(pathname);
+  if (!match || match[1] === 'conversations') return null;
+  if (match[1]) return { id: match[1], subject: null };
+  const params = new URLSearchParams(search);
+  const id = params.get('articleId');
+  return { id: null, subject: id ? { id, title: params.get('articleTitle') ?? '' } : null };
+}
+
+async function loadThread(id: string) {
+  const [conversation, newestFirst] = await Promise.all([
+    getConversation(id),
+    getConversationMessages(id, { limit: 100, ascending: false }),
+  ]);
+  if (conversation.id !== id) throw new Error('Unexpected conversation id');
+  return { conversation, messages: [...newestFirst].reverse() };
+}
+
 // Answers involve a search plus an LLM call, which can outlast the default API timeout.
 const ANSWER_TIMEOUT = 90000;
+
+async function askQuestion(
+  id: string | null,
+  query: string,
+  articleId: string | undefined,
+  onCreated: (id: string) => void
+) {
+  if (!id) {
+    const res = await apiClient.post<{
+      success: boolean;
+      data: { conversation_id: string; query_result?: QAResponse };
+    }>(
+      '/api/qa/conversations',
+      { initial_query: query, article_id: articleId },
+      { timeout: ANSWER_TIMEOUT }
+    );
+    id = res.data.data.conversation_id;
+    onCreated(id);
+    if (res.data.data.query_result) return { id, data: res.data.data.query_result };
+  }
+  const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
+    `/api/qa/conversations/${id}/continue`,
+    { query, article_id: articleId },
+    { timeout: ANSWER_TIMEOUT }
+  );
+  return { id, data: res.data.data };
+}
 
 /** Matches the md / xl Tailwind breakpoints below which the side panels become drawers. */
 function useMediaQuery(query: string) {
@@ -101,14 +159,21 @@ export function ChatShell({
 }) {
   const { t } = useI18n();
   const refreshDiscovery = useRefreshDiscovery();
+  const { drafts, pendingSends, articleForConversation, rememberQuestion, openGuides } =
+    useReadingSession();
   const pathname = usePathname() ?? '';
 
-  const [activeId, setActiveId] = useState<string | null>(initialId);
+  const [target, setTarget] = useState<ChatTarget>(() => ({
+    id: initialId,
+    subject: initialArticleId ? { id: initialArticleId, title: initialArticleTitle ?? '' } : null,
+  }));
+  const { id: activeId, subject } = target;
+  const draftKey = targetKey(target);
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [loading, setLoading] = useState(Boolean(initialId));
   const [loadError, setLoadError] = useState(false);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => drafts.get(draftKey) ?? '');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<SendFailure | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -118,16 +183,8 @@ export function ChatShell({
   const [sidePanel, setSidePanel] = useState<'refs' | 'settings' | null>('refs');
   const [drawer, setDrawer] = useState<Panel | null>(null);
   const queryClient = useQueryClient();
-  const [selectedReferenceId, setSelectedReferenceId] = useState(initialArticleId ?? null);
-  // The page the question was asked from already loaded the article.
-  const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(() => {
-    const known = initialArticleId && cachedArticle(queryClient, initialArticleId);
-    return known ? fromArticle(known) : null;
-  });
-  // The article the first question is about, when opened from one
-  const [subject, setSubject] = useState(
-    initialArticleId ? { id: initialArticleId, title: initialArticleTitle ?? '' } : null
-  );
+  const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
+  const [initialArticle, setInitialArticle] = useState<DrawerArticle | null>(null);
 
   const historyInline = useMediaQuery('(min-width: 768px)');
   const panelInline = useMediaQuery('(min-width: 1280px)');
@@ -136,6 +193,7 @@ export function ChatShell({
   const inputRef = useRef<HTMLInputElement>(null);
   // Bumped whenever the shown conversation changes, so late responses are dropped.
   const generation = useRef(0);
+  const shownKey = useRef<string | null>(null);
 
   // Only desktop gets auto focus; on touch screens it would pop up the keyboard.
   const focusInput = useCallback(() => {
@@ -144,21 +202,15 @@ export function ChatShell({
     }
   }, []);
 
-  useEffect(() => {
-    if (!initialArticleId) return;
-    let active = true;
-    fetchArticle(initialArticleId)
-      .then((art) => {
-        if (!active) return;
-        setInitialArticle(fromArticle(art));
-        setSelectedReferenceId(art.id);
-        setSubject({ id: art.id, title: art.title });
-      })
-      .catch((err) => console.error('Failed to load initial article detail:', err));
-    return () => {
-      active = false;
-    };
-  }, [initialArticleId]);
+  useLayoutEffect(() => {
+    setInput(drafts.get(draftKey) ?? '');
+  }, [drafts, draftKey, loading, sending]);
+
+  const changeInput = (value: string) => {
+    if (value) drafts.set(draftKey, value);
+    else drafts.delete(draftKey);
+    setInput(value);
+  };
 
   const articles = useMemo(() => {
     const list = toDrawerArticles(messages);
@@ -187,64 +239,96 @@ export function ChatShell({
     if (!loading) focusInput();
   }, [loading, activeId, focusInput]);
 
-  const reset = useCallback((id: string | null) => {
-    generation.current += 1;
-    setActiveId(id);
-    setConversation(null);
-    setMessages([]);
-    setInput('');
-    setSending(false);
-    setFailed(null);
-    setLoadError(false);
-    setLoading(Boolean(id));
-    setInitialArticle(null);
-    setSubject(null);
-    setSelectedReferenceId(null);
-    setDrawer(null);
-  }, []);
+  const openChat = useCallback(
+    async (next: ChatTarget, retry = false) => {
+      const key = targetKey(next);
+      if (!retry && shownKey.current === key) return;
+      shownKey.current = key;
+      const current = ++generation.current;
+      const { id, subject } = next;
+      const pending = pendingSends.get(key);
+      const known = subject && cachedArticle(queryClient, subject.id);
+      setTarget(next);
+      setConversation(null);
+      setMessages([]);
+      setSending(false);
+      setFailed(null);
+      setLoadError(false);
+      setLoading(Boolean(id || pending));
+      setInitialArticle(known ? fromArticle(known) : null);
+      setSelectedReferenceId(subject?.id ?? null);
+      setDrawer(null);
 
-  const loadConversation = useCallback(
-    async (id: string) => {
-      reset(id);
-      const current = generation.current;
+      if (subject) {
+        fetchArticle(subject.id)
+          .then((art) => {
+            if (generation.current === current && art.id === subject.id) {
+              setInitialArticle(fromArticle(art));
+            }
+          })
+          .catch((err) => {
+            if (generation.current === current) console.error('Failed to load article:', err);
+          });
+      }
+
       try {
-        const [conv, msgs] = await Promise.all([
-          getConversation(id),
-          getConversationMessages(id, { limit: 100 }),
-        ]);
+        // 送出失敗時先讓發送端恢復草稿，再開放輸入。
+        if (pending) await pending.catch(() => {});
+        if (!id || generation.current !== current) return;
+        const thread = await loadThread(id);
         if (generation.current !== current) return;
-        setConversation(conv);
-        setMessages(msgs);
+        setConversation(thread.conversation);
+        setMessages(thread.messages);
       } catch {
         if (generation.current === current) setLoadError(true);
       } finally {
         if (generation.current === current) setLoading(false);
       }
     },
-    [reset]
+    [pendingSends, queryClient]
   );
 
-  useEffect(() => {
-    if (initialId) loadConversation(initialId);
-  }, [initialId, loadConversation]);
+  useLayoutEffect(() => {
+    // 上一頁與下一頁先依網址同步；Next 稍後更新路由時，略過已載入的對話。
+    const sync = () => {
+      const next = browserTarget();
+      if (next) void openChat(next);
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [pathname, initialId, initialArticleId, initialArticleTitle, openChat]);
 
-  const selectConversation = (id: string) => {
-    // pushState avoids a Next.js navigation that would remount the shell
-    window.history.pushState(null, '', `/chat/${id}`);
-    loadConversation(id);
+  useLayoutEffect(() => {
+    return () => {
+      generation.current += 1;
+      shownKey.current = null;
+    };
+  }, []);
+
+  const selectConversation = (id: string | null) => {
+    setDrawer(null);
+    const next = { id, subject: null };
+    if (shownKey.current === targetKey(next)) return;
+    window.history.pushState(null, '', id ? `/chat/${id}` : '/chat');
+    void openChat(next);
   };
 
   const startNewChat = () => {
-    window.history.pushState(null, '', '/chat');
-    reset(null);
+    selectConversation(null);
     focusInput();
   };
 
   const send = async (text: string) => {
     const query = text.trim();
-    if (!query || sending) return;
+    if (!query || sending || loading || loadError) return;
+    let key = draftKey;
     const current = generation.current;
-    const stale = () => generation.current !== current;
+    const stale = () => {
+      const route = browserTarget();
+      return generation.current !== current || !route || targetKey(route) !== key;
+    };
+    if (stale() || pendingSends.has(key)) return;
     const now = new Date().toISOString();
     const optimistic: ConversationMessage = {
       id: `user-${Date.now()}`,
@@ -256,38 +340,33 @@ export function ChatShell({
     };
 
     setMessages((prev) => [...prev, optimistic]);
-    if (text === input) setInput('');
     setSending(true);
     setFailed(null);
 
-    let id = activeId;
+    const articleId = messages.length === 0 ? subject?.id : undefined;
+    const request = askQuestion(activeId, query, articleId, (id) => {
+      if (stale()) return;
+      // 第一次回答失敗時，要能在已建立的對話內用原稿重試。
+      const previousKey = key;
+      const next = { id, subject };
+      key = targetKey(next);
+      shownKey.current = key;
+      pendingSends.delete(previousKey);
+      pendingSends.set(key, request);
+      const draft = drafts.get(previousKey);
+      if (draft) {
+        drafts.set(key, draft);
+        drafts.delete(previousKey);
+      }
+      setTarget(next);
+      window.history.pushState(null, '', `/chat/${id}`);
+    });
+    pendingSends.set(key, request);
     try {
-      let data: QAResponse | undefined;
-      if (!id) {
-        const res = await apiClient.post<{
-          success: boolean;
-          data: { conversation_id: string; query_result?: QAResponse };
-        }>(
-          '/api/qa/conversations',
-          { initial_query: query, article_id: subject?.id },
-          { timeout: ANSWER_TIMEOUT }
-        );
-        id = res.data.data.conversation_id;
-        data = res.data.data.query_result;
-        if (!stale()) {
-          // Keep the id even if answering fails, so a retry reuses this conversation
-          setActiveId(id);
-          window.history.pushState(null, '', `/chat/${id}`);
-        }
-      }
-      if (!data) {
-        const res = await apiClient.post<{ success: boolean; data: QAResponse }>(
-          `/api/qa/conversations/${id}/continue`,
-          { query, article_id: messages.length === 0 ? subject?.id : undefined },
-          { timeout: ANSWER_TIMEOUT }
-        );
-        data = res.data.data;
-      }
+      const { id, data } = await request;
+      if (drafts.get(key) === text) drafts.delete(key);
+      const boundArticle = articleId ?? articleForConversation(id);
+      if (boundArticle) rememberQuestion(boundArticle, id, query);
       if (data.intent === 'preference') void refreshDiscovery();
       setSidebarRefreshKey((k) => k + 1);
       if (stale()) return;
@@ -311,15 +390,16 @@ export function ChatShell({
       if (data.articles?.length) setSelectedReferenceId(data.articles[0].article_id);
 
       getConversation(id)
-        .then((conv) => !stale() && setConversation(conv))
+        .then((conv) => !stale() && conv.id === id && setConversation(conv))
         .catch(() => {});
     } catch (err) {
       console.error('Failed to send question:', err);
+      if (!drafts.has(key)) drafts.set(key, text);
       if (stale()) return;
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
-      setInput((value) => value || query);
       setFailed({ retryMinutes: retryMinutes(err) });
     } finally {
+      pendingSends.delete(key);
       if (!stale()) {
         setSending(false);
         focusInput();
@@ -348,11 +428,15 @@ export function ChatShell({
   };
 
   const fillInput = (prompt: string) => {
-    setInput(prompt);
+    if (sending || loading) return;
+    changeInput(prompt);
     setDrawer(null);
     setTimeout(() => inputRef.current?.focus(), 100);
   };
 
+  const guide =
+    initialArticle?.readingGuide ??
+    Array.from(openGuides.values()).find((entry) => entry.articleId === subject?.id)?.guide;
   const hasRefs = articles.length > 0;
   const openPanel = panelInline
     ? sidePanel === 'settings' && conversation
@@ -394,12 +478,14 @@ export function ChatShell({
         hideHeading={hideHeading}
         conversation={conversation}
         onUpdate={(updates) => {
-          setConversation((prev) => (prev ? { ...prev, ...updates } : prev));
+          setConversation((prev) =>
+            prev?.id === conversation.id ? { ...prev, ...updates } : prev
+          );
           setSidebarRefreshKey((k) => k + 1);
         }}
         onDeleted={() => {
           setSidebarRefreshKey((k) => k + 1);
-          startNewChat();
+          if (shownKey.current === `chat:${conversation.id}`) startNewChat();
         }}
         onExport={handleExport}
         exporting={exporting}
@@ -485,10 +571,7 @@ export function ChatShell({
                   {t('chat.load-failed')}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button
-                    onClick={() => activeId && loadConversation(activeId)}
-                    className="h-11 cursor-pointer"
-                  >
+                  <Button onClick={() => openChat(target, true)} className="h-11 cursor-pointer">
                     {t('chat.retry')}
                   </Button>
                   <Button variant="outline" onClick={startNewChat} className="h-11 cursor-pointer">
@@ -508,12 +591,13 @@ export function ChatShell({
                     messages={messages}
                     sending={sending}
                     onAsk={messages.length === 0 && !subject ? fillInput : send}
-                    articleTitle={subject?.title}
+                    articleTitle={initialArticle?.title || subject?.title}
+                    summaryOnly={guide?.basis === 'summary'}
                   />
                 </div>
                 <Composer
-                  value={input}
-                  onChange={setInput}
+                  value={sending ? '' : input}
+                  onChange={changeInput}
                   onSend={() => send(input)}
                   sending={sending}
                   failed={failed}
