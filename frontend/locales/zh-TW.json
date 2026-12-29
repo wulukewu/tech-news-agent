@@ -323,7 +323,7 @@
       "select-order": "選擇順序...",
       "select-min": "選擇最低...",
       "select-max": "選擇最高...",
-      "search-feed": "搜尋 Feed 名稱、分類、標籤或 URL...",
+      "search-feed": "搜尋來源名稱、分類或網址",
       "feed-url": "https://example.com/feed.xml",
       "feed-name": "自動從 Feed 中取得",
       "feed-category": "例如: Tech, AI, Web Development",
@@ -541,6 +541,7 @@
     "disabled": "已停用"
   },
   "subscriptions": {
+    "manage": "管理",
     "subscribed": "已訂閱 {count} 個來源",
     "subscribed-simple": "已訂閱",
     "unsubscribed": "已取消訂閱 {count} 個來源",

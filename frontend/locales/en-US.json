@@ -323,7 +323,7 @@
       "select-order": "Select order...",
       "select-min": "Select minimum...",
       "select-max": "Select maximum...",
-      "search-feed": "Search feed name, category, tags or URL...",
+      "search-feed": "Search by feed name, category or URL",
       "feed-url": "https://example.com/feed.xml",
       "feed-name": "Auto-detected from feed",
       "feed-category": "e.g., Tech, AI, Web Development",
@@ -541,6 +541,7 @@
     "disabled": "Disabled"
   },
   "subscriptions": {
+    "manage": "Manage",
     "subscribed": "Subscribed to {count} sources",
     "subscribed-simple": "subscribed",
     "unsubscribed": "Unsubscribed from {count} sources",

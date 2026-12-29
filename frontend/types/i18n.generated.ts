@@ -1044,6 +1044,7 @@ export type TranslationKey =
   | 'subscriptions.last-fetched'
   | 'subscriptions.latest-article'
   | 'subscriptions.load-failed'
+  | 'subscriptions.manage'
   | 'subscriptions.my-subscriptions'
   | 'subscriptions.no-feeds-found'
   | 'subscriptions.notification-enabled'

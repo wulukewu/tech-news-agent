@@ -45,6 +45,7 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
   const [parsedFeeds, setParsedFeeds] = useState<OPMLOutline[]>([]);
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
 
   const handleExport = () => {
     try {
@@ -130,25 +131,26 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
   return (
     <>
       <div className={`flex flex-wrap gap-2 ${className}`}>
-        <Button variant="outline" onClick={handleExport} className="h-11 gap-2">
-          <Download className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
+        <Button variant="outline" onClick={handleExport} className="h-11 flex-1 px-3 sm:flex-none">
+          <Download aria-hidden="true" />
           {t('buttons.export-opml')}
         </Button>
 
         <Button
+          ref={importButtonRef}
           variant="outline"
           onClick={() => fileInputRef.current?.click()}
           disabled={importing}
-          className="h-11 gap-2"
+          className="h-11 flex-1 px-3 sm:flex-none"
         >
           {importing ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="animate-spin" aria-hidden="true" />
               {t('buttons.importing')}
             </>
           ) : (
             <>
-              <Upload className="w-4 h-4 transition-transform duration-300 hover:scale-[1.05]" />
+              <Upload aria-hidden="true" />
               {t('buttons.import-opml')}
             </>
           )}
@@ -158,8 +160,9 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
           ref={fileInputRef}
           type="file"
           accept=".opml,.xml"
+          aria-label={t('buttons.import-opml')}
           onChange={handleFileSelect}
-          className="hidden"
+          hidden
         />
         {error && !importDialogOpen && (
           <p role="alert" className="w-full text-sm text-destructive">
@@ -169,7 +172,14 @@ export function OPMLImportExport({ feeds, onImport, className = '' }: OPMLImport
       </div>
 
       <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
-        <DialogContent className="flex flex-col">
+        <DialogContent
+          className="flex flex-col"
+          onCloseAutoFocus={(event) => {
+            // 匯入視窗是在選檔後才開啟，關閉時需手動把焦點還給匯入按鈕。
+            event.preventDefault();
+            importButtonRef.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{t('dialogs.opml-import.title')}</DialogTitle>
             <DialogDescription>
